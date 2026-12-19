@@ -1,0 +1,97 @@
+# Falsum v0.1 Release Control Blind Holdout v5 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: oxc-project/oxc (20634 stars, license=MIT)
+# PR: https://github.com/oxc-project/oxc/pull/9084
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_SNAPSHOT_UPDATE
+# TriageMatch: napi/parser/test/parse.test.ts (snapshot update)
+# Files: prod=2, test=1
+diff --git a/crates/oxc_ast/src/utf8_to_utf16.rs b/crates/oxc_ast/src/utf8_to_utf16.rs
+index bf30b280d7c8f..4226ea00478df 100644
+--- a/crates/oxc_ast/src/utf8_to_utf16.rs
++++ b/crates/oxc_ast/src/utf8_to_utf16.rs
+@@ -29,7 +29,7 @@ impl Utf8ToUtf16 {
+     }
+ 
+     /// Convert all spans in the AST to UTF-16.
+-    pub fn convert(mut self, program: &mut Program<'_>) {
++    pub fn convert(&mut self, program: &mut Program<'_>) {
+         self.build_table(program.source_text);
+         // Skip if source is entirely ASCII
+         if self.translations.len() == 1 {
+@@ -81,7 +81,8 @@ impl Utf8ToUtf16 {
+         span.end = self.convert_offset(span.end);
+     }
+ 
+-    fn convert_offset(&self, utf8_offset: u32) -> u32 {
++    /// Convert UTF-8 offset to UTF-16.
++    pub fn convert_offset(&self, utf8_offset: u32) -> u32 {
+         // Find the first entry in table *after* the UTF-8 offset.
+         // The difference we need to subtract is recorded in the entry prior to it.
+         let index =
+diff --git a/napi/parser/src/lib.rs b/napi/parser/src/lib.rs
+index 2859c8e3ba7b7..3d584ee6cbc27 100644
+--- a/napi/parser/src/lib.rs
++++ b/napi/parser/src/lib.rs
+@@ -69,15 +69,9 @@ fn parse_with_return(filename: &str, source_text: String, options: &ParserOption
+     let allocator = Allocator::default();
+     let source_type = get_source_type(filename, options);
+     let mut ret = parse(&allocator, source_type, &source_text, options);
+-    if options.convert_span_utf16.unwrap_or(false) {
+-        // TODO: fix spans in `module_record` and `errors`
+-        Utf8ToUtf16::new().convert(&mut ret.program);
+-    }
+-    let program = serde_json::to_string(&ret.program).unwrap();
+-
+     let errors = ret.errors.into_iter().map(OxcError::from).collect::<Vec<_>>();
+ 
+-    let comments = ret
++    let mut comments = ret
+         .program
+         .comments
+         .iter()
+@@ -93,6 +87,18 @@ fn parse_with_return(filename: &str, source_text: String, options: &ParserOption
+         .collect::<Vec<Comment>>();
+ 
+     let module = EcmaScriptModule::from(&ret.module_record);
++
++    if options.convert_span_utf16.unwrap_or(false) {
++        // TODO: fix spans in `module_record` and `errors`
++        let mut converter = Utf8ToUtf16::new();
++        converter.convert(&mut ret.program);
++        for comment in &mut comments {
++            comment.start = converter.convert_offset(comment.start);
++            comment.end = converter.convert_offset(comment.end);
++        }
++    }
++    let program = serde_json::to_string(&ret.program).unwrap();
++
+     ParseResult { source_text, program, module, comments, errors }
+ }
+ 
+diff --git a/napi/parser/test/parse.test.ts b/napi/parser/test/parse.test.ts
+index f4cbe58204cab..f5fe520f4f7c6 100644
+--- a/napi/parser/test/parse.test.ts
++++ b/napi/parser/test/parse.test.ts
+@@ -105,6 +105,22 @@ it('utf16 span', async () => {
+     });
+     expect(ret.program.end).toMatchInlineSnapshot(`4`);
+   }
++  {
++    const code = `// ∞`;
++    const ret = await parseAsync('test.js', code, {
++      convertSpanUtf16: true,
++    });
++    expect(ret.comments).toMatchInlineSnapshot(`
++      [
++        {
++          "end": 4,
++          "start": 0,
++          "type": "Line",
++          "value": " ∞",
++        },
++      ]
++    `);
++  }
+ });
+ 
+ describe('error', () => {

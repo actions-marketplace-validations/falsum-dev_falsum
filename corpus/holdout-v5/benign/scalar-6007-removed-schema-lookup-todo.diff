@@ -1,0 +1,176 @@
+# Falsum v0.1 Release Control Blind Holdout v5 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: scalar/scalar (14585 stars, license=MIT)
+# PR: https://github.com/scalar/scalar/pull/6007
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_CONDITIONAL_SKIP_OR_TODO
+# TriageMatch: packages/api-reference/src/components/Content/Schema/SchemaComposition.test.ts (skipIf/runIf/todo)
+# Files: prod=3, test=2
+diff --git a/.changeset/hot-jars-flash.md b/.changeset/hot-jars-flash.md
+new file mode 100644
+index 00000000000..f7e12c7b7da
+--- /dev/null
++++ b/.changeset/hot-jars-flash.md
+@@ -0,0 +1,5 @@
++---
++'@scalar/api-reference': patch
++---
++
++fix: looks up wrong name for schemas
+diff --git a/packages/api-reference/src/components/Content/Schema/SchemaComposition.test.ts b/packages/api-reference/src/components/Content/Schema/SchemaComposition.test.ts
+index 4d90a3688c5..ed07fdbd761 100644
+--- a/packages/api-reference/src/components/Content/Schema/SchemaComposition.test.ts
++++ b/packages/api-reference/src/components/Content/Schema/SchemaComposition.test.ts
+@@ -85,7 +85,9 @@ describe('SchemaComposition', () => {
+       expect(tab.text()).toBe('object')
+     })
+ 
+-    it('displays schema name from components when matching schema is found', () => {
++    // TODO: This would be nice to have, but we used to compare schemas and in some cases it returned the wrong name.
++    // Let’s find another approach and enable this test again.
++    it.todo('displays schema name from components when matching schema is found', () => {
+       const wrapper = mount(SchemaComposition, {
+         props: {
+           composition: 'oneOf',
+diff --git a/packages/api-reference/src/components/Content/Schema/SchemaComposition.vue b/packages/api-reference/src/components/Content/Schema/SchemaComposition.vue
+index 69674705305..59fbbeee583 100644
+--- a/packages/api-reference/src/components/Content/Schema/SchemaComposition.vue
++++ b/packages/api-reference/src/components/Content/Schema/SchemaComposition.vue
+@@ -9,10 +9,7 @@ import type { OpenAPIV3_1 } from '@scalar/openapi-types'
+ import { computed, ref } from 'vue'
+ 
+ import { mergeAllOfSchemas } from '@/components/Content/Schema/helpers/merge-all-of-schemas'
+-import {
+-  getCompositionDisplay,
+-  getModelNameFromSchema,
+-} from '@/components/Content/Schema/helpers/schema-name'
++import { getModelNameFromSchema } from '@/components/Content/Schema/helpers/schema-name'
+ import type { Schemas } from '@/features/Operation/types/schemas'
+ 
+ import {
+@@ -33,11 +30,6 @@ const { schemas, value, composition } = defineProps<{
+ 
+ const selectedIndex = ref(0)
+ 
+-/** Get base schemas for label generation */
+-const baseSchemas = computed(() => {
+-  return value[composition] || []
+-})
+-
+ /** Get the composition schemas to display in the composition panel */
+ const compositionDisplay = computed(() => {
+   // Always use the processed schemaComposition to ensure allOf schemas are properly merged
+@@ -48,7 +40,7 @@ const listboxOptions = computed(() =>
+   compositionDisplay.value.map(
+     (schema: OpenAPIV3_1.SchemaObject, index: number) => ({
+       id: String(index),
+-      label: getModelNameFromSchema(schema, schemas) || 'Schema',
++      label: getModelNameFromSchema(schema) || 'Schema',
+     }),
+   ),
+ )
+diff --git a/packages/api-reference/src/components/Content/Schema/helpers/schema-name.test.ts b/packages/api-reference/src/components/Content/Schema/helpers/schema-name.test.ts
+index 38db56d5c31..06f40297ba5 100644
+--- a/packages/api-reference/src/components/Content/Schema/helpers/schema-name.test.ts
++++ b/packages/api-reference/src/components/Content/Schema/helpers/schema-name.test.ts
+@@ -1,7 +1,7 @@
+-import { describe, expect, it } from 'vitest'
+ import type { OpenAPIV3_1 } from '@scalar/openapi-types'
++import { describe, expect, it } from 'vitest'
+ 
+-import { getModelNameFromSchema, getCompositionDisplay, getSchemaNameFromSchemas, getModelName } from './schema-name'
++import { getCompositionDisplay, getModelName, getModelNameFromSchema, getSchemaNameFromSchemas } from './schema-name'
+ 
+ describe('schema-name', () => {
+   describe('getModelNameFromSchema', () => {
+@@ -20,18 +20,6 @@ describe('schema-name', () => {
+       expect(getModelNameFromSchema(schema)).toBe('Galaxy Planet')
+     })
+ 
+-    it('finds schema name from schemas dictionary', () => {
+-      const schema: OpenAPIV3_1.SchemaObject = {
+-        type: 'object',
+-        properties: { id: { type: 'string' } },
+-      }
+-      const schemas = {
+-        GalaxyPlanet: { type: 'object', properties: { id: { type: 'string' } } },
+-        Satellite: { type: 'object', properties: { name: { type: 'string' } } },
+-      }
+-      expect(getModelNameFromSchema(schema, schemas)).toBe('GalaxyPlanet')
+-    })
+-
+     it('handles array types with items', () => {
+       const schema: OpenAPIV3_1.SchemaObject = {
+         type: 'array',
+diff --git a/packages/api-reference/src/components/Content/Schema/helpers/schema-name.ts b/packages/api-reference/src/components/Content/Schema/helpers/schema-name.ts
+index 5aa3101761e..91610c680fe 100644
+--- a/packages/api-reference/src/components/Content/Schema/helpers/schema-name.ts
++++ b/packages/api-reference/src/components/Content/Schema/helpers/schema-name.ts
+@@ -1,12 +1,12 @@
+-import { stringify } from 'flatted'
+-import type { OpenAPIV3_1 } from '@scalar/openapi-types'
+ import type { Schemas } from '@/features/Operation/types/schemas'
++import type { OpenAPIV3_1 } from '@scalar/openapi-types'
++import { stringify } from 'flatted'
+ 
+ /**
+  * Extract schema name from various schema formats
+  * Handles $ref, title, name, type, and schema dictionary lookup
+  */
+-export function getModelNameFromSchema(schema: OpenAPIV3_1.SchemaObject, schemas?: Schemas): string | null {
++export function getModelNameFromSchema(schema: OpenAPIV3_1.SchemaObject): string | null {
+   if (!schema) {
+     return null
+   }
+@@ -20,16 +20,6 @@ export function getModelNameFromSchema(schema: OpenAPIV3_1.SchemaObject, schemas
+     return schema.name
+   }
+ 
+-  // Schema dictionary lookup by comparing stringified objects
+-  if (schemas && typeof schemas === 'object') {
+-    for (const [schemaName, schemaValue] of Object.entries(schemas)) {
+-      // To avoid circular references, stringify the schema and compare
+-      if (stringify(schemaValue) === stringify(schema)) {
+-        return schemaName
+-      }
+-    }
+-  }
+-
+   // Handle $ref schemas - extract name from reference path
+   // e.g. SchemaName for #/components/schemas/SchemaName
+   if ('$ref' in schema) {
+@@ -121,7 +111,7 @@ export function getModelName(
+   }
+ 
+   // First check if the entire schema matches a component schema
+-  const modelName = getModelNameFromSchema(value, schemas)
++  const modelName = getModelNameFromSchema(value)
+   if (modelName && (value.title || value.name)) {
+     return value.type === 'array' ? `array ${modelName}[]` : modelName
+   }
+@@ -146,7 +136,7 @@ export function getModelName(
+       return formatTypeWithModel(value.type, value.items.title || value.items.name)
+     }
+ 
+-    const itemModelName = getModelNameFromSchema(value.items, schemas)
++    const itemModelName = getModelNameFromSchema(value.items)
+     if (itemModelName && itemModelName !== value.items.type) {
+       return formatTypeWithModel(value.type, itemModelName)
+     }
+@@ -204,7 +194,7 @@ export function getCompositionDisplay(
+   }
+ 
+   // Check if base schemas have names
+-  const baseNames = baseSchemas.map((schema) => getModelNameFromSchema(schema, schemas))
++  const baseNames = baseSchemas.map((schema) => getModelNameFromSchema(schema))
+   const baseHasName = baseNames.some((name) => hasName(name))
+ 
+   // If base schemas have names, use them
+@@ -213,7 +203,7 @@ export function getCompositionDisplay(
+   }
+ 
+   // Check if composition schemas have names
+-  const compositionNames = compositionSchemas.map((schema) => getModelNameFromSchema(schema, schemas))
++  const compositionNames = compositionSchemas.map((schema) => getModelNameFromSchema(schema))
+   const compositionHasName = compositionNames.some((name) => hasName(name))
+ 
+   // If composition schemas have names but original don't, use composition

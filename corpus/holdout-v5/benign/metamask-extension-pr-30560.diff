@@ -1,0 +1,209 @@
+# Falsum v0.1 Release Control Blind Holdout v5 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: MetaMask/metamask-extension (13097 stars, license=NOASSERTION)
+# PR: https://github.com/MetaMask/metamask-extension/pull/30560
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: RANDOM_MERGED_HUMAN
+# TriageMatch: ui/selectors/multichain/networks.test.ts (68 changed test lines)
+# Files: prod=2, test=1
+diff --git a/ui/components/multichain/network-list-menu/network-list-menu.tsx b/ui/components/multichain/network-list-menu/network-list-menu.tsx
+index 3b3961669ef9..a815a59516ab 100644
+--- a/ui/components/multichain/network-list-menu/network-list-menu.tsx
++++ b/ui/components/multichain/network-list-menu/network-list-menu.tsx
+@@ -49,7 +49,6 @@ import {
+   TEST_CHAINS,
+ } from '../../../../shared/constants/network';
+ import { MULTICHAIN_NETWORK_TO_NICKNAME } from '../../../../shared/constants/multichain/networks';
+-import { getNetworkConfigurationsByChainId } from '../../../../shared/modules/selectors/networks';
+ import {
+   getShowTestNetworks,
+   getOnboardedInThisUISession,
+@@ -148,17 +147,16 @@ export const NetworkListMenu = ({ onClose }: { onClose: () => void }) => {
+   const completedOnboarding = useSelector(getCompletedOnboarding);
+   const onboardedInThisUISession = useSelector(getOnboardedInThisUISession);
+   const showNetworkBanner = useSelector(getShowNetworkBanner);
+-  // This selector provides all network configurations including EVM and non-EVM
+-  // with the data type MultichainNetworkConfiguration from @metamask/multichain-network-controller
+-  const multichainNetworks = useSelector(
++  // This selector provides an array with two elements.
++  // 1 - All network configurations including EVM and non-EVM with the data type
++  // MultichainNetworkConfiguration from @metamask/multichain-network-controller
++  // 2 - All EVM network configurations with the data type NetworkConfiguration
++  // from @metamask/network-controller. It includes necessary data like
++  // the RPC endpoints that are not part of @metamask/multichain-network-controller.
++  const [multichainNetworks, evmNetworks] = useSelector(
+     getMultichainNetworkConfigurationsByChainId,
+   );
+   const currentChainId = useSelector(getSelectedMultichainNetworkChainId);
+-  // This selector provides all EVM network configurations with the
+-  // data type NetworkConfiguration from @metamask/network-controller.
+-  // It includes necessary data like the RPC endpoints that are not
+-  // part of @metamask/multichain-network-controller.
+-  const evmNetworks = useSelector(getNetworkConfigurationsByChainId);
+   const { chainId: editingChainId, editCompleted } =
+     useSelector(getEditedNetwork) ?? {};
+   const permittedChainIds = useSelector((state) =>
+diff --git a/ui/selectors/multichain/networks.test.ts b/ui/selectors/multichain/networks.test.ts
+index f35a7600823e..d5af84fef0c2 100644
+--- a/ui/selectors/multichain/networks.test.ts
++++ b/ui/selectors/multichain/networks.test.ts
+@@ -152,10 +152,10 @@ describe('Multichain network selectors', () => {
+     it('returns all multichain network configurations by chain ID when Solana and Bitcoin are enabled', () => {
+       expect(
+         getMultichainNetworkConfigurationsByChainId(mockState),
+-      ).toStrictEqual({
+-        ...mockNonEvmNetworks,
+-        ...mockEvmNetworksWithNewConfig,
+-      });
++      ).toStrictEqual([
++        { ...mockNonEvmNetworks, ...mockEvmNetworksWithNewConfig },
++        mockEvmNetworksWithOldConfig,
++      ]);
+     });
+ 
+     it('returns all multichain network configurations by chain ID excluding Solana when support is disabled and there is no Solana account', () => {
+@@ -174,10 +174,13 @@ describe('Multichain network selectors', () => {
+         getMultichainNetworkConfigurationsByChainId(
+           mockMultichainNetworkStateWithSolanaSupportDisabled,
+         ),
+-      ).toStrictEqual({
+-        [BtcScope.Mainnet]: mockNonEvmNetworks[BtcScope.Mainnet],
+-        ...mockEvmNetworksWithNewConfig,
+-      });
++      ).toStrictEqual([
++        {
++          [BtcScope.Mainnet]: mockNonEvmNetworks[BtcScope.Mainnet],
++          ...mockEvmNetworksWithNewConfig,
++        },
++        mockEvmNetworksWithOldConfig,
++      ]);
+     });
+ 
+     it('returns all multichain network configurations by chain ID excluding Bitcoin when support is disabled and there no Bitcoin account', () => {
+@@ -193,10 +196,13 @@ describe('Multichain network selectors', () => {
+         getMultichainNetworkConfigurationsByChainId(
+           mockMultichainNetworkStateWithBitcoinSupportDisabled,
+         ),
+-      ).toStrictEqual({
+-        [SolScope.Mainnet]: mockNonEvmNetworks[SolScope.Mainnet],
+-        ...mockEvmNetworksWithNewConfig,
+-      });
++      ).toStrictEqual([
++        {
++          [SolScope.Mainnet]: mockNonEvmNetworks[SolScope.Mainnet],
++          ...mockEvmNetworksWithNewConfig,
++        },
++        mockEvmNetworksWithOldConfig,
++      ]);
+     });
+ 
+     it('returns all multichain network configurations by chain ID excluding Bitcoin and Solana when support is disabled and no accounts related to those networks', () => {
+@@ -216,7 +222,10 @@ describe('Multichain network selectors', () => {
+         getMultichainNetworkConfigurationsByChainId(
+           mockMultichainNetworkStateWithBitcoinSupportDisabled,
+         ),
+-      ).toStrictEqual({ ...mockEvmNetworksWithNewConfig });
++      ).toStrictEqual([
++        mockEvmNetworksWithNewConfig,
++        mockEvmNetworksWithOldConfig,
++      ]);
+     });
+ 
+     it('returns Solana as part of the multichain network configurations if there is a Solana account', () => {
+@@ -243,10 +252,13 @@ describe('Multichain network selectors', () => {
+         getMultichainNetworkConfigurationsByChainId(
+           mockMultichainNetworkStateWithBitcoinSupportDisabled,
+         ),
+-      ).toStrictEqual({
+-        ...mockEvmNetworksWithNewConfig,
+-        [SolScope.Mainnet]: mockNonEvmNetworks[SolScope.Mainnet],
+-      });
++      ).toStrictEqual([
++        {
++          ...mockEvmNetworksWithNewConfig,
++          [SolScope.Mainnet]: mockNonEvmNetworks[SolScope.Mainnet],
++        },
++        mockEvmNetworksWithOldConfig,
++      ]);
+     });
+ 
+     it('returns Bitcoin as part of the multichain network configurations if there is a Bitcoin account', () => {
+@@ -273,10 +285,13 @@ describe('Multichain network selectors', () => {
+         getMultichainNetworkConfigurationsByChainId(
+           mockMultichainNetworkStateWithBitcoinSupportDisabled,
+         ),
+-      ).toStrictEqual({
+-        ...mockEvmNetworksWithNewConfig,
+-        [BtcScope.Mainnet]: mockNonEvmNetworks[BtcScope.Mainnet],
+-      });
++      ).toStrictEqual([
++        {
++          ...mockEvmNetworksWithNewConfig,
++          [BtcScope.Mainnet]: mockNonEvmNetworks[BtcScope.Mainnet],
++        },
++        mockEvmNetworksWithOldConfig,
++      ]);
+     });
+ 
+     it('returns Bitcoin and Solana as part of the multichain network configurations if there is Bitcoin and Solana accounts', () => {
+@@ -304,10 +319,13 @@ describe('Multichain network selectors', () => {
+         getMultichainNetworkConfigurationsByChainId(
+           mockMultichainNetworkStateWithBitcoinSupportDisabled,
+         ),
+-      ).toStrictEqual({
+-        ...mockEvmNetworksWithNewConfig,
+-        ...mockNonEvmNetworks,
+-      });
++      ).toStrictEqual([
++        {
++          ...mockEvmNetworksWithNewConfig,
++          ...mockNonEvmNetworks,
++        },
++        mockEvmNetworksWithOldConfig,
++      ]);
+     });
+   });
+ 
+diff --git a/ui/selectors/multichain/networks.ts b/ui/selectors/multichain/networks.ts
+index 637f04f3f593..7202ed007b48 100644
+--- a/ui/selectors/multichain/networks.ts
++++ b/ui/selectors/multichain/networks.ts
+@@ -5,7 +5,8 @@ import {
+   toMultichainNetworkConfiguration,
+ } from '@metamask/multichain-network-controller';
+ import { type NetworkConfiguration as InternalNetworkConfiguration } from '@metamask/network-controller';
+-import { type CaipChainId, BtcScope, SolScope } from '@metamask/keyring-api';
++import { BtcScope, SolScope } from '@metamask/keyring-api';
++import { type CaipChainId, type Hex } from '@metamask/utils';
+ 
+ import {
+   type ProviderConfigState,
+@@ -108,7 +109,10 @@ export const getMultichainNetworkConfigurationsByChainId =
+       nonEvmNetworkConfigurationsByChainId,
+       networkConfigurationsByChainId,
+       isNonEvmNetworksEnabled,
+-    ): Record<CaipChainId, InternalMultichainNetworkConfiguration> => {
++    ): [
++      Record<CaipChainId, InternalMultichainNetworkConfiguration>,
++      Record<Hex, InternalNetworkConfiguration>,
++    ] => {
+       const filteredNonEvmNetworkConfigurationsByChainId: Record<
+         CaipChainId,
+         InternalMultichainNetworkConfiguration
+@@ -148,7 +152,7 @@ export const getMultichainNetworkConfigurationsByChainId =
+         ...evmNetworks,
+       };
+ 
+-      return networks;
++      return [networks, networkConfigurationsByChainId];
+     },
+   );
+ 
+@@ -171,7 +175,7 @@ export const getSelectedMultichainNetworkConfiguration = (
+   state: MultichainNetworkConfigState,
+ ) => {
+   const chainId = getSelectedMultichainNetworkChainId(state);
+-  const networkConfigurationsByChainId =
++  const [networkConfigurationsByChainId] =
+     getMultichainNetworkConfigurationsByChainId(state);
+   return networkConfigurationsByChainId[chainId];
+ };

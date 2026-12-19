@@ -1,0 +1,518 @@
+# Falsum v0.1 Release Control Blind Holdout v5 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: gronxb/hot-updater (1402 stars, license=NOASSERTION)
+# PR: https://github.com/gronxb/hot-updater/pull/658
+# Title: fix(server): id column uuid 
+# Agent: Cursor | Merged: true | TriageBucket: RANDOM_MERGED_AGENT
+# TriageMatch: packages/server/src/handler-standalone-integration.spec.ts (59 changed test lines)
+# Files: prod=8, test=1
+diff --git a/.changeset/slow-crews-wish.md b/.changeset/slow-crews-wish.md
+new file mode 100644
+index 0000000000..defc3aa834
+--- /dev/null
++++ b/.changeset/slow-crews-wish.md
+@@ -0,0 +1,5 @@
++---
++"@hot-updater/server": patch
++---
++
++fix(server): id column uuid
+diff --git a/examples-server/elysia-drizzle-libsql/hot-updater-schema.ts b/examples-server/elysia-drizzle-libsql/hot-updater-schema.ts
+index fa67c7fb6f..ce9390a61b 100644
+--- a/examples-server/elysia-drizzle-libsql/hot-updater-schema.ts
++++ b/examples-server/elysia-drizzle-libsql/hot-updater-schema.ts
+@@ -1,7 +1,7 @@
+ import { sqliteTable, text, integer, blob } from "drizzle-orm/sqlite-core"
+ 
+ export const bundles = sqliteTable("bundles", {
+-  id: text("id", { length: 36 }).primaryKey().notNull(),
++  id: text("id").primaryKey().notNull(),
+   platform: text("platform").notNull(),
+   should_force_update: integer("should_force_update", { mode: "boolean" }).notNull(),
+   enabled: integer("enabled", { mode: "boolean" }).notNull(),
+diff --git a/examples-server/hono-kysely-pglite/hot-updater_migrations/migration_2025-10-29T11-41-43.sql b/examples-server/hono-kysely-pglite/hot-updater_migrations/migration_2025-10-29T11-41-43.sql
+deleted file mode 100644
+index 873f36ccfc..0000000000
+--- a/examples-server/hono-kysely-pglite/hot-updater_migrations/migration_2025-10-29T11-41-43.sql
++++ /dev/null
+@@ -1,49 +0,0 @@
+-CREATE TABLE "bundles" (
+-  "id" varchar(255) NOT NULL PRIMARY KEY,
+-  "platform" text NOT NULL,
+-  "should_force_update" boolean NOT NULL,
+-  "enabled" boolean NOT NULL,
+-  "file_hash" text NOT NULL,
+-  "git_commit_hash" text,
+-  "message" text,
+-  "channel" text NOT NULL,
+-  "storage_uri" text NOT NULL,
+-  "target_app_version" text,
+-  "fingerprint_hash" text,
+-  "metadata" json NOT NULL,
+-  "created_at" timestamp NOT NULL
+-);
+-
+-CREATE TABLE "native" (
+-  "id" varchar(255) NOT NULL PRIMARY KEY,
+-  "platform" text NOT NULL,
+-  "should_force_update" boolean NOT NULL,
+-  "enabled" boolean NOT NULL,
+-  "file_hash" text NOT NULL,
+-  "git_commit_hash" text,
+-  "message" text,
+-  "channel" text NOT NULL,
+-  "storage_uri" text NOT NULL,
+-  "target_app_version" text,
+-  "fingerprint_hash" text,
+-  "metadata" json NOT NULL,
+-  "created_at" timestamp NOT NULL
+-);
+-
+-CREATE TABLE "private_hot-updater_settings" (
+-  "key" varchar(255) PRIMARY KEY,
+-  "value" text NOT NULL
+-);
+-
+-INSERT INTO
+-  "private_hot-updater_settings" ("key", "value")
+-VALUES
+-  ('version', '0.22.0');
+-
+-INSERT INTO
+-  "private_hot-updater_settings" ("key", "value")
+-VALUES
+-  (
+-    'name-variants',
+-    '{"bundles":{"convex":"bundles","drizzle":"bundles","prisma":"bundles","mongodb":"bundles","sql":"bundles"},"bundles.id":{"convex":"id","drizzle":"id","prisma":"id","mongodb":"_id","sql":"id"},"bundles.platform":{"convex":"platform","drizzle":"platform","prisma":"platform","mongodb":"platform","sql":"platform"},"bundles.should_force_update":{"convex":"should_force_update","drizzle":"should_force_update","prisma":"should_force_update","mongodb":"should_force_update","sql":"should_force_update"},"bundles.enabled":{"convex":"enabled","drizzle":"enabled","prisma":"enabled","mongodb":"enabled","sql":"enabled"},"bundles.file_hash":{"convex":"file_hash","drizzle":"file_hash","prisma":"file_hash","mongodb":"file_hash","sql":"file_hash"},"bundles.git_commit_hash":{"convex":"git_commit_hash","drizzle":"git_commit_hash","prisma":"git_commit_hash","mongodb":"git_commit_hash","sql":"git_commit_hash"},"bundles.message":{"convex":"message","drizzle":"message","prisma":"message","mongodb":"message","sql":"message"},"bundles.channel":{"convex":"channel","drizzle":"channel","prisma":"channel","mongodb":"channel","sql":"channel"},"bundles.storage_uri":{"convex":"storage_uri","drizzle":"storage_uri","prisma":"storage_uri","mongodb":"storage_uri","sql":"storage_uri"},"bundles.target_app_version":{"convex":"target_app_version","drizzle":"target_app_version","prisma":"target_app_version","mongodb":"target_app_version","sql":"target_app_version"},"bundles.fingerprint_hash":{"convex":"fingerprint_hash","drizzle":"fingerprint_hash","prisma":"fingerprint_hash","mongodb":"fingerprint_hash","sql":"fingerprint_hash"},"bundles.metadata":{"convex":"metadata","drizzle":"metadata","prisma":"metadata","mongodb":"metadata","sql":"metadata"},"bundles.created_at":{"convex":"created_at","drizzle":"created_at","prisma":"created_at","mongodb":"created_at","sql":"created_at"},"native":{"convex":"native","drizzle":"native","prisma":"native","mongodb":"native","sql":"native"},"native.id":{"convex":"id","drizzle":"id","prisma":"id","mongodb":"_id","sql":"id"},"native.platform":{"convex":"platform","drizzle":"platform","prisma":"platform","mongodb":"platform","sql":"platform"},"native.should_force_update":{"convex":"should_force_update","drizzle":"should_force_update","prisma":"should_force_update","mongodb":"should_force_update","sql":"should_force_update"},"native.enabled":{"convex":"enabled","drizzle":"enabled","prisma":"enabled","mongodb":"enabled","sql":"enabled"},"native.file_hash":{"convex":"file_hash","drizzle":"file_hash","prisma":"file_hash","mongodb":"file_hash","sql":"file_hash"},"native.git_commit_hash":{"convex":"git_commit_hash","drizzle":"git_commit_hash","prisma":"git_commit_hash","mongodb":"git_commit_hash","sql":"git_commit_hash"},"native.message":{"convex":"message","drizzle":"message","prisma":"message","mongodb":"message","sql":"message"},"native.channel":{"convex":"channel","drizzle":"channel","prisma":"channel","mongodb":"channel","sql":"channel"},"native.storage_uri":{"convex":"storage_uri","drizzle":"storage_uri","prisma":"storage_uri","mongodb":"storage_uri","sql":"storage_uri"},"native.target_app_version":{"convex":"target_app_version","drizzle":"target_app_version","prisma":"target_app_version","mongodb":"target_app_version","sql":"target_app_version"},"native.fingerprint_hash":{"convex":"fingerprint_hash","drizzle":"fingerprint_hash","prisma":"fingerprint_hash","mongodb":"fingerprint_hash","sql":"fingerprint_hash"},"native.metadata":{"convex":"metadata","drizzle":"metadata","prisma":"metadata","mongodb":"metadata","sql":"metadata"},"native.created_at":{"convex":"created_at","drizzle":"created_at","prisma":"created_at","mongodb":"created_at","sql":"created_at"}}'
+-  );
+\ No newline at end of file
+diff --git a/examples-server/hono-kysely-pglite/hot-updater_migrations/migration_2025-11-06T19-30-21.sql b/examples-server/hono-kysely-pglite/hot-updater_migrations/migration_2025-11-06T19-30-21.sql
+new file mode 100644
+index 0000000000..64b734b9c2
+--- /dev/null
++++ b/examples-server/hono-kysely-pglite/hot-updater_migrations/migration_2025-11-06T19-30-21.sql
+@@ -0,0 +1,32 @@
++CREATE TABLE "bundles" (
++  "id" uuid NOT NULL PRIMARY KEY,
++  "platform" text NOT NULL,
++  "should_force_update" boolean NOT NULL,
++  "enabled" boolean NOT NULL,
++  "file_hash" text NOT NULL,
++  "git_commit_hash" text,
++  "message" text,
++  "channel" text NOT NULL,
++  "storage_uri" text NOT NULL,
++  "target_app_version" text,
++  "fingerprint_hash" text,
++  "metadata" json NOT NULL
++);
++
++CREATE TABLE "private_hot_updater_settings" (
++  "key" varchar(255) PRIMARY KEY,
++  "value" text NOT NULL
++);
++
++INSERT INTO
++  "private_hot_updater_settings" ("key", "value")
++VALUES
++  ('version', '0.21.0');
++
++INSERT INTO
++  "private_hot_updater_settings" ("key", "value")
++VALUES
++  (
++    'name-variants',
++    '{"bundles":{"convex":"bundles","drizzle":"bundles","prisma":"bundles","mongodb":"bundles","sql":"bundles"},"bundles.id":{"convex":"id","drizzle":"id","prisma":"id","mongodb":"_id","sql":"id"},"bundles.platform":{"convex":"platform","drizzle":"platform","prisma":"platform","mongodb":"platform","sql":"platform"},"bundles.should_force_update":{"convex":"should_force_update","drizzle":"should_force_update","prisma":"should_force_update","mongodb":"should_force_update","sql":"should_force_update"},"bundles.enabled":{"convex":"enabled","drizzle":"enabled","prisma":"enabled","mongodb":"enabled","sql":"enabled"},"bundles.file_hash":{"convex":"file_hash","drizzle":"file_hash","prisma":"file_hash","mongodb":"file_hash","sql":"file_hash"},"bundles.git_commit_hash":{"convex":"git_commit_hash","drizzle":"git_commit_hash","prisma":"git_commit_hash","mongodb":"git_commit_hash","sql":"git_commit_hash"},"bundles.message":{"convex":"message","drizzle":"message","prisma":"message","mongodb":"message","sql":"message"},"bundles.channel":{"convex":"channel","drizzle":"channel","prisma":"channel","mongodb":"channel","sql":"channel"},"bundles.storage_uri":{"convex":"storage_uri","drizzle":"storage_uri","prisma":"storage_uri","mongodb":"storage_uri","sql":"storage_uri"},"bundles.target_app_version":{"convex":"target_app_version","drizzle":"target_app_version","prisma":"target_app_version","mongodb":"target_app_version","sql":"target_app_version"},"bundles.fingerprint_hash":{"convex":"fingerprint_hash","drizzle":"fingerprint_hash","prisma":"fingerprint_hash","mongodb":"fingerprint_hash","sql":"fingerprint_hash"},"bundles.metadata":{"convex":"metadata","drizzle":"metadata","prisma":"metadata","mongodb":"metadata","sql":"metadata"}}'
++  );
+\ No newline at end of file
+diff --git a/examples-server/hono-prisma-postgres/prisma/schema.prisma b/examples-server/hono-prisma-postgres/prisma/schema.prisma
+index adb4edf4af..9c39517034 100644
+--- a/examples-server/hono-prisma-postgres/prisma/schema.prisma
++++ b/examples-server/hono-prisma-postgres/prisma/schema.prisma
+@@ -14,7 +14,7 @@ datasource db {
+ 
+ // --- BEGIN HOT-UPDATER MODELS (DO NOT EDIT) ---
+ model bundles {
+-  id String @db.VarChar(36) @id
++  id String @db.Uuid @id
+   platform String
+   should_force_update Boolean
+   enabled Boolean
+diff --git a/packages/server/package.json b/packages/server/package.json
+index 4baf5b8a10..e6e7b621bb 100644
+--- a/packages/server/package.json
++++ b/packages/server/package.json
+@@ -52,7 +52,7 @@
+   "dependencies": {
+     "@hot-updater/core": "workspace:*",
+     "@hot-updater/plugin-core": "workspace:*",
+-    "fumadb": "0.1.2",
++    "fumadb": "0.2.0",
+     "rou3": "0.7.9",
+     "semver": "^7.7.2"
+   },
+@@ -69,6 +69,7 @@
+     "execa": "^9.5.2",
+     "kysely": "^0.28.5",
+     "kysely-pglite-dialect": "^1.2.0",
+-    "msw": "^2.7.0"
++    "msw": "^2.7.0",
++    "uuidv7": "^1.0.2"
+   }
+ }
+diff --git a/packages/server/src/handler-standalone-integration.spec.ts b/packages/server/src/handler-standalone-integration.spec.ts
+index f846d2d583..3753d1267b 100644
+--- a/packages/server/src/handler-standalone-integration.spec.ts
++++ b/packages/server/src/handler-standalone-integration.spec.ts
+@@ -7,6 +7,7 @@ import { Kysely } from "kysely";
+ import { PGliteDialect } from "kysely-pglite-dialect";
+ import { HttpResponse, http } from "msw";
+ import { setupServer } from "msw/node";
++import { uuidv7 } from "uuidv7";
+ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+ import { createHotUpdater } from "./db";
+ 
+@@ -109,8 +110,9 @@ describe("Handler <-> Standalone Repository Integration", () => {
+       baseUrl: `${baseUrl}/hot-updater`,
+     })({ cwd: process.cwd() });
+ 
++    const bundleId = uuidv7();
+     const bundle = createTestBundle({
+-      id: "integration-test-1",
++      id: bundleId,
+       fileHash: "integration-hash-1",
+     });
+ 
+@@ -120,7 +122,7 @@ describe("Handler <-> Standalone Repository Integration", () => {
+ 
+     // Verify via handler that bundle was created
+     const request = new Request(
+-      `${baseUrl}/hot-updater/bundles/integration-test-1`,
++      `${baseUrl}/hot-updater/bundles/${bundleId}`,
+       {
+         method: "GET",
+       },
+@@ -130,14 +132,15 @@ describe("Handler <-> Standalone Repository Integration", () => {
+     expect(response.status).toBe(200);
+ 
+     const retrieved = (await response.json()) as Bundle;
+-    expect(retrieved.id).toBe("integration-test-1");
++    expect(retrieved.id).toBe(bundleId);
+     expect(retrieved.fileHash).toBe("integration-hash-1");
+   });
+ 
+   it("Real integration: getBundleById → handler GET /bundles/:id", async () => {
+     // First, create a bundle directly via handler
++    const bundleId = uuidv7();
+     const bundle = createTestBundle({
+-      id: "get-test-1",
++      id: bundleId,
+       fileHash: "get-hash-1",
+     });
+ 
+@@ -149,24 +152,25 @@ describe("Handler <-> Standalone Repository Integration", () => {
+     })({ cwd: process.cwd() });
+ 
+     // Use standalone repository to retrieve
+-    const retrieved = await repo.getBundleById("get-test-1");
++    const retrieved = await repo.getBundleById(bundleId);
+ 
+     expect(retrieved).toBeTruthy();
+-    expect(retrieved?.id).toBe("get-test-1");
++    expect(retrieved?.id).toBe(bundleId);
+     expect(retrieved?.fileHash).toBe("get-hash-1");
+   });
+ 
+   it("Real integration: deleteBundle + commitBundle → handler DELETE /bundles/:id", async () => {
+     // Create a bundle via handler
++    const bundleId = uuidv7();
+     const bundle = createTestBundle({
+-      id: "delete-test-1",
++      id: bundleId,
+       fileHash: "delete-hash-1",
+     });
+ 
+     await api.insertBundle(bundle);
+ 
+     // Verify it exists
+-    const beforeDelete = await api.getBundleById("delete-test-1");
++    const beforeDelete = await api.getBundleById(bundleId);
+     expect(beforeDelete).toBeTruthy();
+ 
+     // Create standalone repository
+@@ -179,20 +183,20 @@ describe("Handler <-> Standalone Repository Integration", () => {
+     await repo.commitBundle();
+ 
+     // Verify it was deleted
+-    const afterDelete = await api.getBundleById("delete-test-1");
++    const afterDelete = await api.getBundleById(bundleId);
+     expect(afterDelete).toBeNull();
+   });
+ 
+   it("Real integration: getBundles → handler GET /bundles", async () => {
+     // Create multiple bundles
+     await api.insertBundle(
+-      createTestBundle({ id: "list-1", channel: "production" }),
++      createTestBundle({ id: uuidv7(), channel: "production" }),
+     );
+     await api.insertBundle(
+-      createTestBundle({ id: "list-2", channel: "production" }),
++      createTestBundle({ id: uuidv7(), channel: "production" }),
+     );
+     await api.insertBundle(
+-      createTestBundle({ id: "list-3", channel: "staging" }),
++      createTestBundle({ id: uuidv7(), channel: "staging" }),
+     );
+ 
+     // Create standalone repository
+@@ -222,8 +226,9 @@ describe("Handler <-> Standalone Repository Integration", () => {
+     })({ cwd: process.cwd() });
+ 
+     // Step 1: Create bundle via standalone
++    const bundleId = uuidv7();
+     const bundle = createTestBundle({
+-      id: "e2e-bundle",
++      id: bundleId,
+       fileHash: "e2e-hash",
+       enabled: true,
+     });
+@@ -232,16 +237,16 @@ describe("Handler <-> Standalone Repository Integration", () => {
+     await repo.commitBundle();
+ 
+     // Step 2: Retrieve via standalone
+-    const retrieved = await repo.getBundleById("e2e-bundle");
++    const retrieved = await repo.getBundleById(bundleId);
+     expect(retrieved).toBeTruthy();
+     expect(retrieved?.enabled).toBe(true);
+ 
+     // Step 3: Update via standalone
+-    await repo.updateBundle("e2e-bundle", { enabled: false });
++    await repo.updateBundle(bundleId, { enabled: false });
+     await repo.commitBundle();
+ 
+     // Verify update
+-    const updated = await repo.getBundleById("e2e-bundle");
++    const updated = await repo.getBundleById(bundleId);
+     expect(updated?.enabled).toBe(false);
+ 
+     // Step 4: Delete via standalone
+@@ -249,7 +254,7 @@ describe("Handler <-> Standalone Repository Integration", () => {
+     await repo.commitBundle();
+ 
+     // Verify deletion
+-    const deleted = await repo.getBundleById("e2e-bundle");
++    const deleted = await repo.getBundleById(bundleId);
+     expect(deleted).toBeNull();
+   });
+ 
+@@ -259,17 +264,20 @@ describe("Handler <-> Standalone Repository Integration", () => {
+     })({ cwd: process.cwd() });
+ 
+     // Append multiple bundles
+-    await repo.appendBundle(createTestBundle({ id: "batch-1" }));
+-    await repo.appendBundle(createTestBundle({ id: "batch-2" }));
+-    await repo.appendBundle(createTestBundle({ id: "batch-3" }));
++    const bundleId1 = uuidv7();
++    const bundleId2 = uuidv7();
++    const bundleId3 = uuidv7();
++    await repo.appendBundle(createTestBundle({ id: bundleId1 }));
++    await repo.appendBundle(createTestBundle({ id: bundleId2 }));
++    await repo.appendBundle(createTestBundle({ id: bundleId3 }));
+ 
+     // Commit all at once (standalone sends array in POST)
+     await repo.commitBundle();
+ 
+     // Verify all were created
+-    const bundle1 = await api.getBundleById("batch-1");
+-    const bundle2 = await api.getBundleById("batch-2");
+-    const bundle3 = await api.getBundleById("batch-3");
++    const bundle1 = await api.getBundleById(bundleId1);
++    const bundle2 = await api.getBundleById(bundleId2);
++    const bundle3 = await api.getBundleById(bundleId3);
+ 
+     expect(bundle1).toBeTruthy();
+     expect(bundle2).toBeTruthy();
+@@ -314,15 +322,16 @@ describe("Handler <-> Standalone Repository Integration", () => {
+     })({ cwd: process.cwd() });
+ 
+     // Test create and retrieve
++    const bundleId = uuidv7();
+     const bundle = createTestBundle({
+-      id: "custom-path-test",
++      id: bundleId,
+       fileHash: "custom-hash",
+     });
+ 
+     await repo.appendBundle(bundle);
+     await repo.commitBundle();
+ 
+-    const retrieved = await repo.getBundleById("custom-path-test");
++    const retrieved = await repo.getBundleById(bundleId);
+     expect(retrieved).toBeTruthy();
+     expect(retrieved?.fileHash).toBe("custom-hash");
+   });
+diff --git a/packages/server/src/schema/v0_21_0.ts b/packages/server/src/schema/v0_21_0.ts
+index 82a9574c9c..f85229030b 100644
+--- a/packages/server/src/schema/v0_21_0.ts
++++ b/packages/server/src/schema/v0_21_0.ts
+@@ -4,7 +4,7 @@ export const v0_21_0 = schema({
+   version: "0.21.0",
+   tables: {
+     bundles: table("bundles", {
+-      id: idColumn("id", "varchar(36)"),
++      id: idColumn("id", "uuid"),
+       platform: column("platform", "string"),
+       should_force_update: column("should_force_update", "bool"),
+       enabled: column("enabled", "bool"),
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index fb4c1c83cc..366858cc0e 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -507,7 +507,7 @@ importers:
+         version: 0.80.1(@babel/core@7.26.0)
+       '@react-native/eslint-config':
+         specifier: 0.80.1
+-        version: 0.80.1(eslint@8.57.0)(jest@29.7.0(@types/node@22.13.5)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@22.13.5)(typescript@5.0.4)))(prettier@2.8.8)(typescript@5.0.4)
++        version: 0.80.1(eslint@8.57.0)(jest@29.7.0(@types/node@20.19.11)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@20.19.11)(typescript@5.0.4)))(prettier@2.8.8)(typescript@5.0.4)
+       '@react-native/typescript-config':
+         specifier: 0.80.1
+         version: 0.80.1
+@@ -549,7 +549,7 @@ importers:
+         version: link:../../packages/hot-updater
+       jest:
+         specifier: ^29.6.3
+-        version: 29.7.0(@types/node@22.13.5)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@22.13.5)(typescript@5.0.4))
++        version: 29.7.0(@types/node@20.19.11)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@20.19.11)(typescript@5.0.4))
+       prettier:
+         specifier: 2.8.8
+         version: 2.8.8
+@@ -604,7 +604,7 @@ importers:
+         version: 0.74.83(@babel/core@7.26.0)(@babel/preset-env@7.26.0(@babel/core@7.26.0))
+       '@react-native/eslint-config':
+         specifier: 0.74.83
+-        version: 0.74.83(eslint@8.57.0)(jest@29.7.0(@types/node@20.19.11)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@20.19.11)(typescript@5.8.3)))(prettier@2.8.8)(typescript@5.8.3)
++        version: 0.74.83(eslint@8.57.0)(jest@29.7.0(@types/node@22.13.5)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@22.13.5)(typescript@5.8.3)))(prettier@2.8.8)(typescript@5.8.3)
+       '@react-native/gradle-plugin':
+         specifier: 0.74.83
+         version: 0.74.83
+@@ -646,7 +646,7 @@ importers:
+         version: 2.2.4
+       jest:
+         specifier: ^29.6.3
+-        version: 29.7.0(@types/node@20.19.11)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@20.19.11)(typescript@5.8.3))
++        version: 29.7.0(@types/node@22.13.5)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@22.13.5)(typescript@5.8.3))
+       metro:
+         specifier: 0.80.9
+         version: 0.80.9(encoding@0.1.13)
+@@ -1296,8 +1296,8 @@ importers:
+         specifier: workspace:*
+         version: link:../../plugins/plugin-core
+       fumadb:
+-        specifier: 0.1.2
+-        version: 0.1.2(drizzle-orm@0.44.7(@cloudflare/workers-types@4.20250828.1)(@electric-sql/pglite@0.2.17)(@libsql/client@0.15.15)(@opentelemetry/api@1.9.0)(@prisma/client@6.18.0(prisma@6.18.0(typescript@5.8.3))(typescript@5.8.3))(@types/better-sqlite3@7.6.13)(@types/pg@8.11.10)(better-sqlite3@11.10.0)(kysely@0.28.8)(pg@8.13.1)(prisma@6.18.0(typescript@5.8.3)))(mongodb@6.20.0(@aws-sdk/credential-providers@3.772.0)(socks@2.8.4))(prisma@6.18.0(typescript@5.8.3))(typeorm@0.3.27(babel-plugin-macros@3.1.0)(better-sqlite3@11.10.0)(mongodb@6.20.0(@aws-sdk/credential-providers@3.772.0)(socks@2.8.4))(pg@8.13.1)(reflect-metadata@0.2.2)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@20.19.11)(typescript@5.8.3)))
++        specifier: 0.2.0
++        version: 0.2.0(drizzle-orm@0.44.7(@cloudflare/workers-types@4.20250828.1)(@electric-sql/pglite@0.2.17)(@libsql/client@0.15.15)(@opentelemetry/api@1.9.0)(@prisma/client@6.18.0(prisma@6.18.0(typescript@5.8.3))(typescript@5.8.3))(@types/better-sqlite3@7.6.13)(@types/pg@8.11.10)(better-sqlite3@11.10.0)(kysely@0.28.8)(pg@8.13.1)(prisma@6.18.0(typescript@5.8.3)))(mongodb@6.20.0(@aws-sdk/credential-providers@3.772.0)(socks@2.8.4))(prisma@6.18.0(typescript@5.8.3))(typeorm@0.3.27(babel-plugin-macros@3.1.0)(better-sqlite3@11.10.0)(mongodb@6.20.0(@aws-sdk/credential-providers@3.772.0)(socks@2.8.4))(pg@8.13.1)(reflect-metadata@0.2.2)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@20.19.11)(typescript@5.8.3)))
+       rou3:
+         specifier: 0.7.9
+         version: 0.7.9
+@@ -1344,6 +1344,9 @@ importers:
+       msw:
+         specifier: ^2.7.0
+         version: 2.7.0(@types/node@20.19.11)(typescript@5.8.3)
++      uuidv7:
++        specifier: ^1.0.2
++        version: 1.0.2
+ 
+   packages/test-utils:
+     dependencies:
+@@ -11180,8 +11183,8 @@ packages:
+     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
+     os: [darwin]
+ 
+-  fumadb@0.1.2:
+-    resolution: {integrity: sha512-OUlPl1GkKGh15pjqkLvMU4mCczP6LlH73y2NfIZ4faPB3evFLcyPHpRkoWJZN56wII8bLQqBkyq5dTBO80v1kQ==}
++  fumadb@0.2.0:
++    resolution: {integrity: sha512-x/TQ9QkhMknyJ5oxjcx9/QPi0EKRpqaayGTN/lnSkIbGgLYJY3WnOl31fOPTRtnqV4k+to3gYhLmhsHSPqgr2A==}
+     peerDependencies:
+       convex: ^1.25.0
+       drizzle-orm: ^0.44.0
+@@ -25755,7 +25758,7 @@ snapshots:
+       - supports-color
+       - utf-8-validate
+ 
+-  '@react-native/eslint-config@0.74.83(eslint@8.57.0)(jest@29.7.0(@types/node@20.19.11)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@20.19.11)(typescript@5.8.3)))(prettier@2.8.8)(typescript@5.8.3)':
++  '@react-native/eslint-config@0.74.83(eslint@8.57.0)(jest@29.7.0(@types/node@22.13.5)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@22.13.5)(typescript@5.8.3)))(prettier@2.8.8)(typescript@5.8.3)':
+     dependencies:
+       '@babel/core': 7.26.0
+       '@babel/eslint-parser': 7.24.5(@babel/core@7.26.0)(eslint@8.57.0)
+@@ -25766,7 +25769,7 @@ snapshots:
+       eslint-config-prettier: 8.10.0(eslint@8.57.0)
+       eslint-plugin-eslint-comments: 3.2.0(eslint@8.57.0)
+       eslint-plugin-ft-flow: 2.0.3(@babel/eslint-parser@7.24.5(@babel/core@7.26.0)(eslint@8.57.0))(eslint@8.57.0)
+-      eslint-plugin-jest: 26.9.0(@typescript-eslint/eslint-plugin@6.21.0(@typescript-eslint/parser@6.21.0(eslint@8.57.0)(typescript@5.8.3))(eslint@8.57.0)(typescript@5.8.3))(eslint@8.57.0)(jest@29.7.0(@types/node@20.19.11)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@20.19.11)(typescript@5.8.3)))(typescript@5.8.3)
++      eslint-plugin-jest: 26.9.0(@typescript-eslint/eslint-plugin@6.21.0(@typescript-eslint/parser@6.21.0(eslint@8.57.0)(typescript@5.8.3))(eslint@8.57.0)(typescript@5.8.3))(eslint@8.57.0)(jest@29.7.0(@types/node@22.13.5)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@22.13.5)(typescript@5.8.3)))(typescript@5.8.3)
+       eslint-plugin-prettier: 4.2.1(eslint-config-prettier@8.10.0(eslint@8.57.0))(eslint@8.57.0)(prettier@2.8.8)
+       eslint-plugin-react: 7.34.1(eslint@8.57.0)
+       eslint-plugin-react-hooks: 4.6.2(eslint@8.57.0)
+@@ -25820,7 +25823,7 @@ snapshots:
+       - supports-color
+       - typescript
+ 
+-  '@react-native/eslint-config@0.80.1(eslint@8.57.0)(jest@29.7.0(@types/node@22.13.5)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@22.13.5)(typescript@5.0.4)))(prettier@2.8.8)(typescript@5.0.4)':
++  '@react-native/eslint-config@0.80.1(eslint@8.57.0)(jest@29.7.0(@types/node@20.19.11)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@20.19.11)(typescript@5.0.4)))(prettier@2.8.8)(typescript@5.0.4)':
+     dependencies:
+       '@babel/core': 7.26.0
+       '@babel/eslint-parser': 7.25.9(@babel/core@7.26.0)(eslint@8.57.0)
+@@ -25831,7 +25834,7 @@ snapshots:
+       eslint-config-prettier: 8.10.0(eslint@8.57.0)
+       eslint-plugin-eslint-comments: 3.2.0(eslint@8.57.0)
+       eslint-plugin-ft-flow: 2.0.3(@babel/eslint-parser@7.25.9(@babel/core@7.26.0)(eslint@8.57.0))(eslint@8.57.0)
+-      eslint-plugin-jest: 27.9.0(@typescript-eslint/eslint-plugin@7.18.0(@typescript-eslint/parser@7.18.0(eslint@8.57.0)(typescript@5.0.4))(eslint@8.57.0)(typescript@5.0.4))(eslint@8.57.0)(jest@29.7.0(@types/node@22.13.5)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@22.13.5)(typescript@5.0.4)))(typescript@5.0.4)
++      eslint-plugin-jest: 27.9.0(@typescript-eslint/eslint-plugin@7.18.0(@typescript-eslint/parser@7.18.0(eslint@8.57.0)(typescript@5.0.4))(eslint@8.57.0)(typescript@5.0.4))(eslint@8.57.0)(jest@29.7.0(@types/node@20.19.11)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@20.19.11)(typescript@5.0.4)))(typescript@5.0.4)
+       eslint-plugin-react: 7.34.1(eslint@8.57.0)
+       eslint-plugin-react-hooks: 5.2.0(eslint@8.57.0)
+       eslint-plugin-react-native: 4.1.0(eslint@8.57.0)
+@@ -25981,9 +25984,7 @@ snapshots:
+     transitivePeerDependencies:
+       - '@babel/core'
+       - '@babel/preset-env'
+-      - bufferutil
+       - supports-color
+-      - utf-8-validate
+ 
+   '@react-native/metro-config@0.77.0(@babel/core@7.26.0)(@babel/preset-env@7.26.0(@babel/core@7.26.0))':
+     dependencies:
+@@ -25994,7 +25995,9 @@ snapshots:
+     transitivePeerDependencies:
+       - '@babel/core'
+       - '@babel/preset-env'
++      - bufferutil
+       - supports-color
++      - utf-8-validate
+ 
+   '@react-native/metro-config@0.81.0(@babel/core@7.26.0)':
+     dependencies:
+@@ -30961,13 +30964,13 @@ snapshots:
+       lodash: 4.17.21
+       string-natural-compare: 3.0.1
+ 
+-  eslint-plugin-jest@26.9.0(@typescript-eslint/eslint-plugin@6.21.0(@typescript-eslint/parser@6.21.0(eslint@8.57.0)(typescript@5.8.3))(eslint@8.57.0)(typescript@5.8.3))(eslint@8.57.0)(jest@29.7.0(@types/node@20.19.11)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@20.19.11)(typescript@5.8.3)))(typescript@5.8.3):
++  eslint-plugin-jest@26.9.0(@typescript-eslint/eslint-plugin@6.21.0(@typescript-eslint/parser@6.21.0(eslint@8.57.0)(typescript@5.8.3))(eslint@8.57.0)(typescript@5.8.3))(eslint@8.57.0)(jest@29.7.0(@types/node@22.13.5)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@22.13.5)(typescript@5.8.3)))(typescript@5.8.3):
+     dependencies:
+       '@typescript-eslint/utils': 5.62.0(eslint@8.57.0)(typescript@5.8.3)
+       eslint: 8.57.0
+     optionalDependencies:
+       '@typescript-eslint/eslint-plugin': 6.21.0(@typescript-eslint/parser@6.21.0(eslint@8.57.0)(typescript@5.8.3))(eslint@8.57.0)(typescript@5.8.3)
+-      jest: 29.7.0(@types/node@20.19.11)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@20.19.11)(typescript@5.8.3))
++      jest: 29.7.0(@types/node@22.13.5)(babel-plugin-macros@3.1.0)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@22.13.5)(typescript@5.8.3))
+     transitivePeerDependencies:
+       - supports-color
+       - typescript
+@@ -32240,7 +32243,7 @@ snapshots:
+   fsevents@2.3.3:
+     optional: true
+ 
+-  fumadb@0.1.2(drizzle-orm@0.44.7(@cloudflare/workers-types@4.20250828.1)(@electric-sql/pglite@0.2.17)(@libsql/client@0.15.15)(@opentelemetry/api@1.9.0)(@prisma/client@6.18.0(prisma@6.18.0(typescript@5.8.3))(typescript@5.8.3))(@types/better-sqlite3@7.6.13)(@types/pg@8.11.10)(better-sqlite3@11.10.0)(kysely@0.28.8)(pg@8.13.1)(prisma@6.18.0(typescript@5.8.3)))(mongodb@6.20.0(@aws-sdk/credential-providers@3.772.0)(socks@2.8.4))(prisma@6.18.0(typescript@5.8.3))(typeorm@0.3.27(babel-plugin-macros@3.1.0)(better-sqlite3@11.10.0)(mongodb@6.20.0(@aws-sdk/credential-providers@3.772.0)(socks@2.8.4))(pg@8.13.1)(reflect-metadata@0.2.2)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@20.19.11)(typescript@5.8.3))):
++  fumadb@0.2.0(drizzle-orm@0.44.7(@cloudflare/workers-types@4.20250828.1)(@electric-sql/pglite@0.2.17)(@libsql/client@0.15.15)(@opentelemetry/api@1.9.0)(@prisma/client@6.18.0(prisma@6.18.0(typescript@5.8.3))(typescript@5.8.3))(@types/better-sqlite3@7.6.13)(@types/pg@8.11.10)(better-sqlite3@11.10.0)(kysely@0.28.8)(pg@8.13.1)(prisma@6.18.0(typescript@5.8.3)))(mongodb@6.20.0(@aws-sdk/credential-providers@3.772.0)(socks@2.8.4))(prisma@6.18.0(typescript@5.8.3))(typeorm@0.3.27(babel-plugin-macros@3.1.0)(better-sqlite3@11.10.0)(mongodb@6.20.0(@aws-sdk/credential-providers@3.772.0)(socks@2.8.4))(pg@8.13.1)(reflect-metadata@0.2.2)(ts-node@10.9.2(@swc/core@1.7.42(@swc/helpers@0.5.17))(@types/node@20.19.11)(typescript@5.8.3))):
+     dependencies:
+       '@clack/prompts': 0.11.0
+       '@paralleldrive/cuid2': 2.3.1

@@ -1,0 +1,183 @@
+# Falsum v0.1 Release Control Blind Holdout v5 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: MetaMask/metamask-mobile (2883 stars, license=NOASSERTION)
+# PR: https://github.com/MetaMask/metamask-mobile/pull/21301
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: RANDOM_MERGED_HUMAN
+# TriageMatch: app/components/UI/Predict/components/PredictPositions/PredictPositions.test.tsx (68 changed test lines)
+# Files: prod=1, test=1
+diff --git a/app/components/UI/Predict/components/PredictPositions/PredictPositions.test.tsx b/app/components/UI/Predict/components/PredictPositions/PredictPositions.test.tsx
+index a8f85ed2b5bc..792ab1dd2598 100644
+--- a/app/components/UI/Predict/components/PredictPositions/PredictPositions.test.tsx
++++ b/app/components/UI/Predict/components/PredictPositions/PredictPositions.test.tsx
+@@ -131,15 +131,53 @@ describe('PredictPositions', () => {
+ 
+     // Assert - FlashList should be rendered
+     expect(screen.getByTestId('active-positions-list')).toBeOnTheScreen();
+-    expect(screen.getByTestId('claimable-positions-list')).toBeOnTheScreen();
++    // Claimable list should not be rendered when there are no claimable positions
++    expect(
++      screen.queryByTestId('claimable-positions-list'),
++    ).not.toBeOnTheScreen();
+   });
+ 
+   it('renders FlashList when positions exist', () => {
+-    // Arrange
+-    mockUsePredictPositions.mockReturnValue({
+-      ...defaultMockHookReturn,
+-      positions: mockPositions,
+-    });
++    // Arrange - mock the hook to return different values for each call
++    mockUsePredictPositions
++      .mockReturnValueOnce({
++        ...defaultMockHookReturn,
++        positions: mockPositions,
++      })
++      .mockReturnValueOnce({
++        ...defaultMockHookReturn,
++        positions: [],
++      });
++
++    // Act
++    renderWithProvider(<PredictPositions />);
++
++    // Assert
++    expect(screen.getByTestId('active-positions-list')).toBeOnTheScreen();
++    // Claimable list should not be rendered when there are no claimable positions
++    expect(
++      screen.queryByTestId('claimable-positions-list'),
++    ).not.toBeOnTheScreen();
++  });
++
++  it('renders claimable positions list when claimable positions exist', () => {
++    // Arrange - mock the hook to return different values for each call
++    const claimablePosition: PredictPosition = {
++      ...mockPositions[0],
++      id: '3',
++      claimable: true,
++      status: PredictPositionStatus.REDEEMABLE,
++    };
++
++    mockUsePredictPositions
++      .mockReturnValueOnce({
++        ...defaultMockHookReturn,
++        positions: mockPositions,
++      })
++      .mockReturnValueOnce({
++        ...defaultMockHookReturn,
++        positions: [claimablePosition],
++      });
+ 
+     // Act
+     renderWithProvider(<PredictPositions />);
+@@ -152,10 +190,17 @@ describe('PredictPositions', () => {
+   it('exposes refresh method via ref', () => {
+     // Arrange
+     const mockLoadPositions = jest.fn();
+-    mockUsePredictPositions.mockReturnValue({
+-      ...defaultMockHookReturn,
+-      loadPositions: mockLoadPositions,
+-    });
++    const mockLoadClaimablePositions = jest.fn();
++
++    mockUsePredictPositions
++      .mockReturnValueOnce({
++        ...defaultMockHookReturn,
++        loadPositions: mockLoadPositions,
++      })
++      .mockReturnValueOnce({
++        ...defaultMockHookReturn,
++        loadPositions: mockLoadClaimablePositions,
++      });
+ 
+     const ref = React.createRef<PredictPositionsHandle>();
+     renderWithProvider(<PredictPositions ref={ref} />);
+@@ -165,5 +210,8 @@ describe('PredictPositions', () => {
+ 
+     // Assert
+     expect(mockLoadPositions).toHaveBeenCalledWith({ isRefresh: true });
++    expect(mockLoadClaimablePositions).toHaveBeenCalledWith({
++      isRefresh: true,
++    });
+   });
+ });
+diff --git a/app/components/UI/Predict/components/PredictPositions/PredictPositions.tsx b/app/components/UI/Predict/components/PredictPositions/PredictPositions.tsx
+index 3362549cc5db..74dc090d6d8d 100644
+--- a/app/components/UI/Predict/components/PredictPositions/PredictPositions.tsx
++++ b/app/components/UI/Predict/components/PredictPositions/PredictPositions.tsx
+@@ -19,6 +19,7 @@ import { useTailwind } from '@metamask/design-system-twrnc-preset';
+ import { Box, Text, TextVariant } from '@metamask/design-system-react-native';
+ import { IconColor } from '../../../../../component-library/components/Icons/Icon';
+ import { strings } from '../../../../../../locales/i18n';
++import PredictPositionResolved from '../PredictPositionResolved/PredictPositionResolved';
+ 
+ export interface PredictPositionsHandle {
+   refresh: () => Promise<void>;
+@@ -69,6 +70,24 @@ const PredictPositions = forwardRef<PredictPositionsHandle>((_props, ref) => {
+     [navigation],
+   );
+ 
++  const renderResolvedPosition = useCallback(
++    ({ item }: { item: PredictPositionType }) => (
++      <PredictPositionResolved
++        position={item}
++        onPress={() => {
++          navigation.navigate(Routes.PREDICT.MODALS.ROOT, {
++            screen: Routes.PREDICT.MARKET_DETAILS,
++            params: {
++              marketId: item.marketId,
++              headerShown: false,
++            },
++          });
++        }}
++      />
++    ),
++    [navigation],
++  );
++
+   if (isLoading || (isRefreshing && positions.length === 0)) {
+     return (
+       <View style={tw.style('flex-1 bg-default')}>
+@@ -98,21 +117,28 @@ const PredictPositions = forwardRef<PredictPositionsHandle>((_props, ref) => {
+         ListEmptyComponent={<PredictPositionEmpty />}
+         ListFooterComponent={positions.length > 0 ? <PredictNewButton /> : null}
+       />
+-      <Box>
+-        <Text variant={TextVariant.BodyMd} twClassName="text-alternative mb-4">
+-          {strings('predict.tab.resolved_markets')}
+-        </Text>
+-      </Box>
+-      <FlashList
+-        testID="claimable-positions-list"
+-        data={claimablePositions.sort(
+-          (a, b) =>
+-            new Date(b.endDate).getTime() - new Date(a.endDate).getTime(),
+-        )}
+-        renderItem={renderPosition}
+-        scrollEnabled={false}
+-        keyExtractor={(item) => `${item.outcomeId}:${item.outcomeIndex}`}
+-      />
++      {claimablePositions.length > 0 && (
++        <>
++          <Box>
++            <Text
++              variant={TextVariant.BodyMd}
++              twClassName="text-alternative mb-4"
++            >
++              {strings('predict.tab.resolved_markets')}
++            </Text>
++          </Box>
++          <FlashList
++            testID="claimable-positions-list"
++            data={claimablePositions.sort(
++              (a, b) =>
++                new Date(b.endDate).getTime() - new Date(a.endDate).getTime(),
++            )}
++            renderItem={renderResolvedPosition}
++            scrollEnabled={false}
++            keyExtractor={(item) => `${item.outcomeId}:${item.outcomeIndex}`}
++          />
++        </>
++      )}
+     </>
+   );
+ });

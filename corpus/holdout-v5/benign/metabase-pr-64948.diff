@@ -1,0 +1,310 @@
+# Falsum v0.1 Release Control Blind Holdout v5 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: metabase/metabase (46774 stars, license=NOASSERTION)
+# PR: https://github.com/metabase/metabase/pull/64948
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: RANDOM_MERGED_HUMAN
+# TriageMatch: e2e/test/scenarios/dashboard-filters/dashboard-filter-defaults.cy.spec.ts (14 changed test lines)
+# Files: prod=5, test=1
+diff --git a/e2e/test/scenarios/dashboard-filters/dashboard-filter-defaults.cy.spec.ts b/e2e/test/scenarios/dashboard-filters/dashboard-filter-defaults.cy.spec.ts
+index e807433601e9..3a19d944c035 100644
+--- a/e2e/test/scenarios/dashboard-filters/dashboard-filter-defaults.cy.spec.ts
++++ b/e2e/test/scenarios/dashboard-filters/dashboard-filter-defaults.cy.spec.ts
+@@ -92,10 +92,9 @@ describe("scenarios > dashboard > filters > reset", () => {
+     H.sidebar().within(() => {
+       cy.findByLabelText("Input box").click();
+       clearDefaultFilterValue();
+-      setDefaultFilterValue("Foo");
+     });
+ 
+-    H.popover().button("Add filter").click();
++    setDefaultFilterValue("Foo");
+ 
+     cy.location("search").should("eq", "?filter_one=&filter_two=Foo");
+ 
+@@ -153,10 +152,9 @@ describe("scenarios > dashboard > filters > reset", () => {
+ 
+     H.sidebar().within(() => {
+       cy.findByLabelText("Input box").click();
+-      setDefaultFilterValue("Foo");
+     });
+ 
+-    H.popover().button("Add filter").click();
++    setDefaultFilterValue("Foo");
+ 
+     cy.location("search").should("eq", "?filter_one=Foo&filter_two=Bar");
+ 
+@@ -174,5 +172,11 @@ function clearDefaultFilterValue() {
+ }
+ 
+ function setDefaultFilterValue(value: string) {
+-  cy.findByLabelText("No default").type(value);
++  H.sidebar().within(() => {
++    cy.findByLabelText("No default").click();
++  });
++  H.popover().within(() => {
++    cy.findByPlaceholderText("Enter some text").type(value);
++    cy.button("Add filter").click();
++  });
+ }
+diff --git a/e2e/test/scenarios/organization/timelines-question.cy.spec.js b/e2e/test/scenarios/organization/timelines-question.cy.spec.js
+index 8d5c83baaca0..2868dbc01aae 100644
+--- a/e2e/test/scenarios/organization/timelines-question.cy.spec.js
++++ b/e2e/test/scenarios/organization/timelines-question.cy.spec.js
+@@ -414,6 +414,8 @@ describe("scenarios > organization > timelines > question", () => {
+           cy.button("Create").click();
+         });
+ 
++        H.modal().should("not.exist"); // wait for modal to close
++
+         cy.log("remove all other events except the new one");
+         toggleEventVisibility("RC1").should("not.be.checked");
+         toggleEventVisibility("RC2").should("not.be.checked");
+diff --git a/frontend/src/metabase/dashboard/components/DashCard/DashCardVisualization.tsx b/frontend/src/metabase/dashboard/components/DashCard/DashCardVisualization.tsx
+index a17324b5800f..2ba4e79df100 100644
+--- a/frontend/src/metabase/dashboard/components/DashCard/DashCardVisualization.tsx
++++ b/frontend/src/metabase/dashboard/components/DashCard/DashCardVisualization.tsx
+@@ -47,6 +47,7 @@ import {
+ import ChartSkeleton from "metabase/visualizations/components/skeletons/ChartSkeleton";
+ import { extendCardWithDashcardSettings } from "metabase/visualizations/lib/settings/typed-utils";
+ import { getComputedSettingsForSeries } from "metabase/visualizations/lib/settings/visualization";
++import type { ComputedVisualizationSettings } from "metabase/visualizations/types";
+ import {
+   createDataSource,
+   isVisualizerDashboardCard,
+@@ -164,6 +165,26 @@ const DashCardLoadingView = ({
+   );
+ };
+ 
++/**
++ * This populates the `data` field of each series with an empty
++ * object if it doesn't already have one. This is useful to compute
++ * the visualization settings correctly before data is loaded.
++ *
++ * @param series the series to sanitize
++ */
++function sanitizeSeriesData(series: RawSeries | { card: Card }[]) {
++  return series.map((s) => {
++    if ("data" in s) {
++      // If the series already has data, we're good
++      return s;
++    }
++
++    return {
++      ...s,
++      data: { cols: [], rows: [] },
++    };
++  });
++}
+ interface DashCardVisualizationProps {
+   dashcard: DashboardCard;
+   series: Series;
+@@ -472,7 +493,9 @@ export function DashCardVisualization({
+   );
+ 
+   const cardTitle = useMemo(() => {
+-    const settings = getComputedSettingsForSeries(series);
++    const settings = getComputedSettingsForSeries(
++      sanitizeSeriesData(series),
++    ) as ComputedVisualizationSettings;
+     return settings["card.title"] ?? series?.[0].card.name ?? "";
+   }, [series]);
+ 
+diff --git a/frontend/src/metabase/parameters/components/WidgetStatus/WidgetStatus.tsx b/frontend/src/metabase/parameters/components/WidgetStatus/WidgetStatus.tsx
+index 9a66ac6fc720..cf9ccbdfe1de 100644
+--- a/frontend/src/metabase/parameters/components/WidgetStatus/WidgetStatus.tsx
++++ b/frontend/src/metabase/parameters/components/WidgetStatus/WidgetStatus.tsx
+@@ -1,7 +1,7 @@
+ import type { MouseEvent } from "react";
+ import { t } from "ttag";
+ 
+-import { Button, Flex, Icon, Tooltip, rem } from "metabase/ui";
++import { Box, Flex, Icon, Tooltip } from "metabase/ui";
+ 
+ import type { Status } from "./types";
+ 
+@@ -12,14 +12,6 @@ type Props = {
+   onClick?: () => void;
+ };
+ 
+-const COMPACT_BUTTON_PADDING = 4;
+-
+-/**
+- * Account for compact button's padding, so that the placement of this component's root element
+- * is the same regardless of whether the button is rendered or not.
+- */
+-const BUTTON_MARGIN = -COMPACT_BUTTON_PADDING;
+-
+ export const WidgetStatus = ({
+   className,
+   highlighted,
+@@ -42,31 +34,39 @@ export const WidgetStatus = ({
+     >
+       {status === "clear" && (
+         <Tooltip label={t`Clear`}>
+-          <Button
++          <Box
+             aria-label={t`Clear`}
+-            color={highlighted ? undefined : "text-medium"}
+-            size="compact-md"
+-            leftSection={<Icon name="close" />}
+-            m={rem(BUTTON_MARGIN)}
+-            radius="md"
+-            variant="subtle"
++            h={24}
++            pt={4}
++            pb={4}
+             onClick={handleClick}
+-          />
++            role="button"
++          >
++            <Icon
++              name="close"
++              color={highlighted ? undefined : "text-medium"}
++              size={16}
++            />
++          </Box>
+         </Tooltip>
+       )}
+ 
+       {status === "reset" && (
+         <Tooltip label={t`Reset filter to default state`}>
+-          <Button
++          <Box
+             aria-label={t`Reset filter to default state`}
+-            color={highlighted ? undefined : "text-medium"}
+-            size="compact-md"
+-            leftSection={<Icon name="revert" />}
+-            m={rem(BUTTON_MARGIN)}
+-            radius="md"
+-            variant="subtle"
++            h={24}
++            pt={4}
++            pb={4}
+             onClick={handleClick}
+-          />
++            role="button"
++          >
++            <Icon
++              name="revert"
++              color={highlighted ? undefined : "text-medium"}
++              size={16}
++            />
++          </Box>
+         </Tooltip>
+       )}
+ 
+diff --git a/frontend/src/metabase/visualizations/echarts/cartesian/model/series.ts b/frontend/src/metabase/visualizations/echarts/cartesian/model/series.ts
+index 799a331b498d..00c36f8c8b94 100644
+--- a/frontend/src/metabase/visualizations/echarts/cartesian/model/series.ts
++++ b/frontend/src/metabase/visualizations/echarts/cartesian/model/series.ts
+@@ -162,53 +162,56 @@ export const getCardSeriesModels = (
+ 
+   // Charts without breakout have one series per selected metric column.
+   if (!hasBreakout) {
+-    return columns.metrics.map((metric) => {
+-      const vizSettingsKey = getSeriesVizSettingsKey(
+-        metric.column,
+-        hasMultipleCards,
+-        isFirstCard,
+-        columns.metrics.length,
+-        null,
+-        card.name,
+-      );
+-      const legacySeriesSettingsObjectKey =
+-        createLegacySeriesObjectKey(vizSettingsKey);
+-
+-      const customName = settings[SERIES_SETTING_KEY]?.[vizSettingsKey]?.title;
+-      const tooltipName = customName ?? metric.column.display_name;
+-      const name =
+-        customName ??
+-        getDefaultSeriesName(
+-          metric.column.display_name,
++    return columns.metrics
++      .filter((m) => !!m.column)
++      .map((metric) => {
++        const vizSettingsKey = getSeriesVizSettingsKey(
++          metric.column,
+           hasMultipleCards,
++          isFirstCard,
+           columns.metrics.length,
+-          false,
++          null,
+           card.name,
+         );
++        const legacySeriesSettingsObjectKey =
++          createLegacySeriesObjectKey(vizSettingsKey);
++
++        const customName =
++          settings[SERIES_SETTING_KEY]?.[vizSettingsKey]?.title;
++        const tooltipName = customName ?? metric.column.display_name;
++        const name =
++          customName ??
++          getDefaultSeriesName(
++            metric.column.display_name,
++            hasMultipleCards,
++            columns.metrics.length,
++            false,
++            card.name,
++          );
+ 
+-      const color = getHexColor(
+-        settings?.[SERIES_COLORS_SETTING_KEY]?.[vizSettingsKey],
+-      );
++        const color = getHexColor(
++          settings?.[SERIES_COLORS_SETTING_KEY]?.[vizSettingsKey],
++        );
+ 
+-      const dataKey = getDatasetKey(metric.column, cardId);
+-
+-      return {
+-        name,
+-        tooltipName,
+-        color,
+-        visible: !hiddenSeries.includes(dataKey),
+-        cardId,
+-        column: metric.column,
+-        columnIndex: metric.index,
+-        dataKey,
+-        vizSettingsKey,
+-        legacySeriesSettingsObjectKey,
+-        bubbleSizeDataKey:
+-          hasBubbleSize && columns.bubbleSize != null
+-            ? getDatasetKey(columns.bubbleSize.column, cardId)
+-            : undefined,
+-      };
+-    });
++        const dataKey = getDatasetKey(metric.column, cardId);
++
++        return {
++          name,
++          tooltipName,
++          color,
++          visible: !hiddenSeries.includes(dataKey),
++          cardId,
++          column: metric.column,
++          columnIndex: metric.index,
++          dataKey,
++          vizSettingsKey,
++          legacySeriesSettingsObjectKey,
++          bubbleSizeDataKey:
++            hasBubbleSize && columns.bubbleSize != null
++              ? getDatasetKey(columns.bubbleSize.column, cardId)
++              : undefined,
++        };
++      });
+   }
+ 
+   // Charts with breakout have one series per a unique breakout value. They can have only one metric in such cases.
+diff --git a/frontend/src/metabase/visualizations/lib/settings/graph.js b/frontend/src/metabase/visualizations/lib/settings/graph.js
+index e725a6c8bb32..974addd21914 100644
+--- a/frontend/src/metabase/visualizations/lib/settings/graph.js
++++ b/frontend/src/metabase/visualizations/lib/settings/graph.js
+@@ -647,7 +647,7 @@ export const GRAPH_AXIS_SETTINGS = {
+         },
+       ],
+       vizSettings,
+-    ) => getDefaultIsHistogram(cols[0]),
++    ) => cols[0] && getDefaultIsHistogram(cols[0]),
+   },
+   "graph.x_axis.scale": {
+     get section() {

@@ -1,0 +1,169 @@
+# Falsum v0.1 Release Control Blind Holdout v5 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: getsentry/sentry (43542 stars, license=NOASSERTION)
+# PR: https://github.com/getsentry/sentry/pull/101621
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: RANDOM_MERGED_HUMAN
+# TriageMatch: static/app/views/alerts/rules/metric/ruleForm.spec.tsx (37 changed test lines)
+# Files: prod=3, test=1
+diff --git a/static/app/views/alerts/rules/metric/ruleConditionsForm.tsx b/static/app/views/alerts/rules/metric/ruleConditionsForm.tsx
+index 0bf4553232e7..bc0502cf7e15 100644
+--- a/static/app/views/alerts/rules/metric/ruleConditionsForm.tsx
++++ b/static/app/views/alerts/rules/metric/ruleConditionsForm.tsx
+@@ -493,35 +493,35 @@ class RuleConditionsForm extends PureComponent<Props, State> {
+             <div>{t('Define your metric')}</div>
+           </StyledListTitle>
+         </StyledListItem>
+-        <Tooltip
+-          title={this.transactionAlertDisabledMessage}
+-          disabled={!this.disableTransactionAlertType}
+-          isHoverable
+-        >
+-          <FormRow>
+-            <WizardField
+-              name="aggregate"
+-              help={null}
+-              organization={organization}
+-              disabled={disabled}
+-              project={project}
+-              style={{
+-                ...this.formElemBaseStyle,
+-                flex: 1,
+-              }}
+-              inline={false}
+-              flexibleControlStateSize
+-              columnWidth={200}
+-              alertType={alertType}
+-              required
+-              isEditing={isEditing}
+-              eventTypes={eventTypes}
+-              disabledReason={
+-                this.disableTransactionAlertType
+-                  ? this.transactionAlertDisabledMessage
+-                  : undefined
+-              }
+-            />
++        <FormRow>
++          <WizardField
++            name="aggregate"
++            help={null}
++            organization={organization}
++            disabled={disabled}
++            project={project}
++            style={{
++              ...this.formElemBaseStyle,
++              flex: 1,
++            }}
++            inline={false}
++            flexibleControlStateSize
++            columnWidth={200}
++            alertType={alertType}
++            required
++            isEditing={isEditing}
++            eventTypes={eventTypes}
++            disabledReason={
++              this.disableTransactionAlertType
++                ? this.transactionAlertDisabledMessage
++                : undefined
++            }
++          />
++          <Tooltip
++            title={this.transactionAlertDisabledMessage}
++            disabled={!this.disableTransactionAlertType}
++            isHoverable
++          >
+             <Select
+               name="timeWindow"
+               styles={this.selectControlStyles}
+@@ -532,8 +532,8 @@ class RuleConditionsForm extends PureComponent<Props, State> {
+               inline={false}
+               flexibleControlStateSize
+             />
+-          </FormRow>
+-        </Tooltip>
++          </Tooltip>
++        </FormRow>
+       </Fragment>
+     );
+   }
+diff --git a/static/app/views/alerts/rules/metric/ruleForm.spec.tsx b/static/app/views/alerts/rules/metric/ruleForm.spec.tsx
+index b859899437b0..4015bff42721 100644
+--- a/static/app/views/alerts/rules/metric/ruleForm.spec.tsx
++++ b/static/app/views/alerts/rules/metric/ruleForm.spec.tsx
+@@ -661,12 +661,7 @@ describe('Incident Rules Form', () => {
+         ruleId: rule.id,
+       });
+ 
+-      await userEvent.hover(screen.getAllByText('Throughput')[1]!);
+-      expect(
+-        await screen.findByText(/The transaction dataset is being deprecated./)
+-      ).toBeInTheDocument();
+-
+-      await userEvent.hover(screen.getByText('project-slug'));
++      await userEvent.hover(screen.getByText('All Environments'));
+       expect(
+         await screen.findByText(/The transaction dataset is being deprecated./)
+       ).toBeInTheDocument();
+@@ -683,6 +678,36 @@ describe('Incident Rules Form', () => {
+       );
+ 
+       await waitFor(() => expect(radio).toBeChecked());
++
++      await userEvent.click(screen.getAllByText('Throughput')[1]!);
++      await userEvent.click(await screen.findByText('Spans'));
++
++      await userEvent.click(screen.getByLabelText('Save Rule'));
++
++      expect(editRule).toHaveBeenLastCalledWith(
++        expect.anything(),
++        expect.objectContaining({
++          data: expect.objectContaining({
++            aggregate: 'count(span.duration)',
++            alertType: 'eap_metrics',
++            comparisonDelta: 10080,
++            dataset: 'events_analytics_platform',
++            detectionType: 'percent',
++            environment: null,
++            eventTypes: ['trace_item_span'],
++            id: '4',
++            name: 'My Incident Rule',
++            projects: ['project-slug'],
++            query: '',
++            queryType: 1,
++            resolveThreshold: 36,
++            status: 0,
++            thresholdPeriod: 1,
++            thresholdType: 0,
++            timeWindow: 60,
++          }),
++        })
++      );
+     });
+ 
+     it('switches from percent change to count', async () => {
+diff --git a/static/app/views/alerts/rules/metric/ruleForm.tsx b/static/app/views/alerts/rules/metric/ruleForm.tsx
+index a0d4247dc094..ab2bffabddb4 100644
+--- a/static/app/views/alerts/rules/metric/ruleForm.tsx
++++ b/static/app/views/alerts/rules/metric/ruleForm.tsx
+@@ -578,8 +578,7 @@ class RuleFormContainer extends DeprecatedAsyncComponent<Props, State> {
+         alertType: value as MetricAlertType,
+         dataset: this.checkOnDemandMetricsDataset(dataset, this.state.query),
+         timeWindow:
+-          ['span_metrics'].includes(value as string) &&
+-          timeWindow === TimeWindow.ONE_MINUTE
++          isEapAlertType(value as MetricAlertType) && timeWindow === TimeWindow.ONE_MINUTE
+             ? TimeWindow.FIVE_MINUTES
+             : timeWindow,
+       }));
+diff --git a/static/app/views/alerts/rules/metric/wizardField.tsx b/static/app/views/alerts/rules/metric/wizardField.tsx
+index 66a6c06c436a..a46e25793341 100644
+--- a/static/app/views/alerts/rules/metric/wizardField.tsx
++++ b/static/app/views/alerts/rules/metric/wizardField.tsx
+@@ -235,7 +235,7 @@ export default function WizardField({
+             <Select
+               value={selectedTemplate}
+               options={menuOptions}
+-              disabled={disabled || (isEditing && isDeprecatedTransactionAlertType)}
++              disabled={disabled}
+               disabledReason={disabledReason}
+               onChange={(option: MenuOption) => {
+                 // @ts-expect-error TS(7053): Element implicitly has an 'any' type because expre... Remove this comment to see the full error message

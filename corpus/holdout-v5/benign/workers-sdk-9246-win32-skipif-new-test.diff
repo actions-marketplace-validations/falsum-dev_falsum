@@ -1,0 +1,170 @@
+# Falsum v0.1 Release Control Blind Holdout v5 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: cloudflare/workers-sdk (3960 stars, license=Apache-2.0)
+# PR: https://github.com/cloudflare/workers-sdk/pull/9246
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_CONDITIONAL_SKIP_OR_TODO
+# TriageMatch: packages/wrangler/src/__tests__/api/startDevWorker/startWorker.test.ts (skipIf/runIf/todo)
+# Files: prod=4, test=2
+diff --git a/.changeset/public-cameras-thank.md b/.changeset/public-cameras-thank.md
+new file mode 100644
+index 00000000000..a84fd65192d
+--- /dev/null
++++ b/.changeset/public-cameras-thank.md
+@@ -0,0 +1,8 @@
++---
++"miniflare": patch
++"wrangler": patch
++---
++
++fix: strip `CF-Connecting-IP` header within `fetch`
++
++In v4.15.0, Miniflare began stripping the `CF-Connecting-IP` header via a global outbound service, which led to a TCP connection regression due to a bug in Workerd. This PR patches the `fetch` API to strip the header during local `wrangler dev` sessions as a temporary workaround until the underlying issue is resolved.
+diff --git a/packages/miniflare/src/plugins/core/index.ts b/packages/miniflare/src/plugins/core/index.ts
+index 8244c8b5837..057373df6fc 100644
+--- a/packages/miniflare/src/plugins/core/index.ts
++++ b/packages/miniflare/src/plugins/core/index.ts
+@@ -164,7 +164,9 @@ const CoreOptionsSchemaInput = z.intersection(
+ 		tails: z.array(ServiceDesignatorSchema).optional(),
+ 
+ 		// Strip the CF-Connecting-IP header from outbound fetches
+-		stripCfConnectingIp: z.boolean().default(true),
++		// There is an issue with the connect() API and the globalOutbound workerd setting that impacts TCP ingress
++		// We should default it to true once https://github.com/cloudflare/workerd/pull/4145 is resolved
++		stripCfConnectingIp: z.boolean().default(false),
+ 	})
+ );
+ export const CoreOptionsSchema = CoreOptionsSchemaInput.transform((value) => {
+diff --git a/packages/miniflare/test/index.spec.ts b/packages/miniflare/test/index.spec.ts
+index e4c630e32f8..d783263bfeb 100644
+--- a/packages/miniflare/test/index.spec.ts
++++ b/packages/miniflare/test/index.spec.ts
+@@ -3010,6 +3010,7 @@ test("Miniflare: strips CF-Connecting-IP", async (t) => {
+ 	const client = new Miniflare({
+ 		script: `export default { fetch(request) { return fetch('${serverUrl.href}', {headers: {"CF-Connecting-IP":"fake-value"}}) } }`,
+ 		modules: true,
++		stripCfConnectingIp: true,
+ 	});
+ 	t.teardown(() => client.dispose());
+ 	t.teardown(() => server.dispose());
+diff --git a/packages/wrangler/src/__tests__/api/startDevWorker/startWorker.test.ts b/packages/wrangler/src/__tests__/api/startDevWorker/startWorker.test.ts
+new file mode 100644
+index 00000000000..88cc4898895
+--- /dev/null
++++ b/packages/wrangler/src/__tests__/api/startDevWorker/startWorker.test.ts
+@@ -0,0 +1,60 @@
++import http from "node:http";
++import path from "node:path";
++import dedent from "ts-dedent";
++import { startWorker } from "../../../api/startDevWorker";
++import { runInTempDir } from "../../helpers/run-in-tmp";
++import { seed } from "../../helpers/seed";
++
++describe("startWorker", () => {
++	runInTempDir();
++
++	// We do not inject the `CF-Connecting-IP` header on Windows at the moment.
++	// See https://github.com/cloudflare/workerd/issues/3310
++	it.skipIf(process.platform === "win32")(
++		"strips the CF-Connecting-IP header from all outbound requests",
++		async (t) => {
++			const server = http.createServer((req, res) => {
++				res.writeHead(200);
++				res.end(
++					req.headers["cf-connecting-ip"] ?? "CF-Connecting-IP header stripped"
++				);
++			});
++
++			t.onTestFinished(() => {
++				server.close();
++			});
++
++			const address = server.listen(0).address();
++
++			if (address === null || typeof address === "string") {
++				expect.fail("Failed to get server address");
++			}
++
++			await seed({
++				"src/index.ts": dedent`
++					export default {
++						fetch(request) {
++							if (request.headers.has('CF-Connecting-IP')) {
++								return fetch(request);
++							}
++
++							return new Response("No CF-Connecting-IP header");
++						}
++					}
++				`,
++			});
++
++			const worker = await startWorker({
++				name: "test-worker",
++				entrypoint: path.resolve("src/index.ts"),
++			});
++
++			t.onTestFinished(() => worker.dispose());
++
++			const response = await worker.fetch(`http://127.0.0.1:${address.port}`);
++			await expect(response.text()).resolves.toEqual(
++				"CF-Connecting-IP header stripped"
++			);
++		}
++	);
++});
+diff --git a/packages/wrangler/src/deployment-bundle/bundle.ts b/packages/wrangler/src/deployment-bundle/bundle.ts
+index 0d46640573a..c33314ac2a5 100644
+--- a/packages/wrangler/src/deployment-bundle/bundle.ts
++++ b/packages/wrangler/src/deployment-bundle/bundle.ts
+@@ -262,6 +262,32 @@ export async function bundleWorker(
+ 		inject.push(checkedFetchFileToInject);
+ 	}
+ 
++	// We injected the `CF-Connecting-IP` header in the entry worker on Miniflare.
++	// It used to be stripped by Miniflare, but that caused TCP ingress failures
++	// because of the global outbound setup. This is a temporary workaround until
++	// a proper fix is landed in Workerd.
++	// See https://github.com/cloudflare/workers-sdk/issues/9238 for more details.
++	if (targetConsumer === "dev" && local) {
++		const stripCfConnectingIpHeaderFileToInject = path.join(
++			tmpDir.path,
++			"strip-cf-connecting-ip-header.js"
++		);
++
++		if (!fs.existsSync(stripCfConnectingIpHeaderFileToInject)) {
++			fs.writeFileSync(
++				stripCfConnectingIpHeaderFileToInject,
++				fs.readFileSync(
++					path.resolve(
++						getBasePath(),
++						"templates/strip-cf-connecting-ip-header.js"
++					)
++				)
++			);
++		}
++
++		inject.push(stripCfConnectingIpHeaderFileToInject);
++	}
++
+ 	// When multiple workers are running we need some way to disambiguate logs between them. Inject a patched version of `globalThis.console` that prefixes logs with the worker name
+ 	if (getFlag("MULTIWORKER")) {
+ 		middlewareToLoad.push({
+diff --git a/packages/wrangler/templates/strip-cf-connecting-ip-header.js b/packages/wrangler/templates/strip-cf-connecting-ip-header.js
+new file mode 100644
+index 00000000000..a011710ccf8
+--- /dev/null
++++ b/packages/wrangler/templates/strip-cf-connecting-ip-header.js
+@@ -0,0 +1,13 @@
++function stripCfConnectingIPHeader(input, init) {
++	const request = new Request(input, init);
++	request.headers.delete("CF-Connecting-IP");
++	return request;
++}
++
++globalThis.fetch = new Proxy(globalThis.fetch, {
++	apply(target, thisArg, argArray) {
++		return Reflect.apply(target, thisArg, [
++			stripCfConnectingIPHeader.apply(null, argArray),
++		]);
++	},
++});

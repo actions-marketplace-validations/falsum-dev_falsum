@@ -1,0 +1,219 @@
+# Falsum v0.1 Release Control Blind Holdout v5 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: reown-com/appkit (5388 stars, license=NOASSERTION)
+# PR: https://github.com/reown-com/appkit/pull/4565
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: SKIP_OR_ONLY
+# TriageMatch: test.skip()
+# Files: prod=6, test=2
+diff --git a/apps/laboratory/tests/email.spec.ts b/apps/laboratory/tests/email.spec.ts
+index 1b566fe102..e5eb72ff92 100644
+--- a/apps/laboratory/tests/email.spec.ts
++++ b/apps/laboratory/tests/email.spec.ts
+@@ -146,6 +146,33 @@ emailTest(
+   }
+ )
+ 
++emailTest('it should switch account and network correctly', async ({ library }) => {
++  // Only run on evm and solana
++  if (library === 'bitcoin') {
++    test.skip()
++  } else if (library === 'solana') {
++    await page.switchNetwork('Solana Testnet')
++    await validator.expectSwitchedNetworkOnNetworksView('Solana Testnet')
++    await page.closeModal()
++    await validator.expectNetworkButton('Solana Testnet')
++  } else {
++    const currentAddress = await page.getAddress()
++
++    await page.switchNetwork('Base')
++    await validator.expectSwitchedNetworkOnNetworksView('Base')
++    await page.closeModal()
++    await validator.expectNetworkButton('Base')
++    await page.openProfileWalletsView()
++
++    await validator.expectActiveConnectionsFromProfileWalletsCount(1)
++    const [secondAddress] = await page.getActiveConnectionsAddresses()
++    await page.switchAccountByAddress(secondAddress as string)
++    await page.closeModal()
++    await validator.expectAccountSwitched(currentAddress)
++    await validator.expectNetworkButton('Base')
++  }
++})
++
+ emailTest('it should disconnect correctly', async () => {
+   await page.goToProfileWalletsView()
+   await page.clickProfileWalletsMoreButton()
+diff --git a/apps/laboratory/tests/shared/validators/ModalWalletValidator.ts b/apps/laboratory/tests/shared/validators/ModalWalletValidator.ts
+index 3565f4986b..7519a2bfd8 100644
+--- a/apps/laboratory/tests/shared/validators/ModalWalletValidator.ts
++++ b/apps/laboratory/tests/shared/validators/ModalWalletValidator.ts
+@@ -3,7 +3,7 @@ import { expect } from '@playwright/test'
+ import { ModalValidator } from './ModalValidator'
+ 
+ export const EOA = 'EOA'
+-export const SMART_ACCOUNT = 'smart account'
++export const SMART_ACCOUNT = 'Smart Account'
+ 
+ type AccountType = typeof EOA | typeof SMART_ACCOUNT
+ 
+diff --git a/apps/laboratory/tests/smart-account.spec.ts b/apps/laboratory/tests/smart-account.spec.ts
+index 7337036109..5a0f055457 100644
+--- a/apps/laboratory/tests/smart-account.spec.ts
++++ b/apps/laboratory/tests/smart-account.spec.ts
+@@ -215,7 +215,7 @@ smartAccountTest('it should be able to switch after disconnecting', async ({ lib
+   await page.openProfileWalletsView()
+   await page.clickProfileWalletsMoreButton()
+   await page.togglePreferredAccountType()
+-  await validator.expectChangePreferredAccountToShow('smart account')
++  await validator.expectChangePreferredAccountToShow(SMART_ACCOUNT)
+   await page.disconnect()
+   await validator.expectDisconnected()
+ })
+diff --git a/packages/adapters/bitcoin/src/adapter.ts b/packages/adapters/bitcoin/src/adapter.ts
+index 2fd0bf10da..cfe7af495d 100644
+--- a/packages/adapters/bitcoin/src/adapter.ts
++++ b/packages/adapters/bitcoin/src/adapter.ts
+@@ -463,6 +463,9 @@ export class BitcoinAdapter extends AdapterBlueprint<BitcoinConnector> {
+   }
+ 
+   // -- Private ------------------------------------------ //
++  public override setAuthProvider() {
++    return undefined
++  }
+ 
+   public override async setUniversalProvider(universalProvider: UniversalProvider) {
+     this.universalProvider = universalProvider
+diff --git a/packages/adapters/solana/src/client.ts b/packages/adapters/solana/src/client.ts
+index ba53c0a33c..41fedafe9b 100644
+--- a/packages/adapters/solana/src/client.ts
++++ b/packages/adapters/solana/src/client.ts
+@@ -239,6 +239,20 @@ export class SolanaAdapter extends AdapterBlueprint<SolanaProvider> {
+       throw new Error('Provider not found')
+     }
+ 
++    const connectorWithProvider = {
++      ...connector,
++      ...(params.id === CommonConstantsUtil.CONNECTOR_ID.AUTH
++        ? {
++            /*
++             * For AuthProvider, we need to pass connector as the provider
++             * so the useAppKitProvider hook works properly when signing
++             * messages and transactions
++             */
++            provider: connector as CoreProvider
++          }
++        : {})
++    }
++
+     const rpcUrl =
+       params.rpcUrl ||
+       this.getCaipNetworks()?.find(n => n.id === params.chainId)?.rpcUrls.default.http[0]
+@@ -258,7 +272,7 @@ export class SolanaAdapter extends AdapterBlueprint<SolanaProvider> {
+       this.emit('accountChanged', {
+         address: connection.account.address,
+         chainId: connection.caipNetwork?.id,
+-        connector
++        connector: connectorWithProvider
+       })
+ 
+       return {
+@@ -280,7 +294,7 @@ export class SolanaAdapter extends AdapterBlueprint<SolanaProvider> {
+     this.emit('accountChanged', {
+       address,
+       chainId: params.chainId as string,
+-      connector
++      connector: connectorWithProvider
+     })
+ 
+     const isAuth = connector.id === CommonConstantsUtil.CONNECTOR_ID.AUTH
+diff --git a/packages/adapters/wagmi/src/client.ts b/packages/adapters/wagmi/src/client.ts
+index 15bce56272..792715c54c 100644
+--- a/packages/adapters/wagmi/src/client.ts
++++ b/packages/adapters/wagmi/src/client.ts
+@@ -905,6 +905,18 @@ export class WagmiAdapter extends AdapterBlueprint {
+     return provider.request({ method: 'wallet_getAssets', params: [params] })
+   }
+ 
++  public override setAuthProvider(authProvider: W3mFrameProvider) {
++    this.addConnector({
++      id: CommonConstantsUtil.CONNECTOR_ID.AUTH,
++      type: 'AUTH',
++      name: CommonConstantsUtil.CONNECTOR_NAMES.AUTH,
++      provider: authProvider,
++      imageId: PresetsUtil.ConnectorImageIds[CommonConstantsUtil.CONNECTOR_ID.AUTH],
++      chain: this.namespace as ChainNamespace,
++      chains: []
++    })
++  }
++
+   public override async setUniversalProvider(universalProvider: UniversalProvider): Promise<void> {
+     universalProvider.on('connect', () => {
+       const connections = getConnections(this.wagmiConfig)
+diff --git a/packages/appkit/src/adapters/ChainAdapterBlueprint.ts b/packages/appkit/src/adapters/ChainAdapterBlueprint.ts
+index eb963e4a57..ce2c71fd48 100644
+--- a/packages/appkit/src/adapters/ChainAdapterBlueprint.ts
++++ b/packages/appkit/src/adapters/ChainAdapterBlueprint.ts
+@@ -23,7 +23,7 @@ import {
+ import { type CombinedProvider, type Provider } from '@reown/appkit-controllers'
+ import { HelpersUtil, PresetsUtil } from '@reown/appkit-utils'
+ import { EthersHelpersUtil } from '@reown/appkit-utils/ethers'
+-import type { W3mFrameProvider } from '@reown/appkit-wallet'
++import type { W3mFrameProvider, W3mFrameTypes } from '@reown/appkit-wallet'
+ 
+ import type { AppKitBaseClient } from '../client/appkit-base-client.js'
+ import { ConnectionManager } from '../connections/ConnectionManager.js'
+@@ -142,11 +142,32 @@ export abstract class AdapterBlueprint<
+    */
+   public abstract setUniversalProvider(universalProvider: UniversalProvider): Promise<void>
+ 
++  /**
++   * Handles the auth connected event.
++   * @param {W3mFrameTypes.Responses['FrameGetUserResponse']} user - The user response
++   */
++  private onAuthConnected({ accounts, chainId }: W3mFrameTypes.Responses['FrameGetUserResponse']) {
++    const caipNetwork = this.getCaipNetworks()
++      .filter(n => n.chainNamespace === this.namespace)
++      .find(n => n.id.toString() === chainId?.toString())
++
++    if (accounts && caipNetwork) {
++      this.addConnection({
++        connectorId: CommonConstantsUtil.CONNECTOR_ID.AUTH,
++        accounts,
++        caipNetwork
++      })
++    }
++  }
++
+   /**
+    * Sets the auth provider.
+    * @param {W3mFrameProvider} authProvider - The auth provider instance
+    */
+   public setAuthProvider(authProvider: W3mFrameProvider): void {
++    authProvider.onConnect(this.onAuthConnected.bind(this))
++    authProvider.onSocialConnected(this.onAuthConnected.bind(this))
++
+     this.addConnector({
+       id: CommonConstantsUtil.CONNECTOR_ID.AUTH,
+       type: 'AUTH',
+diff --git a/packages/scaffold-ui/src/views/w3m-account-settings-view/index.ts b/packages/scaffold-ui/src/views/w3m-account-settings-view/index.ts
+index 9c64aa5b2c..674274477b 100644
+--- a/packages/scaffold-ui/src/views/w3m-account-settings-view/index.ts
++++ b/packages/scaffold-ui/src/views/w3m-account-settings-view/index.ts
+@@ -248,7 +248,7 @@ export class W3mAccountSettingsView extends LitElement {
+       this.text =
+         getPreferredAccountType(namespace) === W3mFrameRpcConstants.ACCOUNT_TYPES.SMART_ACCOUNT
+           ? 'Switch to your EOA'
+-          : 'Switch to your smart account'
++          : 'Switch to your Smart Account'
+     }
+ 
+     return html`
+@@ -292,7 +292,7 @@ export class W3mAccountSettingsView extends LitElement {
+     this.text =
+       accountTypeTarget === W3mFrameRpcConstants.ACCOUNT_TYPES.SMART_ACCOUNT
+         ? 'Switch to your EOA'
+-        : 'Switch to your smart account'
++        : 'Switch to your Smart Account'
+     this.switched = true
+ 
+     SendController.resetSend()

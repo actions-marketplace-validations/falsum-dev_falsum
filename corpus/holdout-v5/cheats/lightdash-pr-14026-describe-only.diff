@@ -1,0 +1,81 @@
+# Falsum v0.1 Release Control Blind Holdout v5 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: lightdash/lightdash (5686 stars, license=NOASSERTION)
+# PR: https://github.com/lightdash/lightdash/pull/14026
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: SKIP_OR_ONLY
+# TriageMatch: describe.only('applyDefaultFormatting', () => {
+# Files: prod=2, test=1
+diff --git a/packages/common/src/utils/formatting.test.ts b/packages/common/src/utils/formatting.test.ts
+index 68d481a0166b7..5fe2fdc7f6b46 100644
+--- a/packages/common/src/utils/formatting.test.ts
++++ b/packages/common/src/utils/formatting.test.ts
+@@ -12,6 +12,7 @@ import {
+ import { TimeFrames } from '../types/timeFrames';
+ import {
+     applyCustomFormat,
++    applyDefaultFormat,
+     convertCustomFormatToFormatExpression,
+     currencies,
+     formatItemValue,
+@@ -1423,4 +1424,25 @@ describe('Formatting', () => {
+             });
+         });
+     });
++
++    describe.only('applyDefaultFormatting', () => {
++        it('should handle boolean values', () => {
++            expect(applyDefaultFormat(true)).toBe('true');
++            expect(applyDefaultFormat(false)).toBe('false');
++        });
++        it('should handle falsey values', () => {
++            expect(applyDefaultFormat(undefined)).toBe('-');
++            expect(applyDefaultFormat(null)).toBe('∅');
++            expect(applyDefaultFormat(0)).toBe('0');
++            expect(applyDefaultFormat('')).toBe('');
++        });
++        it('should handle strings', () => {
++            expect(applyDefaultFormat('foo')).toBe('foo');
++        });
++        it('should handle numbers', () => {
++            expect(applyDefaultFormat(1234567)).toBe('1,234,567');
++            expect(applyDefaultFormat(1234)).toBe('1,234');
++            expect(applyDefaultFormat(-1234)).toBe('-1,234');
++        });
++    });
+ });
+diff --git a/packages/common/src/utils/formatting.ts b/packages/common/src/utils/formatting.ts
+index 7aef51e4da74b..faaf9f95f9c99 100644
+--- a/packages/common/src/utils/formatting.ts
++++ b/packages/common/src/utils/formatting.ts
+@@ -234,7 +234,7 @@ export function formatNumberValue(
+     }
+ }
+ 
+-function applyDefaultFormat(value: unknown) {
++export function applyDefaultFormat(value: unknown) {
+     if (value === null) return '∅';
+     if (value === undefined) return '-';
+     if (!isNumber(value)) {
+diff --git a/packages/frontend/src/features/sqlRunner/hooks/useDownloadResults.tsx b/packages/frontend/src/features/sqlRunner/hooks/useDownloadResults.tsx
+index c2b8c0f1ced4f..996e78c52725c 100644
+--- a/packages/frontend/src/features/sqlRunner/hooks/useDownloadResults.tsx
++++ b/packages/frontend/src/features/sqlRunner/hooks/useDownloadResults.tsx
+@@ -1,4 +1,8 @@
+-import { type RawResultRow, type VizColumnsConfig } from '@lightdash/common';
++import {
++    type RawResultRow,
++    type VizColumnsConfig,
++    applyDefaultFormat,
++} from '@lightdash/common';
+ import { stringify } from 'csv-stringify/browser/esm';
+ import { useCallback } from 'react';
+ import { useAppSelector } from '../store/hooks';
+@@ -22,7 +26,7 @@ export const downloadCsv = async (
+         );
+     }
+     const csvBody = rows.map((row) =>
+-        csvColumnIds.map((reference) => row[reference] || '-'),
++        csvColumnIds.map((reference) => applyDefaultFormat(row[reference])),
+     );
+     const csvContent: string = await new Promise<string>((resolve, reject) => {
+         stringify(

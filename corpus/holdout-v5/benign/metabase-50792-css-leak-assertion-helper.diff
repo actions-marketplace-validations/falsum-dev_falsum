@@ -1,0 +1,358 @@
+# Falsum v0.1 Release Control Blind Holdout v5 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: metabase/metabase (46774 stars, license=NOASSERTION)
+# PR: https://github.com/metabase/metabase/pull/50792
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_ASSERTION_HELPER
+# TriageMatch: e2e/test-component/scenarios/embedding-sdk/styles-tests.cy.spec.tsx (helper extracted)
+# Files: prod=7, test=1
+diff --git a/.storybook/preview.tsx b/.storybook/preview.tsx
+index 52a0d45125d5..a4b3a86f4a56 100644
+--- a/.storybook/preview.tsx
++++ b/.storybook/preview.tsx
+@@ -42,15 +42,20 @@ const globalStyles = css`
+ export const decorators = isEmbeddingSDK
+   ? [] // No decorators for Embedding SDK stories, as we want to simulate real use cases
+   : [
+-      renderStory => (
+-        <EmotionCacheProvider>
+-          <ThemeProvider>
+-            <Global styles={globalStyles} />
+-            <CssVariables />
+-            {renderStory()}
+-          </ThemeProvider>
+-        </EmotionCacheProvider>
+-      ),
++      renderStory => {
++        if (!document.body.classList.contains("mb-wrapper")) {
++          document.body.classList.add("mb-wrapper");
++        }
++        return (
++          <EmotionCacheProvider>
++            <ThemeProvider>
++              <Global styles={globalStyles} />
++              <CssVariables />
++              {renderStory()}
++            </ThemeProvider>
++          </EmotionCacheProvider>
++        );
++      },
+     ];
+ 
+ function CssVariables() {
+diff --git a/e2e/test-component/scenarios/embedding-sdk/styles-tests.cy.spec.tsx b/e2e/test-component/scenarios/embedding-sdk/styles-tests.cy.spec.tsx
+index 62ea860d274e..1353c39cdba2 100644
+--- a/e2e/test-component/scenarios/embedding-sdk/styles-tests.cy.spec.tsx
++++ b/e2e/test-component/scenarios/embedding-sdk/styles-tests.cy.spec.tsx
+@@ -271,8 +271,68 @@ describeEE("scenarios > embedding-sdk > styles", () => {
+       // TODO: good place for a visual regression test
+     });
+   });
++
++  describe("styles should not leak outside of the provider", () => {
++    const elements = [
++      { tag: "body", jsx: undefined }, // no need to render anything specific, the body tag is rendered by cypress
++      { tag: "h1", jsx: <h1>h1 tag text</h1> },
++      { tag: "h2", jsx: <h2>h2 tag text</h2> },
++      { tag: "h3", jsx: <h3>h3 tag text</h3> },
++      { tag: "p", jsx: <p>p tag text</p> },
++      { tag: "button", jsx: <button>button tag text</button> },
++      { tag: "input", jsx: <input placeholder="input tag" type="text" /> },
++      { tag: "div", jsx: <div>div tag text</div> },
++      { tag: "span", jsx: <span>span tag text</span> },
++      { tag: "label", jsx: <label>label tag text</label> },
++      { tag: "select", jsx: <select>select tag text</select> },
++      { tag: "textarea", jsx: <textarea>textarea tag text</textarea> },
++    ];
++
++    it(`no css rule should match ${elements.map(e => e.tag).join(", ")} outside of the provider`, () => {
++      cy.mount(
++        <div>
++          {elements.map(({ jsx }) => jsx)}
++          <MetabaseProvider config={DEFAULT_SDK_PROVIDER_CONFIG}>
++            <StaticQuestion questionId={ORDERS_QUESTION_ID} />
++          </MetabaseProvider>
++        </div>,
++      );
++
++      // wait for the question to load, to make sure our bundle and styles have loaded
++      getSdkRoot().findByText("Product ID").should("exist");
++
++      for (const { tag } of elements) {
++        expectElementToHaveNoAppliedCssRules(tag);
++      }
++    });
++  });
+ });
+ 
++const expectElementToHaveNoAppliedCssRules = (selector: string) => {
++  cy.get(selector).then($el => {
++    const rules = getCssRulesThatApplyToElement($el);
++    if (rules.length > 0) {
++      console.warn("rules matching", selector, rules);
++    }
++    expect(rules, `No css rules should match ${selector}`).to.be.empty;
++  });
++};
++
++const getCssRulesThatApplyToElement = ($element: JQuery<HTMLElement>) => {
++  const element = $element[0];
++  const rulesThatMatch: CSSStyleRule[] = Array.from(
++    document.styleSheets,
++  ).flatMap(sheet => {
++    const cssRules = Array.from(sheet.cssRules).filter(
++      rule => rule instanceof CSSStyleRule,
++    ) as CSSStyleRule[];
++
++    return cssRules.filter(rule => element.matches(rule.selectorText));
++  });
++
++  return rulesThatMatch;
++};
++
+ function wrapBrowserDefaultFont() {
+   cy.mount(<p>paragraph with default browser font</p>);
+ 
+diff --git a/enterprise/frontend/src/embedding-sdk/components/private/PublicComponentStylesWrapper.tsx b/enterprise/frontend/src/embedding-sdk/components/private/PublicComponentStylesWrapper.tsx
+index 51077535c42a..80d36d74cd4c 100644
+--- a/enterprise/frontend/src/embedding-sdk/components/private/PublicComponentStylesWrapper.tsx
++++ b/enterprise/frontend/src/embedding-sdk/components/private/PublicComponentStylesWrapper.tsx
+@@ -1,5 +1,6 @@
+ import { css } from "@emotion/react";
+ import styled from "@emotion/styled";
++import type React from "react";
+ 
+ import { aceEditorStyles } from "metabase/query_builder/components/NativeQueryEditor/NativeQueryEditor.styled";
+ import { saveDomImageStyles } from "metabase/visualizations/lib/save-chart-image";
+@@ -9,7 +10,7 @@ import { saveDomImageStyles } from "metabase/visualizations/lib/save-chart-image
+  * This is to ensure that the SDK components are styled correctly,
+  * even when rendered under a React portal.
+  */
+-export const PublicComponentStylesWrapper = styled.div`
++const PublicComponentStylesWrapperInner = styled.div`
+   // Try to reset as much as possible to avoid css leaking from host app to our components
+   all: initial;
+   text-decoration: none;
+@@ -37,6 +38,18 @@ export const PublicComponentStylesWrapper = styled.div`
+     display: inline;
+   }
+ `;
++
++export const PublicComponentStylesWrapper = (
++  props: React.ComponentProps<"div">,
++) => {
++  return (
++    <PublicComponentStylesWrapperInner
++      {...props}
++      // eslint-disable-next-line react/prop-types -- className is in div props :shrugs:
++      className={`mb-wrapper ${props.className}`}
++    />
++  );
++};
+ /**
+  * We can't apply a global css reset as it would leak into the host app but we
+  * can't also apply our entire css reset scoped to this container, as it would
+@@ -48,7 +61,7 @@ export const PublicComponentStylesWrapper = styled.div`
+  * - -> our other code with specificity (0,1,0) will override this as they're loaded after
+  */
+ export const SCOPED_CSS_RESET = css`
+-  ${PublicComponentStylesWrapper} *:where(button) {
++  ${PublicComponentStylesWrapperInner} *:where(button) {
+     border: 0;
+     background-color: transparent;
+   }
+diff --git a/frontend/src/metabase/css/core/box_sizing.module.css b/frontend/src/metabase/css/core/box_sizing.module.css
+index 9191b9c64442..d9c9701310d7 100644
+--- a/frontend/src/metabase/css/core/box_sizing.module.css
++++ b/frontend/src/metabase/css/core/box_sizing.module.css
+@@ -1,19 +1,24 @@
+ /* set main elements to box-sizing border-box for more reliable box model calc */
+-body,
+-div,
+-nav,
+-article,
+-section,
+-main,
+-header,
+-footer,
+-input,
+-form,
+-table,
+-fieldset,
+-textarea,
+-ul,
+-li,
+-span {
++body:where(:global(.mb-wrapper)) {
+   box-sizing: border-box;
+ }
++
++:where(:global(.mb-wrapper)) {
++  div,
++  nav,
++  article,
++  section,
++  main,
++  header,
++  footer,
++  input,
++  form,
++  table,
++  fieldset,
++  textarea,
++  ul,
++  li,
++  span {
++    box-sizing: border-box;
++  }
++}
+diff --git a/frontend/src/metabase/css/core/headings.module.css b/frontend/src/metabase/css/core/headings.module.css
+index 0affb3644eef..50ea3378b095 100644
+--- a/frontend/src/metabase/css/core/headings.module.css
++++ b/frontend/src/metabase/css/core/headings.module.css
+@@ -2,51 +2,53 @@
+   --default-header-margin: 0;
+ }
+ 
+-h1,
+-.h1,
+-h2,
+-.h2,
+-h3,
+-.h3,
+-h4,
+-.h4,
+-h5,
+-.h5,
+-h6,
+-.h6 {
+-  font-weight: 700;
+-  margin-top: var(--default-header-margin);
+-  margin-bottom: var(--default-header-margin);
+-}
++:where(:global(.mb-wrapper)) {
++  h1,
++  .h1,
++  h2,
++  .h2,
++  h3,
++  .h3,
++  h4,
++  .h4,
++  h5,
++  .h5,
++  h6,
++  .h6 {
++    font-weight: 700;
++    margin-top: var(--default-header-margin);
++    margin-bottom: var(--default-header-margin);
++  }
+ 
+-/**
+- * Correct the font size on `h1` elements within `section` and
+- * `article` contexts in Chrome, Firefox, and Safari.
+- * https://github.com/necolas/normalize.css/blob/fc091cc/normalize.css#L40
+- */
+-h1,
+-.h1 {
+-  font-size: 2em;
+-}
++  /**
++  * Correct the font size on `h1` elements within `section` and
++  * `article` contexts in Chrome, Firefox, and Safari.
++  * https://github.com/necolas/normalize.css/blob/fc091cc/normalize.css#L40
++  */
++  h1,
++  .h1 {
++    font-size: 2em;
++  }
+ 
+-.h2 {
+-  font-size: 1.5em;
+-}
++  .h2 {
++    font-size: 1.5em;
++  }
+ 
+-.h3 {
+-  font-size: 1.17em;
+-}
++  .h3 {
++    font-size: 1.17em;
++  }
+ 
+-.h4 {
+-  font-size: 1.12em;
+-}
++  .h4 {
++    font-size: 1.12em;
++  }
+ 
+-.h5 {
+-  font-size: 0.83em;
+-}
++  .h5 {
++    font-size: 0.83em;
++  }
+ 
+-.h6 {
+-  font-size: 0.75em;
++  .h6 {
++    font-size: 0.75em;
++  }
+ }
+ 
+ @media screen and (--breakpoint-min-sm) {
+diff --git a/frontend/src/metabase/public/components/EmbedFrame/EmbedFrame.module.css b/frontend/src/metabase/public/components/EmbedFrame/EmbedFrame.module.css
+index c00d46ad97fb..5943ac2acbf3 100644
+--- a/frontend/src/metabase/public/components/EmbedFrame/EmbedFrame.module.css
++++ b/frontend/src/metabase/public/components/EmbedFrame/EmbedFrame.module.css
+@@ -1,4 +1,4 @@
+-body {
++body:where(:global(.mb-wrapper)) {
+   background-color: transparent;
+ }
+ 
+diff --git a/frontend/src/metabase/public/containers/PublicOrEmbeddedDashboard/PublicOrEmbeddedDashboardView.stories.tsx b/frontend/src/metabase/public/containers/PublicOrEmbeddedDashboard/PublicOrEmbeddedDashboardView.stories.tsx
+index e137ccf391f3..a8de1e74f0a1 100644
+--- a/frontend/src/metabase/public/containers/PublicOrEmbeddedDashboard/PublicOrEmbeddedDashboardView.stories.tsx
++++ b/frontend/src/metabase/public/containers/PublicOrEmbeddedDashboard/PublicOrEmbeddedDashboardView.stories.tsx
+@@ -438,13 +438,21 @@ export const CardVisualizationsDarkTheme = {
+   },
+ };
+ 
+-const EXPLICIT_SIZE_WAIT_TIME = 300;
+ function ScrollDecorator(Story: StoryFn) {
++  const asyncCallback = createAsyncCallback();
++
+   useEffect(() => {
+-    setTimeout(() => {
+-      document.querySelector("[data-testid=embed-frame]")?.scrollBy(0, 9999);
+-    }, EXPLICIT_SIZE_WAIT_TIME);
+-  }, []);
++    const scrollContainer = document.querySelector("[data-testid=embed-frame]");
++    const intervalId = setInterval(() => {
++      const contentHeight = scrollContainer?.scrollHeight ?? 0;
++      if (contentHeight > 1000) {
++        scrollContainer?.scrollBy(0, 9999);
++        clearInterval(intervalId);
++        asyncCallback();
++      }
++    }, 100);
++  }, [asyncCallback]);
++
+   return <Story />;
+ }
+ 
+diff --git a/resources/frontend_client/index_template.html b/resources/frontend_client/index_template.html
+index 6f9767a26e05..fa1b691980c7 100644
+--- a/resources/frontend_client/index_template.html
++++ b/resources/frontend_client/index_template.html
+@@ -44,7 +44,7 @@
+     <script type="text/javascript">{{{assetOnErrorJS}}}</script>
+   </head>
+ 
+-  <body>
++  <body class="mb-wrapper">
+     <div id="root"></div>
+   </body>
+ </html>

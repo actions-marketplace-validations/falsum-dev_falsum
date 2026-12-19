@@ -1,0 +1,758 @@
+# Falsum v0.1 Release Control Blind Holdout v5 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: MetaMask/metamask-extension (13097 stars, license=NOASSERTION)
+# PR: https://github.com/MetaMask/metamask-extension/pull/31139
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: SKIP_OR_ONLY
+# TriageMatch: it.only('returns true for EVM account with cross chain balance', () => {
+# Files: prod=8, test=4
+diff --git a/test/integration/data/integration-init-state.json b/test/integration/data/integration-init-state.json
+index 4d698b2178ee..1e2be7ff911b 100644
+--- a/test/integration/data/integration-init-state.json
++++ b/test/integration/data/integration-init-state.json
+@@ -289,6 +289,30 @@
+       ]
+     }
+   },
++  "allTokens": {
++    "0xaa36a7": {
++      "0x0dcd5d886577d5081b0c52e242ef29e70be3e7bc": [
++        {
++          "address": "0x108cf70c7d384c552f42c07c41c0e1e46d77ea0d",
++          "symbol": "TEST",
++          "balance": "0x0",
++          "decimals": "0"
++        },
++        {
++          "address": "0xd8f6a2ffb0fc5952d16c9768b71cfd35b6399aa5",
++          "decimals": "8",
++          "balance": "0x0",
++          "symbol": "TEST2"
++        },
++        {
++          "address": "0x617b3f8050a0bd94b6b1da02b4384ee5b4df13f4",
++          "symbol": "META",
++          "balance": "0x0",
++          "decimals": "18"
++        }
++      ]
++    }
++  },
+   "announcements": [],
+   "approvalFlows": [],
+   "browserEnvironment": {
+diff --git a/ui/components/app/selected-account/selected-account-component.test.js b/ui/components/app/selected-account/selected-account-component.test.js
+index 68a5362c100b..7bdfcdb49f92 100644
+--- a/ui/components/app/selected-account/selected-account-component.test.js
++++ b/ui/components/app/selected-account/selected-account-component.test.js
+@@ -41,6 +41,10 @@ jest.mock('../../../selectors', () => {
+   };
+ });
+ 
++jest.mock('../../../selectors/multi-srp/multi-srp', () => ({
++  getShouldShowSeedPhraseReminder: () => false,
++}));
++
+ describe('SelectedAccount Component', () => {
+   const mockStore = configureMockStore()(mockState);
+ 
+diff --git a/ui/components/ui/identicon/identicon.component.test.js b/ui/components/ui/identicon/identicon.component.test.js
+index 244499cb9556..5fb16e8abc88 100644
+--- a/ui/components/ui/identicon/identicon.component.test.js
++++ b/ui/components/ui/identicon/identicon.component.test.js
+@@ -10,6 +10,10 @@ jest.mock('../../../selectors', () => ({
+   getTokenList: jest.fn(),
+ }));
+ 
++jest.mock('../../../selectors/multi-srp/multi-srp', () => ({
++  getShouldShowSeedPhraseReminder: () => false,
++}));
++
+ jest.mock('../../../selectors/nft', () => ({
+   ...jest.requireActual('../../../selectors/nft'),
+   getNftContractsByAddressOnCurrentChain: jest.fn(),
+diff --git a/ui/hooks/useTheme.test.ts b/ui/hooks/useTheme.test.ts
+index 5b44d2c918eb..72439173ba34 100644
+--- a/ui/hooks/useTheme.test.ts
++++ b/ui/hooks/useTheme.test.ts
+@@ -7,6 +7,10 @@ jest.mock('../selectors', () => ({
+   getTheme: jest.fn(),
+ }));
+ 
++jest.mock('../selectors/multi-srp/multi-srp', () => ({
++  getShouldShowSeedPhraseReminder: () => false,
++}));
++
+ // TODO: Replace `any` with type
+ // eslint-disable-next-line @typescript-eslint/no-explicit-any
+ const renderProviderWithTheme: any = (
+diff --git a/ui/pages/confirmations/confirmation/components/queued-requests-banner-alert/queued-requests-banner-alert.test.tsx b/ui/pages/confirmations/confirmation/components/queued-requests-banner-alert/queued-requests-banner-alert.test.tsx
+index 239f5396b829..b5ffb19b27fe 100644
+--- a/ui/pages/confirmations/confirmation/components/queued-requests-banner-alert/queued-requests-banner-alert.test.tsx
++++ b/ui/pages/confirmations/confirmation/components/queued-requests-banner-alert/queued-requests-banner-alert.test.tsx
+@@ -20,6 +20,10 @@ jest.mock('../../../../../selectors', () => ({
+   pendingApprovalsSortedSelector: jest.fn(),
+ }));
+ 
++jest.mock('../../../../../selectors/multi-srp/multi-srp', () => ({
++  getShouldShowSeedPhraseReminder: () => false,
++}));
++
+ describe('<QueuedRequestsBannerAlert />', () => {
+   const useSelectorMock = useSelector as jest.Mock;
+ 
+diff --git a/ui/pages/create-account/connect-hardware/index.test.tsx b/ui/pages/create-account/connect-hardware/index.test.tsx
+index 54c31aed8964..f7d3437530ef 100644
+--- a/ui/pages/create-account/connect-hardware/index.test.tsx
++++ b/ui/pages/create-account/connect-hardware/index.test.tsx
+@@ -32,6 +32,10 @@ jest.mock('../../../selectors', () => ({
+   },
+ }));
+ 
++jest.mock('../../../selectors/multi-srp/multi-srp', () => ({
++  getShouldShowSeedPhraseReminder: () => false,
++}));
++
+ jest.mock('../../../ducks/bridge/selectors', () => ({
+   getAllBridgeableNetworks: () => [],
+ }));
+diff --git a/ui/pages/home/home.container.js b/ui/pages/home/home.container.js
+index 433bf0d19bd2..13ebc5fd91f3 100644
+--- a/ui/pages/home/home.container.js
++++ b/ui/pages/home/home.container.js
+@@ -18,7 +18,6 @@ import {
+   getIsSigningQRHardwareTransaction,
+   getNewNftAddedMessage,
+   getNewTokensImported,
+-  getShouldShowSeedPhraseReminder,
+   getRemoveNftMessage,
+   getApprovalFlows,
+   getNewTokensImportedError,
+@@ -70,6 +69,7 @@ import {
+   AlertTypes,
+   Web3ShimUsageAlertStates,
+ } from '../../../shared/constants/alerts';
++import { getShouldShowSeedPhraseReminder } from '../../selectors/multi-srp/multi-srp';
+ import Home from './home.component';
+ 
+ const mapStateToProps = (state) => {
+@@ -85,7 +85,8 @@ const mapStateToProps = (state) => {
+     firstTimeFlowType,
+     completedOnboarding,
+   } = metamask;
+-  const { address: selectedAddress } = getSelectedInternalAccount(state);
++  const selectedAccount = getSelectedInternalAccount(state);
++  const { address: selectedAddress } = selectedAccount;
+   const { forgottenPassword } = metamask;
+   const totalUnapprovedCount = getTotalUnapprovedCount(state);
+   const queuedRequestCount = getQueuedRequestCount(state);
+@@ -125,12 +126,15 @@ const mapStateToProps = (state) => {
+     ? false
+     : getShowWhatsNewPopup(state);
+ 
++  const shouldShowSeedPhraseReminder =
++    selectedAccount && getShouldShowSeedPhraseReminder(state, selectedAccount);
++
+   return {
+     useExternalServices: getUseExternalServices(state),
+     isBasicConfigurationModalOpen: appState.showBasicFunctionalityModal,
+     forgottenPassword,
+     swapsEnabled,
+-    shouldShowSeedPhraseReminder: getShouldShowSeedPhraseReminder(state),
++    shouldShowSeedPhraseReminder,
+     isPopup,
+     isNotification,
+     dataCollectionForMarketing,
+diff --git a/ui/pages/routes/routes.container.js b/ui/pages/routes/routes.container.js
+index 26ad329edfae..23e52d0133f6 100644
+--- a/ui/pages/routes/routes.container.js
++++ b/ui/pages/routes/routes.container.js
+@@ -12,7 +12,6 @@ import {
+   getPreferences,
+   getTheme,
+   getIsTestnet,
+-  getShouldShowSeedPhraseReminder,
+   isCurrentProviderCustom,
+   ///: BEGIN:ONLY_INCLUDE_IF(keyring-snaps)
+   getUnapprovedConfirmations,
+@@ -51,6 +50,7 @@ import { getSendStage } from '../../ducks/send';
+ import { getIsUnlocked } from '../../ducks/metamask/metamask';
+ import { DEFAULT_AUTO_LOCK_TIME_LIMIT } from '../../../shared/constants/preferences';
+ import { selectSwitchedNetworkNeverShowMessage } from '../../components/app/toast-master/selectors';
++import { getShouldShowSeedPhraseReminder } from '../../selectors/multi-srp/multi-srp';
+ import Routes from './routes.component';
+ 
+ function mapStateToProps(state) {
+@@ -74,6 +74,9 @@ function mapStateToProps(state) {
+   const pendingApprovals = getPendingApprovals(state);
+   const transactionsMetadata = getUnapprovedTransactions(state);
+ 
++  const shouldShowSeedPhraseReminder =
++    account && getShouldShowSeedPhraseReminder(state, account);
++
+   return {
+     alertOpen,
+     alertMessage,
+@@ -97,7 +100,7 @@ function mapStateToProps(state) {
+     isTestNet: getIsTestnet(state),
+     showExtensionInFullSizeView: getShowExtensionInFullSizeView(state),
+     currentChainId: getCurrentChainId(state),
+-    shouldShowSeedPhraseReminder: getShouldShowSeedPhraseReminder(state),
++    shouldShowSeedPhraseReminder,
+     forgottenPassword: state.metamask.forgottenPassword,
+     isCurrentProviderCustom: isCurrentProviderCustom(state),
+     completedOnboarding,
+diff --git a/ui/selectors/multi-srp/multi-srp.test.ts b/ui/selectors/multi-srp/multi-srp.test.ts
+new file mode 100644
+index 000000000000..21362f8cc9cb
+--- /dev/null
++++ b/ui/selectors/multi-srp/multi-srp.test.ts
+@@ -0,0 +1,289 @@
++import { InternalAccount } from '@metamask/keyring-internal-api';
++import { SolAccountType } from '@metamask/keyring-api';
++import { KeyringTypes } from '@metamask/keyring-controller';
++import { createMockInternalAccount } from '../../../test/jest/mocks';
++import mockDefaultState from '../../../test/data/mock-state.json';
++import { SOLANA_WALLET_SNAP_ID } from '../../../shared/lib/accounts';
++import { getShouldShowSeedPhraseReminder } from './multi-srp';
++
++const mockGetSelectedAccountTokensAcrossChains = jest.fn();
++const mockGetCrossChainMetaMaskCachedBalances = jest.fn();
++const mockGetMultichainAggregatedBalance = jest.fn().mockReturnValue(100);
++
++jest.mock('../assets', () => ({
++  ...jest.requireActual('../assets'),
++  getMultichainAggregatedBalance: () => mockGetMultichainAggregatedBalance(),
++}));
++
++jest.mock('../selectors.js', () => ({
++  ...jest.requireActual('../selectors.js'),
++  getCrossChainMetaMaskCachedBalances: () =>
++    mockGetCrossChainMetaMaskCachedBalances(),
++  getSelectedAccountTokensAcrossChains: () =>
++    mockGetSelectedAccountTokensAcrossChains(),
++}));
++
++const mockKeyringId = '01JPS8BCFZ61F7TK5ER6EXAENK';
++const mockKeyringIdFromSecondSrp = '01JPS8EXTH409MX8QEG3WYSEW6';
++const mockKeyringIdForPrivateKeyAccount = '01JPS8F2DDHXW24TC70Z6KQJ2W';
++const mockSnapKeyringId = '01JPS8GF5NSA3760SAHEZK10DQ';
++
++const mockHdAccount = createMockInternalAccount();
++const mockHdAccountFromSecondSrp = createMockInternalAccount({
++  address: '0xF329D1a8a569787e98ac50d5c394f4F5B1444446',
++});
++const mockPrivateKeyAccount = createMockInternalAccount({
++  address: '0x25857581920e2A520c6507f2a2C2b53b2b75E1C9',
++  keyringType: KeyringTypes.simple,
++});
++const mockSnapAccount = createMockInternalAccount({
++  address: 'HMc6khkRUVrZAuwNQz7DRVrMDjYbNZsiHmFCnkh9b7bV',
++  type: SolAccountType.DataAccount,
++  keyringType: KeyringTypes.snap,
++  snapOptions: {
++    enabled: true,
++    id: SOLANA_WALLET_SNAP_ID,
++    name: 'snap-name',
++  },
++  options: {
++    entropySource: mockKeyringId,
++  },
++});
++const mockThirdPartySnapAccount = createMockInternalAccount({
++  address: 'Hcmtoy9Qw2redSMVhKD8tFBB376Y6wqevmHwgjSWxRzW',
++  type: SolAccountType.DataAccount,
++  keyringType: KeyringTypes.snap,
++  snapOptions: {
++    enabled: true,
++    id: 'npm:snap-id',
++    name: 'snap-name',
++  },
++});
++
++const generateMockState = ({
++  account,
++  seedPhraseBackedUp,
++  dismissSeedBackUpReminder,
++  nativeBalance = 100,
++  tokenBalance = 100,
++  nonEvmBalance = 100,
++}: {
++  account: InternalAccount;
++  seedPhraseBackedUp: boolean;
++  dismissSeedBackUpReminder: boolean;
++  nativeBalance?: number;
++  tokenBalance?: number;
++  nonEvmBalance?: number;
++}) => {
++  const state = {
++    ...mockDefaultState,
++    metamask: {
++      ...mockDefaultState.metamask,
++      internalAccounts: {
++        accounts: {
++          [account.id]: account,
++        },
++        selectedAccount: account.id,
++      },
++      keyrings: [
++        {
++          type: KeyringTypes.hd,
++          accounts: [mockHdAccount.address],
++        },
++        {
++          type: KeyringTypes.hd,
++          accounts: [mockHdAccountFromSecondSrp.address],
++        },
++        {
++          type: KeyringTypes.simple,
++          accounts: [mockPrivateKeyAccount.address],
++        },
++        {
++          type: KeyringTypes.snap,
++          accounts: [
++            mockSnapAccount.address,
++            mockThirdPartySnapAccount.address,
++          ],
++        },
++      ],
++      keyringsMetadata: [
++        {
++          id: mockKeyringId,
++          name: '',
++        },
++        {
++          id: mockKeyringIdFromSecondSrp,
++          name: '',
++        },
++        {
++          id: mockKeyringIdForPrivateKeyAccount,
++          name: '',
++        },
++        {
++          id: mockSnapKeyringId,
++          name: '',
++        },
++      ],
++      seedPhraseBackedUp,
++      dismissSeedBackUpReminder,
++    },
++  };
++
++  mockGetSelectedAccountTokensAcrossChains.mockReturnValue({
++    '0xaa36a7': [
++      {
++        address: account.address,
++        balance: String(tokenBalance),
++      },
++    ],
++  });
++  mockGetCrossChainMetaMaskCachedBalances.mockReturnValue({
++    '0xaa36a7': {
++      [account.address]: String(nativeBalance),
++    },
++  });
++
++  mockGetMultichainAggregatedBalance.mockReturnValue(nonEvmBalance);
++
++  return state;
++};
++
++describe('Multi SRP Selectors', () => {
++  describe('getShouldShowSeedPhraseReminder', () => {
++    it('returns true for EVM account with token balance', () => {
++      const mockState = generateMockState({
++        account: mockHdAccount,
++        seedPhraseBackedUp: false,
++        dismissSeedBackUpReminder: false,
++        nativeBalance: 0,
++      });
++      const result = getShouldShowSeedPhraseReminder(mockState, mockHdAccount);
++
++      expect(result).toBe(true);
++    });
++
++    it.only('returns true for EVM account with cross chain balance', () => {
++      const mockState = generateMockState({
++        account: mockHdAccount,
++        seedPhraseBackedUp: false,
++        dismissSeedBackUpReminder: false,
++        tokenBalance: 0,
++      });
++      const result = getShouldShowSeedPhraseReminder(mockState, mockHdAccount);
++
++      expect(result).toBe(true);
++    });
++
++    it('returns true for non-EVM account with positive balance', () => {
++      const mockState = generateMockState({
++        account: mockSnapAccount,
++        seedPhraseBackedUp: false,
++        dismissSeedBackUpReminder: false,
++      });
++      const result = getShouldShowSeedPhraseReminder(
++        mockState,
++        mockSnapAccount,
++      );
++
++      expect(result).toBe(true);
++    });
++
++    it('returns true for non-EVM account with zero balance', () => {
++      const mockState = generateMockState({
++        account: mockSnapAccount,
++        seedPhraseBackedUp: false,
++        dismissSeedBackUpReminder: false,
++        nonEvmBalance: 0,
++      });
++      const result = getShouldShowSeedPhraseReminder(
++        mockState,
++        mockSnapAccount,
++      );
++
++      expect(result).toBe(false);
++    });
++
++    it('returns false when seedPhraseBackedUp is true', () => {
++      const mockState = generateMockState({
++        account: mockHdAccount,
++        seedPhraseBackedUp: true,
++        dismissSeedBackUpReminder: false,
++      });
++
++      const result = getShouldShowSeedPhraseReminder(mockState, mockHdAccount);
++
++      expect(result).toBe(false);
++    });
++
++    it('returns false when dismissSeedBackUpReminder is true', () => {
++      const mockState = generateMockState({
++        account: mockHdAccount,
++        seedPhraseBackedUp: true,
++        dismissSeedBackUpReminder: false,
++      });
++
++      const result = getShouldShowSeedPhraseReminder(mockState, mockHdAccount);
++
++      expect(result).toBe(false);
++    });
++
++    it('returns false when account has no balance', () => {
++      const mockState = generateMockState({
++        account: mockHdAccount,
++        seedPhraseBackedUp: false,
++        dismissSeedBackUpReminder: false,
++        nativeBalance: 0,
++        tokenBalance: 0,
++      });
++
++      const result = getShouldShowSeedPhraseReminder(mockState, mockHdAccount);
++
++      expect(result).toBe(false);
++    });
++
++    it('returns false when a secondary Srp account is selected', () => {
++      const mockState = generateMockState({
++        account: mockHdAccountFromSecondSrp,
++        seedPhraseBackedUp: false,
++        dismissSeedBackUpReminder: false,
++      });
++
++      const result = getShouldShowSeedPhraseReminder(
++        mockState,
++        mockHdAccountFromSecondSrp,
++      );
++
++      expect(result).toBe(false);
++    });
++
++    it('returns false when a private key account is selected', () => {
++      const mockState = generateMockState({
++        account: mockPrivateKeyAccount,
++        seedPhraseBackedUp: false,
++        dismissSeedBackUpReminder: false,
++      });
++
++      const result = getShouldShowSeedPhraseReminder(
++        mockState,
++        mockPrivateKeyAccount,
++      );
++
++      expect(result).toBe(false);
++    });
++
++    it('returns false when a third party snap account is selected', () => {
++      const mockState = generateMockState({
++        account: mockThirdPartySnapAccount,
++        seedPhraseBackedUp: false,
++        dismissSeedBackUpReminder: false,
++      });
++
++      const result = getShouldShowSeedPhraseReminder(
++        mockState,
++        mockThirdPartySnapAccount,
++      );
++
++      expect(result).toBe(false);
++    });
++  });
++});
+diff --git a/ui/selectors/multi-srp/multi-srp.ts b/ui/selectors/multi-srp/multi-srp.ts
+new file mode 100644
+index 000000000000..28863a3bd553
+--- /dev/null
++++ b/ui/selectors/multi-srp/multi-srp.ts
+@@ -0,0 +1,103 @@
++import { isEvmAccountType } from '@metamask/keyring-api';
++import { SnapId } from '@metamask/snaps-sdk';
++import { InternalAccount } from '@metamask/keyring-internal-api';
++import {
++  getSelectedAccountTokensAcrossChains,
++  getCrossChainMetaMaskCachedBalances,
++  getMetaMaskHdKeyrings,
++} from '..';
++import { createDeepEqualSelector } from '../../../shared/modules/selectors/util';
++import { getMultichainAggregatedBalance } from '../assets';
++import { isMultichainWalletSnap } from '../../../shared/lib/accounts/snaps';
++import { isEqualCaseInsensitive } from '../../../shared/modules/string-utils';
++
++type AccountsByChainId = {
++  [chainId: string]: {
++    [address: string]: string;
++  };
++};
++
++type TokensByChainId = {
++  [chainId: string]: {
++    balance: string;
++  }[];
++};
++
++const isPrimaryHdOrFirstPartySnapAccount = createDeepEqualSelector(
++  (_state, account) => account,
++  getMetaMaskHdKeyrings,
++  (account, hdKeyrings) => {
++    const [primaryKeyring] = hdKeyrings;
++
++    // There are no keyrings during onboarding.
++    if (!primaryKeyring) {
++      return false;
++    }
++
++    if (
++      primaryKeyring.accounts.find((address: string) =>
++        isEqualCaseInsensitive(account.address, address),
++      )
++    ) {
++      return true;
++    }
++
++    if (isMultichainWalletSnap(account.metadata.snap?.id as SnapId)) {
++      return true;
++    }
++
++    return false;
++  },
++);
++
++export const getShouldShowSeedPhraseReminder = createDeepEqualSelector(
++  (state) => state,
++  (_state, account) => account,
++  getSelectedAccountTokensAcrossChains,
++  getCrossChainMetaMaskCachedBalances,
++  (state, account) => getMultichainAggregatedBalance(state, account),
++  (state, account) => isPrimaryHdOrFirstPartySnapAccount(state, account),
++  (
++    state,
++    account: InternalAccount,
++    tokens: TokensByChainId,
++    crossChainBalances: AccountsByChainId,
++    aggregatedBalance,
++    isAccountAPrimaryHdOrFirstPartySnapAccount,
++  ) => {
++    const { seedPhraseBackedUp, dismissSeedBackUpReminder } = state.metamask;
++
++    // If there is no account, we don't need to show the seed phrase reminder
++    // or if the account is not a primary HD or first party snap account
++    // It is assumed that imported srp accounts are backed up
++    if (!account || !isAccountAPrimaryHdOrFirstPartySnapAccount) {
++      return false;
++    }
++
++    let hasBalance = false;
++
++    if (isEvmAccountType(account.type)) {
++      hasBalance =
++        Object.values(tokens).some((chains) => {
++          return chains.some(
++            (chain) => chain.balance && parseInt(chain.balance, 16) > 0,
++          );
++        }) ||
++        Object.values(crossChainBalances).some((chain) => {
++          return (
++            chain?.[account.address as keyof typeof chain] &&
++            parseInt(chain?.[account.address as keyof typeof chain], 16) > 0
++          );
++        });
++    } else {
++      hasBalance = aggregatedBalance > 0;
++    }
++
++    const showMessage =
++      seedPhraseBackedUp === false &&
++      hasBalance &&
++      dismissSeedBackUpReminder === false;
++
++    return showMessage;
++  },
++);
+diff --git a/ui/selectors/selectors.js b/ui/selectors/selectors.js
+index c0476a3ed2a5..c39f432c4a77 100644
+--- a/ui/selectors/selectors.js
++++ b/ui/selectors/selectors.js
+@@ -2912,33 +2912,6 @@ export function getAllAccountsOnNetworkAreEmpty(state) {
+   return hasNoNativeFundsOnAnyAccounts && hasNoTokens;
+ }
+ 
+-export function getShouldShowSeedPhraseReminder(state) {
+-  const { tokens, seedPhraseBackedUp, dismissSeedBackUpReminder, isUnlocked } =
+-    state.metamask;
+-
+-  const [primaryKeyring] = getMetaMaskHdKeyrings(state);
+-
+-  if (!isUnlocked || !primaryKeyring) {
+-    return false;
+-  }
+-
+-  const selectedAccount = getSelectedInternalAccount(state);
+-  // if there is no account, we don't need to show the seed phrase reminder
+-  const accountBalance = selectedAccount ? getCurrentEthBalance(state) : 0;
+-
+-  const isAccountFromPrimarySrp = primaryKeyring.accounts.includes(
+-    selectedAccount.address.toLowerCase(),
+-  );
+-
+-  const showMessage =
+-    isAccountFromPrimarySrp &&
+-    seedPhraseBackedUp === false &&
+-    (parseInt(accountBalance, 16) > 0 || tokens.length > 0) &&
+-    dismissSeedBackUpReminder === false;
+-
+-  return showMessage;
+-}
+-
+ export function getUnconnectedAccounts(state, activeTab) {
+   const accounts = getMetaMaskAccountsOrdered(state);
+   const connectedAccounts = getOrderedConnectedAccountsForConnectedDapp(
+diff --git a/ui/selectors/selectors.test.js b/ui/selectors/selectors.test.js
+index 68d5cd794e55..066b24307048 100644
+--- a/ui/selectors/selectors.test.js
++++ b/ui/selectors/selectors.test.js
+@@ -296,19 +296,6 @@ describe('Selectors', () => {
+     });
+   });
+ 
+-  describe('#getShouldShowSeedPhraseReminder', () => {
+-    it('returns true if the account is a native account', () => {
+-      const state = {
+-        ...mockState,
+-        metamask: {
+-          ...mockState.metamask,
+-          seedPhraseBackedUp: false,
+-        },
+-      };
+-      expect(selectors.getShouldShowSeedPhraseReminder(state)).toBe(true);
+-    });
+-  });
+-
+   describe('#getNetworkToAutomaticallySwitchTo', () => {
+     const SELECTED_ORIGIN = 'https://portfolio.metamask.io';
+     const SELECTED_ORIGIN_NETWORK_ID = NETWORK_TYPES.LINEA_SEPOLIA;
+@@ -2372,88 +2359,3 @@ describe('#getConnectedSitesList', () => {
+     });
+   });
+ });
+-
+-describe('getShouldShowSeedPhraseReminder', () => {
+-  const mockAccount = createMockInternalAccount();
+-  const mockAccount2 = createMockInternalAccount({ address: 'mockAddress2' });
+-
+-  it('shows reminder for seed phrase if the primary srp is not backed up', () => {
+-    const state = {
+-      ...mockState,
+-      metamask: {
+-        ...mockState.metamask,
+-        internalAccounts: {
+-          accounts: {
+-            [mockAccount.id]: mockAccount,
+-          },
+-          selectedAccount: mockAccount.id,
+-        },
+-        keyrings: [
+-          {
+-            type: 'HD Key Tree',
+-            accounts: [mockAccount.address],
+-          },
+-        ],
+-        accounts: {
+-          [mockAccount.address]: {
+-            address: mockAccount.address,
+-            balance: '0x1',
+-          },
+-        },
+-        keyringsMetadata: [{ id: 'mockid', name: '' }],
+-        seedPhraseBackedUp: false,
+-        isUnlocked: true,
+-        dismissSeedBackUpReminder: false,
+-      },
+-    };
+-
+-    expect(selectors.getShouldShowSeedPhraseReminder(state)).toBe(true);
+-  });
+-
+-  it('does not show reminder for imported srps', () => {
+-    const state = {
+-      ...mockState,
+-      metamask: {
+-        ...mockState.metamask,
+-        internalAccounts: {
+-          accounts: {
+-            [mockAccount.id]: mockAccount,
+-            [mockAccount2.id]: mockAccount2,
+-          },
+-          selectedAccount: mockAccount.id,
+-        },
+-        keyrings: [
+-          // primary srp
+-          {
+-            type: 'HD Key Tree',
+-            accounts: [mockAccount2.address],
+-          },
+-          // secondary srp
+-          {
+-            type: 'HD Key Tree',
+-            accounts: [mockAccount.address],
+-          },
+-        ],
+-        accounts: {
+-          [mockAccount.address]: {
+-            address: mockAccount.address,
+-            balance: '0x1',
+-          },
+-          [mockAccount2.address]: {
+-            address: mockAccount2.address,
+-            balance: '0x1',
+-          },
+-        },
+-        keyringsMetadata: [
+-          { id: 'mockid1', name: '' },
+-          { id: 'mockid2', name: '' },
+-        ],
+-        seedPhraseBackedUp: false,
+-        isUnlocked: true,
+-        dismissSeedBackUpReminder: false,
+-      },
+-    };
+-
+-    expect(selectors.getShouldShowSeedPhraseReminder(state)).toBe(false);
+-  });
+-});
