@@ -78,6 +78,7 @@ export function dependencies(languages: Languages, files: FileDiff[], sources: S
       old: new Set<string>(),
       new: new Set<string>(),
       assertionModules: new Set<string>(),
+      changedAssertionModules: new Set<string>(),
       checkCallers: false,
     };
     for (const [u, root] of roots) {
@@ -86,7 +87,10 @@ export function dependencies(languages: Languages, files: FileDiff[], sources: S
         keys.assertionModules.add(u.path);
       if (classify(u.path) === 'test')
         for (const key of helperImports(root, u.path)) keys[u.side].add(key);
-      if (u.side === 'old' && hasChangedExportedAssertion(u, root)) keys.checkCallers = true;
+      if (u.side === 'old' && hasChangedExportedAssertion(u, root)) {
+        keys.checkCallers = true;
+        keys.changedAssertionModules.add(u.path);
+      }
     }
     return keys;
   });

@@ -30,7 +30,7 @@ function copyLocalConfig(cwd: string, tempGitDir: string) {
     } catch {
       continue;
     }
-    if (value) git(tempGitDir, ['config', key, value]);
+    if (value) git(tempGitDir, ['config', '--', key, value]);
   }
 }
 
@@ -90,18 +90,18 @@ export async function withRevisions<T>(
 
     const headTree = git(cwd, ['rev-parse', refs.tip + '^{tree}']).trim();
     const realIndex = resolve(cwd, git(cwd, ['rev-parse', '--git-path', 'index']).trimEnd());
-    const local = ['--git-dir=' + temp, '--work-tree=' + cwd];
+    const local = ['-c', 'core.fsmonitor=false', '--git-dir=' + temp, '--work-tree=' + cwd];
 
     let stagedTree = headTree;
     if (existsSync(realIndex)) {
       copyFileSync(realIndex, join(temp, 'index'));
-      stagedTree = git(temp, ['write-tree']).trim();
+      stagedTree = git(temp, ['-c', 'core.fsmonitor=false', 'write-tree']).trim();
     } else {
       git(cwd, [...local, 'read-tree', refs.tip]);
     }
 
     git(cwd, [...local, 'add', '-A', '--', '.']);
-    const workTree = git(temp, ['write-tree']).trim();
+    const workTree = git(temp, ['-c', 'core.fsmonitor=false', 'write-tree']).trim();
 
     const snapshots: Revision[] = [];
     const seenTrees = new Set<string>();

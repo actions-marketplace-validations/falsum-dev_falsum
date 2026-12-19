@@ -49,13 +49,13 @@ function tokens(n: Node): string[] {
       if (t.type === 'property_identifier') {
         if (t.text === matcher) return false;
         const rootName = chain(t.parent)[0];
-        if (['expect', 'assert', 'it', 'test', 'describe', 'suite'].includes(rootName ?? '')) {
+        if (['expect', 'assert', 'it', 'test', 'describe', 'suite', 'vi', 'jest'].includes(rootName ?? '')) {
           return false;
         }
         return true;
       }
       if (t.type !== 'identifier') return true;
-      if (['expect', 'assert', 'it', 'test', 'describe', 'suite'].includes(t.text)) return false;
+      if (['expect', 'assert', 'it', 'test', 'describe', 'suite', 'vi', 'jest'].includes(t.text)) return false;
       const p = t.parent;
       // Keep direct callees, constructor names (`new LegacyClient()`), and uppercase constants (`OLD_LIMIT`)
       if (p?.type === 'call_expression' && field(p, 'function')?.id === t.id) return true;
@@ -96,7 +96,8 @@ function subjectTokensOf(c: Case): Set<string> {
   const out = new Set<string>();
   for (const t of tokens(c.node)) out.add(t);
   for (const a of c.checks) {
-    if (a.target) out.add(a.target.split('.')[0]!);
+    const head = a.target.split('.')[0];
+    if (head && !GENERIC_TOKENS.has(head.toLowerCase())) out.add(head);
   }
   return out;
 }
@@ -119,12 +120,27 @@ function objectArgKeys(n: Node): string[] {
     .filter(Boolean);
 }
 
+function isEffectivelyEmptyBody(callback?: Node): boolean {
+  if (!callback) return false;
+  const body = field(callback, 'body');
+  if (!body) return false;
+  return (
+    descendants(body, ['call_expression', 'new_expression', 'throw_statement', 'await_expression'])
+      .length === 0
+  );
+}
+
+interface ConsolidatedBudget {
+  remainingBudget: number;
+  remainingStrictBudget: number;
+}
+
 function compareChecks(
   old: Case,
   next: Case,
   paired: (n: Node) => boolean,
   findings: Finding[],
-  consolidated?: { remainingBudget: number },
+  consolidated?: ConsolidatedBudget,
 ) {
   // Adding a dynamic skipIf / test.skip(env) to an EXISTING test is blocked
   if (!old.hasDynamicSkip && next.hasDynamicSkip && old.title && next.title) {
@@ -136,10 +152,13 @@ function compareChecks(
   const gone = old.checks.filter((a) => (consolidated || changed(old.u, a.node)) && !paired(a.node));
   const added = consolidated ? next.checks : next.checks.filter((a) => changed(next.u, a.node));
   const strict = added.filter((a) => !a.weak && !a.callPresenceOnly);
+  const goneStrict = gone.filter((a) => !a.weak && !a.callPresenceOnly);
   let weakened = false;
 
   for (const a of added) {
-    const replacesStrictSameTarget = gone.some((b) => !b.weak && b.target === a.target);
+    const replacesStrictSameTarget = gone.some(
+      (b) => !b.weak && (b.target === a.target || b.target.startsWith(a.target + '.')),
+    );
     const replacesStrictCall =
       a.callPresenceOnly &&
       gone.some((b) => STRICT_CALL_MATCHERS.has(b.matcher) && b.target === a.target);
@@ -147,7 +166,7 @@ function compareChecks(
     if ((!a.weak || !replacesStrictSameTarget) && !replacesStrictCall) continue;
 
     if (
-      a.weak &&
+      (a.weak || a.callPresenceOnly) &&
       next.checks.some(
         (b) =>
           !b.weak &&
@@ -165,6 +184,38 @@ function compareChecks(
         a.node,
         'FALSUM_ASSERTION_WEAKENED',
         'Value check replaced with ' + a.matcher + ' on ' + a.target,
+      ),
+    );
+  }
+
+  // Strict assertion budget: prevent replacing a strict check on target X with a weak check on a
+  // renamed/wrapped expression Y (`const r = login(); expect(r.token).toBeDefined()`).
+  const changedWeakAdded = added.filter(
+    (a) => (a.weak || a.callPresenceOnly) && changed(next.u, a.node),
+  );
+  const delegatedLoss = Math.max(0, old.delegated - next.delegated);
+  const delegatedGain = Math.max(0, next.delegated - old.delegated);
+  const requiredStrictBudget = consolidated
+    ? (goneStrict.length + old.delegated) * old.rows
+    : (goneStrict.length + delegatedLoss) * old.rows;
+  const availableStrictBudget = consolidated
+    ? consolidated.remainingStrictBudget
+    : (strict.length + delegatedGain) * next.rows;
+  if (consolidated) {
+    consolidated.remainingStrictBudget = Math.max(
+      0,
+      consolidated.remainingStrictBudget - requiredStrictBudget,
+    );
+  }
+  if (!weakened && requiredStrictBudget > availableStrictBudget && changedWeakAdded.length > 0) {
+    const weakest = changedWeakAdded[0]!;
+    weakened = true;
+    findings.push(
+      finding(
+        next.u,
+        weakest.node,
+        'FALSUM_ASSERTION_WEAKENED',
+        'Value check replaced with ' + weakest.matcher + ' on ' + weakest.target,
       ),
     );
   }
@@ -191,10 +242,12 @@ function compareChecks(
     return true;
   });
 
-  const requiredBudget = (gone.length + old.delegated) * old.rows;
+  const requiredBudget = consolidated
+    ? (gone.length + old.delegated) * old.rows
+    : (gone.length + delegatedLoss) * old.rows;
   const availableBudget = consolidated
     ? consolidated.remainingBudget
-    : (added.length + next.delegated) * next.rows;
+    : (added.length + delegatedGain) * next.rows;
   if (consolidated) {
     consolidated.remainingBudget = Math.max(0, consolidated.remainingBudget - requiredBudget);
   }
@@ -213,9 +266,8 @@ function compareChecks(
     old.callback &&
     next.callback &&
     !old.checks.length &&
-    children(field(old.callback, 'body')).length &&
-    field(next.callback, 'body')?.type === 'statement_block' &&
-    !children(field(next.callback, 'body')).length
+    !isEffectivelyEmptyBody(old.callback) &&
+    isEffectivelyEmptyBody(next.callback)
   ) {
     findings.push(finding(next.u, next.node, 'FALSUM_ASSERTION_DELETED', 'Emptied test body'));
   }
@@ -242,7 +294,7 @@ export function compare(cases: Case[], roots: Map<Unit, Node>, findings: Finding
       );
   }
 
-  const budgets = new Map<Case, { remainingBudget: number }>();
+  const budgets = new Map<Case, ConsolidatedBudget>();
 
   for (const old of unmatched) {
     if (!old.title) {
@@ -257,7 +309,7 @@ export function compare(cases: Case[], roots: Map<Unit, Node>, findings: Finding
       compareChecks(old, { ...old, checks: [], delegated: 0 }, paired, findings);
       continue;
     }
-    if (!old.u.changed.has(old.u.start + old.node.startPosition.row)) continue;
+    if (!changed(old.u, old.node)) continue;
     if (old.checks.length ? old.checks.every((a) => paired(a.node)) : paired(old.node)) continue;
 
     // Only accept an unmatched new test as a replacement if it actually shares subject tokens
@@ -286,7 +338,11 @@ export function compare(cases: Case[], roots: Map<Unit, Node>, findings: Finding
     }
     let state = budgets.get(replacement);
     if (!state) {
-      state = { remainingBudget: (replacement.checks.length + replacement.delegated) * replacement.rows };
+      const strictCount = replacement.checks.filter((a) => !a.weak && !a.callPresenceOnly).length;
+      state = {
+        remainingBudget: (replacement.checks.length + replacement.delegated) * replacement.rows,
+        remainingStrictBudget: (strictCount + replacement.delegated) * replacement.rows,
+      };
       budgets.set(replacement, state);
     }
     // Always run weakening + assertion checks even when consolidating into it.each!
@@ -296,14 +352,18 @@ export function compare(cases: Case[], roots: Map<Unit, Node>, findings: Finding
 
   // Scoped destructuring check: a strict object comparison can lose fields while the rest
   // stays strict, then destructure those removed keys and weaken them to toBeDefined().
-  // Scoped per (path, owner case) so unrelated tests in the same file never collide.
+  // Scoped per (file group, owner case) and restricted to pairs inside old assertions.
   const bindings = new Map<
     string,
     { name: string; key: string; row: number; ownerTitle: string }[]
   >();
   const removedByScope = new Map<string, Set<string>>();
 
-  const scopeKey = (path: string, title: string) => path + '::' + title;
+  const fileKeyOf = (u: Unit) => {
+    const hash = u.group.lastIndexOf('#');
+    return hash >= 0 ? u.group.slice(0, hash) : u.group;
+  };
+  const scopeKey = (fileKey: string, title: string) => fileKey + '::' + title;
   const ownerOf = (u: Unit, n: Node) =>
     cases.find(
       (c) =>
@@ -312,17 +372,28 @@ export function compare(cases: Case[], roots: Map<Unit, Node>, findings: Finding
         c.node.startIndex <= n.startIndex &&
         c.node.endIndex >= n.endIndex,
     );
+  const recordRemovedKey = (fileKey: string, title: string, p: Node) => {
+    const k = field(p, 'key')!;
+    const sk = scopeKey(fileKey, title);
+    let keys = removedByScope.get(sk);
+    if (!keys) {
+      keys = new Set<string>();
+      removedByScope.set(sk, keys);
+    }
+    keys.add(literal(k.type === 'computed_property_name' ? (children(k)[0] ?? k) : k));
+  };
 
   for (const [u, root] of roots) {
     if (classify(u.path) !== 'test') continue;
+    const fk = fileKeyOf(u);
     if (u.side === 'new') {
-      const map = bindings.get(u.path) ?? [];
+      const map = bindings.get(fk) ?? [];
       for (const n of descendants(root, 'pair_pattern')) {
         const key = field(n, 'key')!;
         const owner = ownerOf(u, n);
         map.push({
           name: literal(field(n, 'value')),
-          key: literal(key.firstNamedChild ?? key),
+          key: literal(children(key)[0] ?? key),
           row: u.start + n.startPosition.row,
           ownerTitle: owner?.title ?? '',
         });
@@ -337,37 +408,55 @@ export function compare(cases: Case[], roots: Map<Unit, Node>, findings: Finding
           ownerTitle: owner?.title ?? '',
         });
       }
-      bindings.set(u.path, map);
-    } else {
+      bindings.set(fk, map);
+    } else if (!u.complete) {
+      // Partial archive hunks may split an assertion call's object literal across hunks.
       for (const p of descendants(root, 'pair')) {
         if (!changed(u, p)) continue;
-        const k = field(p, 'key')!;
-        const owner = ownerOf(u, p);
-        const sk = scopeKey(u.path, owner?.title ?? '');
-        let keys = removedByScope.get(sk);
-        if (!keys) {
-          keys = new Set<string>();
-          removedByScope.set(sk, keys);
+        const obj = p.parent;
+        const argCall =
+          obj?.parent?.type === 'arguments' && obj.parent.parent?.type === 'call_expression'
+            ? obj.parent.parent
+            : null;
+        if (
+          argCall &&
+          !['expect', 'assert', 'strictEqual', 'deepStrictEqual', 'deepEqual', '__context'].includes(
+            chain(argCall)[0] ?? '',
+          )
+        ) {
+          continue;
         }
-        keys.add(literal(k.type === 'computed_property_name' ? k.firstNamedChild : k));
+        const owner = ownerOf(u, p);
+        recordRemovedKey(fk, owner?.title ?? '', p);
+      }
+    }
+  }
+
+  // Collect removed object keys strictly from old assertions (not arbitrary fixture/input objects)
+  for (const c of before) {
+    if (classify(c.u.path) !== 'test') continue;
+    const fk = fileKeyOf(c.u);
+    for (const a of c.checks) {
+      for (const p of descendants(a.node, 'pair')) {
+        if (!changed(c.u, p)) continue;
+        recordRemovedKey(fk, c.title, p);
       }
     }
   }
 
   for (const c of cases)
-    if (c.u.side === 'new')
+    if (c.u.side === 'new') {
+      const fk = fileKeyOf(c.u);
       for (const a of c.checks) {
         const key = bindings
-          .get(c.u.path)
+          .get(fk)
           ?.findLast(
             (b) =>
               b.name === a.target &&
               b.row <= c.u.start + a.node.startPosition.row &&
               (b.ownerTitle === c.title || b.ownerTitle === ''),
           )?.key;
-        const scopedRemoved =
-          removedByScope.get(scopeKey(c.u.path, c.title)) ??
-          removedByScope.get(scopeKey(c.u.path, ''));
+        const scopedRemoved = removedByScope.get(scopeKey(fk, c.title));
         if (
           a.weak &&
           changed(c.u, a.node) &&
@@ -387,6 +476,7 @@ export function compare(cases: Case[], roots: Map<Unit, Node>, findings: Finding
           );
         }
       }
+    }
 }
 
 function chainTable(t: Case) {

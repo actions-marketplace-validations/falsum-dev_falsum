@@ -39,37 +39,57 @@ function policy(text: string) {
   return { ignore, replay, command, timeoutMs };
 }
 
-function replayRelevantPath(path: string): boolean {
-  const name = basename(path).toLowerCase();
-  if (isSource(path) || classify(path) === 'ci') return true;
+function isPureDocumentationPath(path: string): boolean {
+  if (!path || classify(path) === 'ci') return false;
+  const segments = path.toLowerCase().split('/');
+  const name = segments.at(-1) ?? '';
   if (
-    name === '.npmrc' ||
-    name.startsWith('.yarnrc') ||
-    name.endsWith('.snap') ||
-    name.endsWith('.json') ||
-    name.endsWith('.jsonc') ||
-    name.endsWith('.toml') ||
-    name.endsWith('.yaml') ||
-    name.endsWith('.yml')
-  )
-    return true;
-  return path
-    .split('/')
-    .some((part) => ['test', 'tests', '__tests__', '__snapshots__', '__mocks__', 'e2e'].includes(part));
+    segments.some((part) =>
+      [
+        'test',
+        'tests',
+        '__tests__',
+        '__snapshots__',
+        '__mocks__',
+        'fixtures',
+        '__fixtures__',
+        'e2e',
+      ].includes(part),
+    )
+  ) {
+    return false;
+  }
+  return (
+    name.endsWith('.md') ||
+    name.endsWith('.mdx') ||
+    name.endsWith('.markdown') ||
+    name.endsWith('.rst') ||
+    name.endsWith('.adoc') ||
+    name === 'license' ||
+    name.startsWith('license.') ||
+    name === 'notice' ||
+    name.startsWith('notice.') ||
+    name === 'authors' ||
+    name === 'codeowners'
+  );
 }
 
-function hasReplayRelevantChanges(changes: FileDiff[]): boolean {
-  return changes.some((f) => replayRelevantPath(f.path) || replayRelevantPath(f.oldPath));
+function hasReplayRelevantChanges(allChanges: FileDiff[]): boolean {
+  return allChanges.some(
+    (f) => !isPureDocumentationPath(f.path) || !isPureDocumentationPath(f.oldPath),
+  );
 }
 
-function helperStems(changes: FileDiff[]): string[] {
+function helperStems(modulePaths: Iterable<string>): string[] {
   const stems = new Set<string>();
-  for (const f of changes) {
-    for (const p of [f.oldPath, f.path]) {
-      if (!isSource(p) || classify(p) === 'test') continue;
-      const stem = basename(moduleKey(p));
-      if (stem) stems.add(stem);
-      if (/^index\.[^.]+$/i.test(basename(p))) stems.add('./');
+  for (const p of modulePaths) {
+    if (!isSource(p)) continue;
+    const stem = basename(moduleKey(p));
+    if (stem) stems.add(stem);
+    if (/^index\.[^.]+$/i.test(basename(p))) {
+      for (const token of ["'.'", '"."', "'..'", '".."', "'./'", '"./"', "'../'", '"../"']) {
+        stems.add(token);
+      }
     }
   }
   return [...stems];
@@ -126,7 +146,8 @@ export async function check(
   ]);
   const ignored = (path: string) =>
     path !== config && pinned.ignore.some((glob) => posix.matchesGlob(path, glob));
-  const changes = parseDiff(patch).filter((f) => !ignored(f.path) || !ignored(f.oldPath));
+  const allChanges = parseDiff(patch);
+  const changes = allChanges.filter((f) => !ignored(f.path) || !ignored(f.oldPath));
   const sources = { old: new Map<string, string>(), new: new Map<string, string>() };
   const sides = ['old', 'new'] as const;
   for (const side of sides) {
@@ -146,7 +167,12 @@ export async function check(
     const unchanged = basePaths.filter(
       (p) => classify(p) === 'test' && !ignored(p) && !touched.has(p),
     );
-    const callers = candidateCallers(cwd, ancestor, unchanged, helperStems(changes));
+    const callers = candidateCallers(
+      cwd,
+      ancestor,
+      unchanged,
+      helperStems(imports.changedAssertionModules),
+    );
     for (const [path, blob] of blobs(cwd, ancestor, callers)) {
       sources.old.set(path, blob);
       sources.new.set(path, blob);
@@ -167,7 +193,7 @@ export async function check(
   }
   const result = analyze(languages, changes, sources);
   if (result.verdict !== 'PASS' || noReplay || !pinned.replay) return result;
-  if (hook && !hasReplayRelevantChanges(changes)) {
+  if (hook && !hasReplayRelevantChanges(allChanges)) {
     result.replay = { verdict: 'SKIPPED', reason: 'No code or config changes to replay' };
     return result;
   }
@@ -178,6 +204,7 @@ export async function check(
     head: tip,
     command: pinned.command,
     timeoutMs: pinned.timeoutMs,
+    ignore: pinned.ignore,
   });
   result.replay = outcome;
   if (outcome.verdict === 'INFRA_ERROR') {

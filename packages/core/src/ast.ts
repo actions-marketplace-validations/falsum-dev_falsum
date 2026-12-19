@@ -112,13 +112,18 @@ export function args(n: Node): Node[] {
 }
 export function unwrap(n?: Node | null): Node | null {
   let cur = n ?? null;
-  while (
-    cur &&
-    ['as_expression', 'non_null_expression', 'parenthesized_expression', 'satisfies_expression'].includes(
-      cur.type,
-    )
-  ) {
-    cur = cur.firstNamedChild;
+  while (cur) {
+    if (
+      ['as_expression', 'non_null_expression', 'parenthesized_expression', 'satisfies_expression'].includes(
+        cur.type,
+      )
+    ) {
+      cur = children(cur)[0] ?? null;
+    } else if (cur.type === 'type_assertion') {
+      cur = children(cur).at(-1) ?? null;
+    } else {
+      break;
+    }
   }
   return cur;
 }
@@ -138,12 +143,14 @@ export function chain(n?: Node | null): string[] {
     case 'member_expression':
       return [...chain(field(n, 'object')), literal(field(n, 'property'))];
     case 'subscript_expression':
-      return [...chain(field(n, 'object')), literal(field(n, 'index'))];
+      return [...chain(field(n, 'object')), literal(unwrap(field(n, 'index')))];
     case 'as_expression':
     case 'non_null_expression':
     case 'parenthesized_expression':
     case 'satisfies_expression':
-      return chain(n.firstNamedChild);
+      return chain(children(n)[0]);
+    case 'type_assertion':
+      return chain(children(n).at(-1));
     default:
       return [n.text];
   }

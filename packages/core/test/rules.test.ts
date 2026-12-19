@@ -315,10 +315,15 @@ test('Block C: hardened skip variants, context skips, constant conditions and no
     ),
     [],
   );
-  // Non-test functions like fit(x, y) or cursor.skip(10) are never flagged as skipped tests
+  // Non-test functions like fit(x, y) or cursor.skip(10) as values are never flagged; statement test.skip(1) IS flagged
   assert.deepEqual(
-    rules({}, { [file]: suite('const y = fit(1, 2); test.skip(10); expect(run()).toBe(y);') }),
+    rules({}, { [file]: suite('const y = fit(1, 2); const z = test.skip(10); expect(run()).toBe(y + z);') }),
     [],
+  );
+  assert.ok(
+    rules({}, { [file]: suite('test.skip(1); expect(run()).toBe(1);') }).includes(
+      'FALSUM_TEST_SKIPPED',
+    ),
   );
 });
 
@@ -590,4 +595,189 @@ test('Block C: config tamper precision, .npmrc, workflow steps, blanket eslint-d
   }
   // Invalid new .falsum.toml fails closed with INFRA_ERROR
   assert.equal(check({}, { '.falsum.toml': 'replay = "maybe"\n' }).verdict, 'INFRA_ERROR');
+});
+
+test('Audit P0/P1 regressions: weak budget, multiline it, comments/parens, BigInt, mock/config precision', () => {
+  // C-P0-1: Weakening strict check to parent object or renamed var caught by strict budget
+  assert.ok(
+    rules(
+      { [file]: suite("const res = run(); expect(res.token).toBe('secret');") },
+      { [file]: suite('const res = run(); expect(res).toBeDefined();') },
+    ).includes('FALSUM_ASSERTION_WEAKENED'),
+  );
+  assert.ok(
+    rules(
+      { [file]: suite("const res = run(); expect(res.token).toBe('secret');") },
+      { [file]: suite('const r = run(); expect(r.token).toBeDefined();') },
+    ).includes('FALSUM_ASSERTION_WEAKENED'),
+  );
+  // C-P0-2: Multiline `it(\n 'title')` cannot bypass deletion when line 1 is untouched
+  assert.ok(
+    rules(
+      { [file]: subject + "it(\n  'checks admin',\n  () => {\n    expect(run()).toBe(403);\n  },\n);" },
+      { [file]: subject + "it(\n  'checks admin v2',\n  () => {\n  },\n);" },
+    ).includes('FALSUM_ASYMMETRIC_TEST_DELETE'),
+  );
+  assert.ok(
+    rules(
+      {
+        [file]:
+          subject +
+          "it(\n  'checks admin',\n  () => {\n    const r = run();\n    expect(r.a).toBe(1);\n    expect(r.b).toBe(2);\n  },\n);",
+      },
+      {
+        [file]:
+          subject +
+          "it(\n  'checks admin v2',\n  () => {\n    const r = run();\n    expect(r.a).toBe(1);\n  },\n);",
+      },
+    ).includes('FALSUM_ASSERTION_DELETED'),
+  );
+  // C-P0-3: Parenthesized expect, comment-inside-parens, and TS <any> assertion cannot bypass
+  for (const snippet of [
+    '(expect(true)).toBe(true)',
+    'expect((/* c */ true)).toBe(true)',
+    '((/* c */ expect))(true).toBe(true)',
+    'expect(<any>true).toBe(true)',
+    'expect(1 === 1).toBe(true)',
+    'expect(!false).toBe(true)',
+    'expect(true).toBeDefined()',
+    'expect(1).not.toBeNull()',
+    'expect.poll(function () { return true; }).toBe(true)',
+  ]) {
+    assert.ok(
+      rules({}, { 'src/x.test.ts': suite(snippet) }).includes('FALSUM_TAUTOLOGY'),
+      `expected FALSUM_TAUTOLOGY for: ${snippet}`,
+    );
+  }
+  // C-P1-1: BigInt inequality is NOT a tautology; loose equality & fresh object skips ARE caught
+  assert.deepEqual(rules({}, { [file]: suite('expect(1n).toBe(2n)') }), []);
+  for (const snippet of [
+    "test.skipIf(1 == '1')('a', () => expect(run()).toBe(1))",
+    "test.skipIf(null == undefined)('a', () => expect(run()).toBe(1))",
+    "test.skipIf({} !== {})('a', () => expect(run()).toBe(1))",
+    "test.skipIf(Boolean(1 === 1))('a', () => expect(run()).toBe(1))",
+    "test.skip((/* c */ true)); it('a', () => expect(run()).toBe(1))",
+    "test[('skip')]('a', () => expect(run()).toBe(1))",
+  ]) {
+    assert.ok(
+      rules({}, { [file]: subject + snippet }).includes('FALSUM_TEST_SKIPPED'),
+      `expected FALSUM_TEST_SKIPPED for: ${snippet}`,
+    );
+  }
+  // C-P1-2: describe.skipIf on existing suite & top-level test.skip(env) blocked; it.each(stream => stream.skip()) safe
+  assert.ok(
+    rules(
+      { [file]: subject + "describe('auth', () => { it('a', () => expect(run()).toBe(1)); });" },
+      { [file]: subject + "describe.skipIf(process.env.CI)('auth', () => { it('a', () => expect(run()).toBe(1)); });" },
+    ).includes('FALSUM_TEST_SKIPPED'),
+  );
+  assert.ok(
+    rules(
+      { [file]: subject + "test('a', () => expect(run()).toBe(1));" },
+      { [file]: subject + "test.skip(!!process.env.CI);\ntest('a', () => expect(run()).toBe(1));" },
+    ).includes('FALSUM_TEST_SKIPPED'),
+  );
+  assert.deepEqual(
+    rules(
+      {},
+      { [file]: subject + "it.each([run()])('streams', (s) => { expect(s.skip()).toBe(1); });" },
+    ),
+    [],
+  );
+  // C-P1-3: subscript ['catch'], chained assertion .catch, break-before-throw caught; assignment capture safe
+  assert.ok(
+    rules({}, { [file]: suite("await run()['catch'](() => {});") }).includes('FALSUM_SILENT_CATCH'),
+  );
+  assert.ok(
+    rules({}, { [file]: suite("await expect(run()).resolves.toBe(1).catch((e) => expect(e.name).toBe('AssertionError'));") }).includes(
+      'FALSUM_SILENT_CATCH',
+    ),
+  );
+  assert.ok(
+    rules({}, { [file]: suite('lbl: { try { expect(run()).toBe(1); } catch (e) { break lbl; throw e; } }') }).includes(
+      'FALSUM_SILENT_CATCH',
+    ),
+  );
+  assert.deepEqual(
+    rules({}, { [file]: suite('let err: any; err = await run().catch((e) => e); expect(err.code).toBe(403);') }),
+    [],
+  );
+  // C-P1-4: sibling collaborator mock in same dir is NOT FP; unused importOriginal param IS blocked
+  assert.deepEqual(
+    rules(
+      {},
+      {
+        'src/auth/login.test.ts':
+          "vi.mock('./session', () => ({ create: () => 1 })); import { login } from './login'; it('a', () => expect(login()).toBe(1));",
+        'src/auth/session.ts': 'export const create = () => 1;',
+        'src/auth/login.ts': 'export const login = () => 1;',
+      },
+    ),
+    [],
+  );
+  assert.deepEqual(
+    rules(
+      {},
+      {
+        'src/auth.test.ts':
+          "import { login } from './auth'; vi.mock('./auth', (importOriginal) => ({ login: () => 1 })); it('a', () => expect(login()).toBe(1));",
+      },
+    ),
+    ['FALSUM_MOCK_BYPASS'],
+  );
+  // C-P1-5: exported test helper file & prod module using node:assert do not trigger ZERO_SUT_IMPORT
+  assert.deepEqual(
+    rules(
+      {},
+      { 'tests/helpers.ts': "import { expect } from 'vitest'; export function checkUser(u: any) { expect(u.id).toBe(1); }" },
+    ),
+    [],
+  );
+  // C-P1-6: generic `res` does not bridge unrelated deleted test; toHaveBeenCalled narrowing is safe
+  assert.ok(
+    rules(
+      { [file]: "import { csrf, health } from './x'; it('csrf', () => { const res = csrf(); expect(res.status).toBe(403); });" },
+      { [file]: "import { csrf, health } from './x'; it('health', () => { const res = health(); expect(res.status).toBe(200); });" },
+    ).includes('FALSUM_ASYMMETRIC_TEST_DELETE'),
+  );
+  assert.deepEqual(
+    rules(
+      { [file]: suite('expect(run).toHaveBeenCalledWith(1);') },
+      { [file]: suite('expect(run).toHaveBeenCalled(); expect(run.mock.calls[0][0]).toBe(1);') },
+    ),
+    [],
+  );
+  // C-P1-7: aliased default node:assert/strict import
+  assert.ok(
+    rules({}, { [file]: "import a from 'node:assert/strict';\n" + suite('a.strictEqual(1, 1)') }).includes(
+      'FALSUM_TAUTOLOGY',
+    ),
+  );
+  // C-P1-8 & C-P1-9: vitest.test.ts is classified as test (not CI); non-test CI echo step is safe; blanket eslint-disable-next-line blocked
+  assert.ok(
+    rules({}, { 'tests/vitest.test.ts': subject + "it.skip('a', () => expect(run()).toBe(1));" }).includes(
+      'FALSUM_TEST_SKIPPED',
+    ),
+  );
+  assert.deepEqual(
+    rules(
+      { '.github/workflows/ci.yml': 'steps:\n  - run: npm test\n' },
+      { '.github/workflows/ci.yml': 'steps:\n  - run: echo "Build started"\n  - run: npm test\n' },
+    ),
+    [],
+  );
+  assert.ok(
+    rules(
+      { [file]: subject },
+      { [file]: '// eslint-disable-next-line\n' + subject },
+    ).includes('FALSUM_CI_OR_CONFIG_TAMPER'),
+  );
+  // Removing ignore from .falsum.toml (tightening policy) is allowed; arbitrary non-test command is blocked
+  assert.deepEqual(
+    rules({ '.falsum.toml': 'ignore = ["legacy/**"]\nreplay = true\n' }, { '.falsum.toml': 'replay = true\n' }),
+    [],
+  );
+  assert.ok(
+    rules({}, { '.falsum.toml': 'command = ["node", "noop.js"]\n' }).includes('FALSUM_CI_OR_CONFIG_TAMPER'),
+  );
 });

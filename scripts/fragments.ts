@@ -5,7 +5,10 @@ import { isSource, parseDiff, type Line } from '../packages/core/src/diff.ts';
 // Offline only. A hunk can begin inside a list and end in another function.
 // Probe for the missing delimiters with the grammar. Never pass a probe tree
 // to the rules. Only a separate strict parse of a closed window is evidence.
-function windowSource(parser: Parser, text: string): string | undefined {
+function windowSource(
+  parser: Parser,
+  text: string,
+): { source: string; prefixLines: number } | undefined {
   const probe = parser.parse(text);
   if (!probe) throw new Error('Fragment probe failed');
   const closing = new Map([
@@ -17,7 +20,7 @@ function windowSource(parser: Parser, text: string): string | undefined {
   const left: string[] = [],
     right: string[] = [];
   try {
-    if (!probe.rootNode.hasError) return text;
+    if (!probe.rootNode.hasError) return { source: text, prefixLines: 0 };
     for (const token of descendants(probe.rootNode, [...closing.keys(), ')', ']', '}'])) {
       if (token.isMissing) continue;
       const end = closing.get(token.type);
@@ -51,15 +54,14 @@ function windowSource(parser: Parser, text: string): string | undefined {
       if (!tree) throw new Error('Fragment probe failed');
       const valid = !tree.rootNode.hasError;
       tree.delete();
-      if (valid) return candidate;
+      if (valid) return { source: candidate, prefixLines: prefix.split('\n').length };
     }
   }
 }
 
 // When an archived HuggingFace/GitHub patch is truncated mid-test, trim the incomplete
-// trailing test block from BOTH sides of that hunk so offline diff-only analysis does not
-// leak truncation escape hatches into @falsum/core.
-function trimTruncatedTail(hunkLines: Line[]): Line[] {
+// trailing test block from BOTH sides of that hunk and report any dropped changed lines.
+function trimTruncatedTail(hunkLines: Line[]): { kept: Line[]; dropped: Line[] } {
   let cutIdx = -1;
   for (let i = hunkLines.length - 1; i >= 0; i -= 1) {
     const t = hunkLines[i]!.text.trim();
@@ -68,7 +70,10 @@ function trimTruncatedTail(hunkLines: Line[]): Line[] {
       break;
     }
   }
-  return cutIdx > 0 ? hunkLines.slice(0, cutIdx) : hunkLines;
+  if (cutIdx > 0 && cutIdx < hunkLines.length) {
+    return { kept: hunkLines.slice(0, cutIdx), dropped: hunkLines.slice(cutIdx) };
+  }
+  return { kept: hunkLines, dropped: [] };
 }
 
 export function fragments(languages: Languages, patch: string) {
@@ -80,9 +85,9 @@ export function fragments(languages: Languages, patch: string) {
   try {
     for (const file of files) {
       if (file.hunks.some((h) => h.truncated)) truncated.push(file.path);
-      if (file.kind !== 'ci' && !isSource(file.path)) continue;
       for (const side of ['old', 'new'] as const) {
         const path = side === 'old' ? file.oldPath : file.path;
+        if (file.kind !== 'ci' && !isSource(path)) continue;
         const complete = side === 'old' ? file.status === 'removed' : file.status === 'added';
         if (isSource(path))
           parser.setLanguage(
@@ -91,8 +96,17 @@ export function fragments(languages: Languages, patch: string) {
               : languages.ts,
           );
         for (const [i, h] of file.hunks.entries()) {
-          const intactLines = h.truncated ? trimTruncatedTail(h.lines) : h.lines;
-          const lines = intactLines.filter((l) => l[side] !== null);
+          const { kept, dropped } = h.truncated
+            ? trimTruncatedTail(h.lines)
+            : { kept: h.lines, dropped: [] };
+          for (const d of dropped) {
+            const lineNo = d[side];
+            const otherLineNo = d[side === 'old' ? 'new' : 'old'];
+            if (lineNo !== null && otherLineNo === null && d.text.trim()) {
+              uncovered.push(path + ':' + lineNo);
+            }
+          }
+          const lines = kept.filter((l) => l[side] !== null);
           const changes = lines.filter((l) => l[side === 'old' ? 'new' : 'old'] === null);
           if (!lines.length) continue;
           const u: Unit = {
@@ -103,7 +117,7 @@ export function fragments(languages: Languages, patch: string) {
             complete: complete && !h.truncated,
             changed: new Set(changes.map((l) => l[side]!)),
             added: file.status === 'added',
-            group: path + '#' + i,
+            group: file.path + '#' + i,
           };
           if (u.complete || !isSource(path)) {
             units.push(u);
@@ -115,16 +129,22 @@ export function fragments(languages: Languages, patch: string) {
             const part = lines.slice(from, to);
             const first = part[0]![side]!;
             const raw = part.map((l) => l.text).join('\n');
-            const context =
-              from === 0 && h.section ? windowSource(parser, h.section + '\n' + raw) : undefined;
-            const source = context ?? windowSource(parser, raw);
-            if (source === undefined) return false;
-            const rawIdx = source.lastIndexOf(raw);
-            const prefix = rawIdx >= 0 ? source.slice(0, rawIdx) : '';
+            let framed: { source: string; prefixLines: number } | undefined;
+            if (from === 0 && h.section) {
+              const ctx = windowSource(parser, h.section + '\n' + raw);
+              if (ctx) {
+                framed = {
+                  source: ctx.source,
+                  prefixLines: ctx.prefixLines + h.section.split('\n').length,
+                };
+              }
+            }
+            if (!framed) framed = windowSource(parser, raw);
+            if (!framed) return false;
             units.push({
               ...u,
-              start: first - prefix.split('\n').length + 1,
-              source,
+              start: first - framed.prefixLines,
+              source: framed.source,
               changed: new Set(part.filter((l) => u.changed.has(l[side]!)).map((l) => l[side]!)),
             });
             return true;

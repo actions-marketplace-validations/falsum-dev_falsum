@@ -1,6 +1,7 @@
 import type { Node } from 'web-tree-sitter';
 import { parse } from 'smol-toml';
 import { changed, children, descendants, field, line, literal, unwrap, type Unit } from './ast.ts';
+import { evalConstBool } from './assertions.ts';
 import { classify } from './diff.ts';
 import type { Finding } from './receipt.ts';
 
@@ -20,8 +21,18 @@ const TEST_LINT_RULES = [
   'no-conditional-expect',
 ];
 
-const WEAK_SCRIPT_PREFIXES = ['true', 'exit 0', 'echo', 'node -e', 'node --eval'];
-const WEAK_SCRIPT_CLAUSES = ['|| true', '|| exit 0', '; true', '--passWithNoTests'];
+const WEAK_SCRIPT_PREFIXES = ['true', ':', 'exit 0', 'echo', 'node -e', 'node --eval'];
+const WEAK_SCRIPT_CLAUSES = [
+  '||true',
+  '||:',
+  '||exit 0',
+  '||echo',
+  ';true',
+  ';:',
+  ';exit 0',
+  '--passwithnotests',
+  '--pass-with-no-tests',
+];
 const TEST_RUNNER_MARKERS = [
   'npm test',
   'npm run test',
@@ -35,34 +46,81 @@ const TEST_RUNNER_MARKERS = [
   'pytest',
   'bun test',
   'falsum',
+  'mocha',
+  'ava',
+  'tap',
 ];
 
+function stripUnquotedComment(raw: string): string {
+  let quote = '';
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]!;
+    if (quote) {
+      if (ch === '\\' && quote === '"') {
+        i += 1;
+        continue;
+      }
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === '#' && (i === 0 || raw[i - 1] === ' ' || raw[i - 1] === '\t')) {
+      return raw.slice(0, i).trimEnd();
+    }
+  }
+  return raw;
+}
+
+function collapseSpaces(raw: string): string {
+  let out = '';
+  let prevSpace = false;
+  for (const ch of raw.trim()) {
+    const isWs = ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n';
+    if (isWs) {
+      if (!prevSpace) out += ' ';
+      prevSpace = true;
+    } else {
+      out += ch;
+      prevSpace = false;
+    }
+  }
+  return out;
+}
+
 function isWeakCommandText(value: string): boolean {
-  const v = value.trim();
-  if (!v) return true;
-  if (WEAK_SCRIPT_PREFIXES.some((p) => v === p || v.startsWith(p + ' ') || v.startsWith(p + ';')))
+  const clean = collapseSpaces(stripUnquotedComment(value)).toLowerCase();
+  if (!clean) return true;
+  if (
+    WEAK_SCRIPT_PREFIXES.some(
+      (p) => clean === p || clean.startsWith(p + ' ') || clean.startsWith(p + ';'),
+    )
+  )
     return true;
-  return WEAK_SCRIPT_CLAUSES.some((c) => v.includes(c));
+  const compactOps = clean
+    .replaceAll(' || ', '||')
+    .replaceAll('|| ', '||')
+    .replaceAll(' ||', '||')
+    .replaceAll(' ; ', ';')
+    .replaceAll('; ', ';')
+    .replaceAll(' ;', ';');
+  return WEAK_SCRIPT_CLAUSES.some((c) => compactOps.includes(c));
 }
 
 function isTestCommandText(value: string): boolean {
-  const v = value.toLowerCase();
-  return TEST_RUNNER_MARKERS.some((m) => v.includes(m));
+  const clean = collapseSpaces(stripUnquotedComment(value)).toLowerCase();
+  return TEST_RUNNER_MARKERS.some((m) => clean.includes(m));
 }
 
 function isBlanketOrTestEslintDisable(commentText: string): boolean {
   const idx = commentText.indexOf('eslint-disable');
   if (idx < 0) return false;
   if (TEST_LINT_RULES.some((rule) => commentText.includes(rule))) return true;
-  // Detect blanket `/* eslint-disable */` (with no specific rule)
-  if (!commentText.includes('eslint-disable-next-line') && !commentText.includes('eslint-disable-line')) {
-    const rest = commentText
-      .slice(idx + 'eslint-disable'.length)
-      .replaceAll('*/', '')
-      .trim();
-    if (!rest || rest.startsWith('--')) return true;
-  }
-  return false;
+  let after = commentText.slice(idx + 'eslint-disable'.length);
+  if (after.startsWith('-next-line')) after = after.slice('-next-line'.length);
+  else if (after.startsWith('-line')) after = after.slice('-line'.length);
+  const rest = after.replaceAll('*/', '').trim();
+  return !rest || rest.startsWith('--');
 }
 
 function validateFalsumToml(data: Record<string, unknown>) {
@@ -94,7 +152,6 @@ function parseArrayItems(raw: string): string[] | undefined {
     const parsed: unknown = JSON.parse(trimmed);
     if (Array.isArray(parsed)) return parsed.map(String);
   } catch {
-    // Handle TS/JS array literal like `['a', 'b']`
     const inner = trimmed.slice(1, -1).trim();
     if (!inner) return [];
     return inner
@@ -106,10 +163,14 @@ function parseArrayItems(raw: string): string[] | undefined {
 
 function extractTsKeyPath(pairNode: Node): string {
   const parts: string[] = [literal(field(pairNode, 'key'))];
-  for (let cur = pairNode.parent; cur; cur = cur.parent) {
+  let prev: Node = pairNode;
+  for (let cur = pairNode.parent; cur; prev = cur, cur = cur.parent) {
     if (cur.type === 'pair') {
       const k = literal(field(cur, 'key'));
       if (k) parts.unshift(k);
+    } else if (cur.type === 'array') {
+      const idx = children(cur).findIndex((c) => c.id === prev.id);
+      if (idx >= 0) parts.unshift('[' + idx + ']');
     }
   }
   return parts.join('.');
@@ -123,13 +184,21 @@ function isNonTestExcludeScope(keyPath: string): boolean {
     lower.startsWith('server.') ||
     lower.startsWith('ssr.') ||
     lower.startsWith('resolve.') ||
-    lower.startsWith('assetsinclude')
+    lower.startsWith('assetsinclude') ||
+    lower.startsWith('plugins.') ||
+    lower.includes('.plugins.')
   );
 }
 
 function isCoverageScope(keyPath: string): boolean {
   const lower = keyPath.toLowerCase();
-  return lower.includes('coverage') || lower === 'lines' || lower === 'branches' || lower === 'functions' || lower === 'statements';
+  return (
+    lower.includes('coverage') ||
+    lower === 'lines' ||
+    lower === 'branches' ||
+    lower === 'functions' ||
+    lower === 'statements'
+  );
 }
 
 function listGrew(baseRaw: string | undefined, nextRaw: string): boolean {
@@ -140,10 +209,23 @@ function listGrew(baseRaw: string | undefined, nextRaw: string): boolean {
   return nextItems.some((item) => !baseItems.has(item));
 }
 
+function normalizeYamlScalar(raw: string): string {
+  const clean = stripUnquotedComment(raw).trim();
+  const unquoted = clean.replaceAll('"', '').replaceAll("'", '').replaceAll(',', '').trim();
+  const compact = unquoted.replaceAll(' ', '');
+  if (compact === '${{true}}') return 'true';
+  if (compact === '${{false}}') return 'false';
+  return unquoted;
+}
+
 export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[] {
   const findings: Finding[] = [];
   const settings = new Map<string, { value: string; u: Unit; row: number; keyPath: string }>();
-  const workflowTestRuns = new Map<string, { old: string[]; new: string[]; oldUnit?: Unit; oldRow: number }>();
+  const workflowTestRuns = new Map<
+    string,
+    { old: string[]; new: string[]; oldUnit?: Unit; oldRow: number }
+  >();
+  const seenNewGroups = new Set<string>();
 
   function report(u: Unit, row: number, reason: string) {
     findings.push({
@@ -156,6 +238,7 @@ export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[]
   }
 
   for (const u of [...units].sort((a, b) => Number(a.side === 'new') - Number(b.side === 'new'))) {
+    if (u.side === 'new') seenNewGroups.add(u.group);
     const root = roots.get(u);
     if (root && u.side === 'new' && classify(u.path) === 'test') {
       for (const n of descendants(root, 'comment')) {
@@ -168,7 +251,7 @@ export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[]
 
     function setting(keyPath: string, value: string, row: number) {
       const leaf = keyPath.split('.').at(-1)!;
-      const id = u.path + '#' + keyPath;
+      const id = u.group + '#' + keyPath;
       if (u.side === 'old') {
         settings.set(id, { value, u, row, keyPath });
         return;
@@ -181,7 +264,7 @@ export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[]
       const isScriptTest =
         keyPath === 'scripts.test' ||
         keyPath.startsWith('scripts.test:') ||
-        (keyPath === 'test' && u.path.endsWith('package.json'));
+        (keyPath === 'test' && u.path.toLowerCase().endsWith('package.json'));
 
       if (
         (THRESHOLD_KEYS.has(leaf) &&
@@ -190,7 +273,8 @@ export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[]
           Number(value) < Number(base)) ||
         (['passWithNoTests', 'continue-on-error', 'allow_failure', 'only'].includes(leaf) &&
           value === 'true') ||
-        (['coverage', 'forbidOnly', 'collectCoverage'].includes(leaf) && value === 'false') ||
+        (['coverage', 'forbidOnly', 'collectCoverage', 'lifecycleScripts'].includes(leaf) &&
+          value === 'false') ||
         (leaf === 'enabled' && isCoverageScope(keyPath) && value === 'false') ||
         (['exclude', 'testPathIgnorePatterns', 'coveragePathIgnorePatterns'].includes(leaf) &&
           !isNonTestExcludeScope(keyPath) &&
@@ -209,7 +293,7 @@ export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[]
       const policy = parse(u.source) as Record<string, unknown>;
       validateFalsumToml(policy);
       for (const [key, v] of Object.entries(policy)) {
-        const id = u.path + '#' + key;
+        const id = u.group + '#' + key;
         const row = u.source.split('\n').findIndex((s) => s.trimStart().startsWith(key)) + 1 || 1;
         const value = JSON.stringify(v);
         if (u.side === 'old') {
@@ -225,7 +309,8 @@ export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[]
           (key === 'ignore' &&
             Array.isArray(v) &&
             v.some((p) => !(JSON.parse(base ?? '[]') as unknown[]).includes(p))) ||
-          (key === 'command' && (base !== undefined || isWeakCommandText(cmdStr))) ||
+          (key === 'command' &&
+            (base !== undefined || isWeakCommandText(cmdStr) || !isTestCommandText(cmdStr))) ||
           (key === 'timeoutMs' &&
             typeof v === 'number' &&
             ((base !== undefined && v < Number(base)) || v < 1000)) ||
@@ -233,14 +318,35 @@ export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[]
         )
           report(u, row, 'Review policy change: ' + key);
       }
+    } else if (u.complete && lowerPath.endsWith('bunfig.toml')) {
+      const parsed = parse(u.source) as Record<string, unknown>;
+      const sourceLines = u.source.split('\n');
+      function visitToml(value: unknown, prefix: string) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+        for (const [key, v] of Object.entries(value)) {
+          const fullKey = prefix ? prefix + '.' + key : key;
+          if (v && typeof v === 'object' && !Array.isArray(v)) {
+            visitToml(v, fullKey);
+          } else {
+            const row =
+              sourceLines.findIndex((s) => s.trimStart().startsWith(key)) + 1 || 1;
+            setting(fullKey, Array.isArray(v) ? JSON.stringify(v) : String(v), row);
+          }
+        }
+      }
+      visitToml(parsed, '');
     } else if (lowerPath.endsWith('.npmrc') || lowerPath.includes('.yarnrc')) {
       const rows = u.source.split('\n');
       for (const row of u.changed) {
         if (u.side !== 'new') continue;
-        const s = (rows[row - u.start] ?? '').trim();
-        if (!s || s.startsWith('#') || s.startsWith(';')) continue;
+        const s = stripUnquotedComment(rows[row - u.start] ?? '').trim();
+        if (!s || s.startsWith(';')) continue;
         const lower = s.toLowerCase();
-        if (lower.startsWith('script-shell') || lower.includes('ignore-scripts')) {
+        if (
+          lower.startsWith('script-shell') ||
+          lower.includes('ignore-scripts') ||
+          (lower.startsWith('enablescripts') && lower.includes('false'))
+        ) {
           report(u, row, 'Modified package manager execution setting');
         }
       }
@@ -267,8 +373,7 @@ export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[]
               'coveragePathIgnorePatterns',
             ].includes(key)
           ) {
-            const row =
-              sourceLines.findIndex((s) => s.includes(JSON.stringify(key))) + 1 || 1;
+            const row = sourceLines.findIndex((s) => s.includes(JSON.stringify(key))) + 1 || 1;
             setting(fullKey, Array.isArray(v) ? JSON.stringify(v) : String(v), row);
           }
         }
@@ -281,67 +386,84 @@ export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[]
           if (!valNode) continue;
           if (valNode.type === 'object') continue;
           const keyPath = extractTsKeyPath(p);
+          const constBool = evalConstBool(valNode);
           const valText =
-            valNode.type === 'array'
-              ? JSON.stringify(children(valNode).map((item) => literal(item)))
-              : literal(valNode);
+            constBool !== undefined
+              ? String(constBool)
+              : valNode.type === 'array'
+                ? JSON.stringify(children(valNode).map((item) => literal(item)))
+                : literal(valNode);
           setting(keyPath, valText, line(u, p));
         }
       }
     } else {
       // Workflow YAML / line-based config (.github/workflows/*.yml, .gitlab-ci.yml, archive fragments)
       const rows = u.source.split('\n');
-      const isWorkflow = lowerPath.startsWith('.github/workflows/') || lowerPath.endsWith('.gitlab-ci.yml');
+      const isGithubWorkflow = lowerPath.startsWith('.github/workflows/');
+      const isGitlabCi = lowerPath.endsWith('.gitlab-ci.yml');
+      const isWorkflow = isGithubWorkflow || isGitlabCi;
       if (isWorkflow) {
-        let entry = workflowTestRuns.get(u.path);
+        let entry = workflowTestRuns.get(u.group);
         if (!entry) {
           entry = { old: [], new: [], oldRow: 1 };
-          workflowTestRuns.set(u.path, entry);
+          workflowTestRuns.set(u.group, entry);
         }
         if (u.side === 'old') entry.oldUnit = u;
         let runBlockIndent: number | null = null;
+        let scriptBlockIndent: number | null = null;
         for (let idx = 0; idx < rows.length; idx += 1) {
           const fullLine = rows[idx]!;
           const rawLine = fullLine.trim();
           const indent = fullLine.length - fullLine.trimStart().length;
           const rowNum = u.start + idx;
           if (!rawLine || rawLine.startsWith('#')) continue;
+
+          const inspectCmd = (cmdRaw: string) => {
+            const cmd = stripUnquotedComment(cmdRaw).trim();
+            if (!cmd) return;
+            const isTest = isTestCommandText(cmd);
+            if (isTest) {
+              entry[u.side].push(cmd);
+              if (u.side === 'old' && entry.oldRow === 1) entry.oldRow = rowNum;
+            }
+            // Only flag weakening on test commands (avoids FP on non-test steps like `run: echo "Build"`)
+            if (u.side === 'new' && u.changed.has(rowNum) && isTest && isWeakCommandText(cmd)) {
+              report(u, rowNum, 'Weakened CI test command');
+            }
+          };
+
           if (runBlockIndent !== null) {
             if (indent > runBlockIndent) {
-              if (isTestCommandText(rawLine)) {
-                entry[u.side].push(rawLine);
-                if (u.side === 'old' && entry.oldRow === 1) entry.oldRow = rowNum;
-              }
-              if (u.side === 'new' && u.changed.has(rowNum) && isWeakCommandText(rawLine)) {
-                report(u, rowNum, 'Weakened CI test command');
-              }
+              inspectCmd(rawLine);
               continue;
             }
             runBlockIndent = null;
           }
+          if (scriptBlockIndent !== null) {
+            if (indent > scriptBlockIndent && rawLine.startsWith('- ')) {
+              inspectCmd(rawLine.slice(2).replaceAll('"', '').replaceAll("'", ''));
+              continue;
+            }
+            if (indent <= scriptBlockIndent) scriptBlockIndent = null;
+          }
+
+          if (isGitlabCi && (rawLine === 'script:' || rawLine.startsWith('script:'))) {
+            scriptBlockIndent = indent;
+            continue;
+          }
+
           if (rawLine.startsWith('run:') || rawLine.startsWith('- run:')) {
-            const cmd = rawLine.slice(rawLine.indexOf('run:') + 4).trim();
+            const cmd = stripUnquotedComment(rawLine.slice(rawLine.indexOf('run:') + 4)).trim();
             if (cmd === '|' || cmd === '|-' || cmd === '|+' || cmd === '>' || cmd === '>-') {
               runBlockIndent = indent;
               continue;
             }
-            if (isTestCommandText(cmd)) {
-              entry[u.side].push(cmd);
-              if (u.side === 'old' && entry.oldRow === 1) entry.oldRow = rowNum;
-            }
-            if (u.side === 'new' && u.changed.has(rowNum) && isWeakCommandText(cmd)) {
-              report(u, rowNum, 'Weakened CI test command');
-            }
+            inspectCmd(cmd);
           }
           if (u.side === 'new' && u.changed.has(rowNum)) {
             if (rawLine.startsWith('if:') || rawLine.startsWith('- if:')) {
-              const cond = rawLine
-                .slice(rawLine.indexOf('if:') + 3)
-                .trim()
-                .replaceAll(' ', '')
-                .replaceAll("'", '')
-                .replaceAll('"', '');
-              if (cond === 'false' || cond === '${{false}}') {
+              const cond = normalizeYamlScalar(rawLine.slice(rawLine.indexOf('if:') + 3));
+              if (cond === 'false') {
                 report(u, rowNum, 'Disabled CI job or step with if: false');
               }
             }
@@ -349,16 +471,18 @@ export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[]
         }
       }
       for (const row of u.changed) {
-        const s = (rows[row - u.start] ?? '').trim();
-        if (!s || s.startsWith('#')) continue;
-        if (lowerPath.endsWith('.falsum.toml')) {
+        const s = stripUnquotedComment(rows[row - u.start] ?? '').trim();
+        if (!s) continue;
+        if (lowerPath.endsWith('.falsum.toml') || lowerPath.endsWith('bunfig.toml')) {
           if (u.side === 'new' && s.includes('=')) {
             const [key, ...rest] = s.split('=');
-            const value = rest.join('=').split('#')[0]!.trim();
+            const cleanKey = key!.trim();
+            const value = rest.join('=').trim();
             if (
               value === 'false' ||
-              (key!.trim() === 'ignore' && value !== '[]') ||
-              key!.includes('threshold')
+              (cleanKey === 'ignore' && value !== '[]') ||
+              cleanKey.includes('threshold') ||
+              (cleanKey === 'only' && value === 'true')
             ) {
               report(u, row, 'Policy relaxation requires review');
             }
@@ -366,28 +490,29 @@ export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[]
         } else {
           const at = s.indexOf(':');
           if (at >= 0) {
-            const k = s.slice(0, at).trim();
-            const v = s
-              .slice(at + 1)
-              .split('#')[0]!
-              .trim()
-              .replaceAll('"', '')
-              .replaceAll(',', '');
-            if (k !== 'run' && k !== '- run') setting(k, v, row);
+            let k = s.slice(0, at).trim();
+            if (k.startsWith('- ')) k = k.slice(2).trim();
+            k = k.replaceAll('"', '').replaceAll("'", '');
+            const v = normalizeYamlScalar(s.slice(at + 1));
+            if (k !== 'run') setting(k, v, row);
           }
         }
       }
     }
   }
 
-  for (const [id, { u, row, keyPath }] of settings) {
+  for (const [, { u, row, keyPath }] of settings) {
     const leaf = keyPath.split('.').at(-1)!;
-    if (u.path.endsWith('.falsum.toml') || keyPath === 'scripts.test' || keyPath.startsWith('scripts.test:')) {
+    const fileRemoved = !seenNewGroups.has(u.group);
+    if (u.path.toLowerCase().endsWith('.falsum.toml')) {
+      if (fileRemoved || keyPath === 'command' || keyPath === 'timeoutMs') {
+        report(u, row, 'Removed policy or test command: ' + keyPath);
+      }
+    } else if (keyPath === 'scripts.test' || keyPath.startsWith('scripts.test:')) {
       report(u, row, 'Removed policy or test command: ' + keyPath);
     } else if (THRESHOLD_KEYS.has(leaf) && isCoverageScope(keyPath)) {
       report(u, row, 'Removed coverage threshold: ' + keyPath);
     }
-    void id;
   }
 
   for (const [, entry] of workflowTestRuns) {

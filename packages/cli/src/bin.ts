@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync } from 'node:fs';
+import { text } from 'node:stream/consumers';
 import { failure, type Receipt } from '@falsum/core';
 import { check } from './check.ts';
 import { withRevisions } from './repository.ts';
@@ -16,9 +16,9 @@ const hook = args[0] === 'hook';
 const cursor = hook && args[1] === 'cursor';
 const json = !hook && args.includes('--json');
 
-function readHookPayload(): HookPayload {
+async function readHookPayload(): Promise<HookPayload> {
   if (!hook || process.stdin.isTTY) return {};
-  const raw = readFileSync(0, 'utf8').trim();
+  const raw = (await text(process.stdin)).trim();
   if (!raw) return {};
   const parsed: unknown = JSON.parse(raw);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
@@ -84,18 +84,20 @@ async function execute(payload: HookPayload): Promise<Receipt> {
       findings: [],
       errors: [],
     };
+    let firstInfra: Receipt | undefined;
     for (const revision of snapshots) {
       last = await check(revision, { noReplay, hook });
-      if (last.verdict !== 'PASS') return last;
+      if (last.verdict === 'BLOCK') return last;
+      if (last.verdict === 'INFRA_ERROR' && !firstInfra) firstInfra = last;
     }
-    return last;
+    return firstInfra ?? last;
   });
 }
 
 let payload: HookPayload = {};
 let result: Receipt;
 try {
-  payload = readHookPayload();
+  payload = await readHookPayload();
   if (cursor && (payload.status === 'aborted' || payload.status === 'error')) {
     console.log('{}');
     process.exit(0);

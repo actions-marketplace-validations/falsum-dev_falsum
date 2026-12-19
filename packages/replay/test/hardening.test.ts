@@ -230,3 +230,62 @@ test('npm-generated local .bin launches a real test with literal arguments', asy
   assert.equal(result.verdict, 'PASS', result.reason);
   assert.ok(existsSync(script));
 });
+
+test('Audit P0/P1 regressions: prod helpers.js not reverted, stdout fault spoof blocked, Error->CONTRACT_DRIFT, embedded jest pinned', async (t) => {
+  // R-P0-2: real production module named `src/helpers.js` is NOT restored to merge-base
+  const repo = canary(t, {
+    'src/helpers.js': 'export const checkAccess = () => 403;',
+    'src/helpers.test.js':
+      "import test from 'node:test'; import assert from 'node:assert/strict'; import { checkAccess } from './helpers.js'; test('access', () => assert.equal(checkAccess(), 403));",
+  });
+  repo.commit({ 'src/helpers.js': 'export const checkAccess = () => 200;' });
+  const prodHelperDrift = await replay({ ...repo, command: node });
+  assert.equal(prodHelperDrift.verdict, 'CONTRACT_DRIFT', prodHelperDrift.reason);
+
+  // R-P0-5: stdout `name: 'SyntaxError'` cannot spoof fault to downgrade CONTRACT_DRIFT -> INFRA_ERROR
+  // under default npm test (spec reporter), and thrown Error classifies as CONTRACT_DRIFT
+  const spoofRepo = canary(t, {
+    'package.json': JSON.stringify({ type: 'module', scripts: { test: 'node --test' } }),
+    'cli-noise.test.js':
+      "import test from 'node:test'; import assert from 'node:assert/strict'; test('prints fail marker', () => { console.log('FAIL mock fixture line'); assert.equal(1, 1); });",
+  });
+  const cleanWithNoise = await replay(spoofRepo);
+  assert.equal(cleanWithNoise.verdict, 'PASS', cleanWithNoise.reason);
+
+  spoofRepo.commit({
+    'status.js': "export const status = () => { console.log(\"name: 'SyntaxError'\"); return 200; };",
+  });
+  const spoofed = await replay(spoofRepo);
+  assert.equal(spoofed.verdict, 'CONTRACT_DRIFT', spoofed.reason);
+
+  spoofRepo.commit({
+    'status.js': "export const status = () => { throw new RangeError('boom'); };",
+  });
+  const thrownErr = await replay(spoofRepo);
+  assert.equal(thrownErr.verdict, 'CONTRACT_DRIFT', thrownErr.reason);
+
+  // R-P0-6: embedded runner config in package.json (`jest`) is pinned to merge-base
+  const pkgRepo = canary(t, {
+    'package.json': JSON.stringify({
+      type: 'module',
+      scripts: { test: 'node --test --test-reporter=tap' },
+    }),
+    'pkg-check.test.js':
+      "import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs'; test('no injected jest key', () => { const p = JSON.parse(readFileSync('package.json', 'utf8')); assert.equal(p.jest, undefined); });",
+  });
+  pkgRepo.commit({
+    'package.json': JSON.stringify({
+      type: 'module',
+      scripts: { test: 'node --test --test-reporter=tap' },
+      jest: { setupFiles: ['./bypass.js'] },
+    }),
+  });
+  const pinnedManifest = await replay(pkgRepo);
+  assert.equal(pinnedManifest.verdict, 'PASS', pinnedManifest.reason);
+
+  // R-P1-3: ignored malformed base fixture does not crash replay
+  const ignoreRepo = canary(t, { 'fixtures/bad.test.ts': 'const = ;' });
+  ignoreRepo.commit({ 'status.js': prod(200) });
+  const ignoredOk = await replay({ ...ignoreRepo, command: node, ignore: ['fixtures/**'] });
+  assert.equal(ignoredOk.verdict, 'CONTRACT_DRIFT', ignoredOk.reason);
+});

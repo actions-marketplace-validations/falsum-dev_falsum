@@ -16,10 +16,12 @@ import {
 } from './ast.ts';
 import {
   assertion,
+  constant,
   evalConstBool,
   inside,
   silentCatch,
   silentPromiseCatch,
+  truthiness,
   type Assertion,
 } from './assertions.ts';
 import { classify, isSource } from './diff.ts';
@@ -105,9 +107,12 @@ function runtimeImports(root: Node) {
         if (part.type === 'identifier') {
           addBinding(spec, part.text, 'default');
           addedAny = true;
-        } else if (part.type === 'namespace_import' && part.lastNamedChild) {
-          addBinding(spec, part.lastNamedChild.text, '*');
-          addedAny = true;
+        } else if (part.type === 'namespace_import') {
+          const nsId = children(part).at(-1);
+          if (nsId) {
+            addBinding(spec, nsId.text, '*');
+            addedAny = true;
+          }
         }
       }
     }
@@ -131,7 +136,7 @@ export function assertImports(root: Node): Map<string, string> {
     const map = imports.get(spec);
     if (!map) continue;
     for (const [localName, orig] of map) {
-      if (orig !== 'default' && orig !== '*') bindings.set(localName, orig);
+      bindings.set(localName, orig);
     }
   }
   return bindings;
@@ -273,7 +278,9 @@ function findModifierCall(fn: Node, targetName: string): Node | undefined {
   }
 }
 
-function nodeTestOptionSkip(params: Node[]): string | undefined {
+function nodeTestOptionSkip(
+  params: Node[],
+): { label: string; node: Node; dynamic: boolean } | undefined {
   const opt = params.find((p) => p.type === 'object');
   if (!opt) return;
   for (const pair of children(opt)) {
@@ -282,10 +289,29 @@ function nodeTestOptionSkip(params: Node[]): string | undefined {
     if (!['skip', 'only', 'todo'].includes(key)) continue;
     const val = unwrap(field(pair, 'value'));
     if (!val) continue;
-    if (val.type === 'string' || evalConstBool(val) === true) {
-      return '{ ' + key + ' }';
+    if (val.type === 'string' || val.type === 'template_string') {
+      return { label: '{ ' + key + ' }', node: pair, dynamic: false };
     }
+    const boolVal = evalConstBool(val);
+    if (boolVal === true) return { label: '{ ' + key + ' }', node: pair, dynamic: false };
+    if (boolVal === false) continue;
+    const constVal = constant(val);
+    if (constVal !== undefined) {
+      if (truthiness(constVal)) return { label: '{ ' + key + ' }', node: pair, dynamic: false };
+      continue;
+    }
+    return { label: '{ ' + key + ' }', node: pair, dynamic: true };
   }
+}
+
+function isParameterizedTest(call: Node): boolean {
+  let cur: Node | null = field(call, 'function');
+  while (cur?.type === 'call_expression') {
+    const tail = chain(cur).at(-1);
+    if (tail === 'each' || tail === 'for') return true;
+    cur = field(cur, 'function');
+  }
+  return false;
 }
 
 function testContextParamName(callback?: Node): string | undefined {
@@ -322,14 +348,15 @@ function localAliasesIn(callback?: Node): Map<string, string> {
   return aliases;
 }
 
-function pathTokens(p: string): Set<string> {
+function basenameTokens(p: string): Set<string> {
+  const base = p.split('/').at(-1) ?? p;
   const tokens = new Set<string>();
   let cur = '';
   const flush = () => {
     if (cur.length >= 2 && !GENERIC_TEST_TOKENS.has(cur)) tokens.add(cur);
     cur = '';
   };
-  for (const ch of p.toLowerCase()) {
+  for (const ch of base.toLowerCase()) {
     const isAlnum = (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9');
     if (isAlnum) cur += ch;
     else flush();
@@ -349,17 +376,59 @@ function mockSpecifier(call: Node): string {
 }
 
 function isPartialMockFactory(call: Node): boolean {
-  const factory = args(call)[1];
+  const factory = unwrap(args(call)[1]);
   if (!factory) return false;
-  return descendants(factory, 'identifier').some((id) =>
-    ['importOriginal', 'requireActual'].includes(id.text),
-  );
+  const callsOriginal = descendants(factory, 'call_expression').some((c) => {
+    const tail = chain(field(c, 'function')).at(-1);
+    return tail === 'importOriginal' || tail === 'requireActual';
+  });
+  if (!callsOriginal) return false;
+  return descendants(factory, 'spread_element').length > 0;
+}
+
+const HELPER_PATH_SEGMENTS = new Set([
+  'helper',
+  'helpers',
+  'test-helpers',
+  'test-utils',
+  'testhelpers',
+  'testutils',
+  'fixtures',
+  '__fixtures__',
+  'support',
+  'test-support',
+]);
+
+function isHelperModulePath(key: string): boolean {
+  return key
+    .toLowerCase()
+    .split('/')
+    .some((seg) => HELPER_PATH_SEGMENTS.has(seg) || seg.endsWith('.helper') || seg.endsWith('.helpers'));
+}
+
+function importsTestFramework(root: Node): boolean {
+  for (const spec of runtimeImports(root).keys()) {
+    if (
+      isTestFrameworkOrStdlib(spec) &&
+      !spec.startsWith('node:') &&
+      spec !== 'assert' &&
+      spec !== 'assert/strict'
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function testDeclarations(u: Unit, root: Node, calls: Node[], findings: Finding[]): Case[] {
   const cases: Case[] = [];
-  // Track enclosing test/describe nodes to determine if a conditional test.skip(env) is inside an existing test
-  const blockNodes: { node: Node; headerChanged: boolean }[] = [];
+  // Track enclosing test/describe/hook nodes to detect conditional skips added to existing suites
+  const blockNodes: {
+    node: Node;
+    headerChanged: boolean;
+    kind: 'suite' | 'hook' | 'case';
+    dynamicSkip: boolean;
+  }[] = [];
 
   for (const c of calls) {
     const fn = field(c, 'function')!;
@@ -385,7 +454,7 @@ function testDeclarations(u: Unit, root: Node, calls: Node[], findings: Finding[
     const callback = params.find((n) => ['arrow_function', 'function_expression'].includes(n.type));
     const hasTitleArg = params[0]?.type === 'string' || params[0]?.type === 'template_string';
 
-    // Avoid false positives on unrelated local functions like fit(x, y) or test.skip(10)
+    // Avoid false positives on unrelated local functions like fit(x, y) or cursor.skip(10)
     if (['fit', 'ftest', 'fdescribe', 'xit', 'xtest', 'xdescribe'].includes(name!)) {
       if (!hasTitleArg && !callback) continue;
     }
@@ -394,37 +463,75 @@ function testDeclarations(u: Unit, root: Node, calls: Node[], findings: Finding[
     const runIfCall = findModifierCall(fn, 'runIf');
     const skipIfCond = skipIfCall ? args(skipIfCall)[0] : undefined;
     const runIfCond = runIfCall ? args(runIfCall)[0] : undefined;
+    const isStatementCall =
+      c.parent?.type === 'expression_statement' || c.parent?.type === 'return_statement';
+    // Ignore non-statement numeric `.skip(10)` (e.g. cursor/stream skip), but catch statement `test.skip(1)`
+    if (
+      (name === 'test' || name === 'it') &&
+      path.at(-1) === 'skip' &&
+      !callback &&
+      params[0]?.type === 'number' &&
+      !isStatementCall
+    )
+      continue;
+
     const modifier =
       name === 'test' &&
       path.at(-1) === 'skip' &&
       !callback &&
       !hasTitleArg &&
-      params[0]?.type !== 'number';
-    if (name === 'test' && path.at(-1) === 'skip' && !callback && params[0]?.type === 'number')
-      continue;
-    if (name === 'it' && path.at(-1) === 'skip' && !callback && params[0]?.type === 'number')
-      continue;
+      (params[0]?.type !== 'number' || isStatementCall);
 
     const modCond = modifier ? params[0] : undefined;
-    const modConst = modCond ? evalConstBool(modCond) : undefined;
+    const modConst = modCond
+      ? (evalConstBool(modCond) ??
+        (constant(modCond) !== undefined ? truthiness(constant(modCond)!) : undefined))
+      : undefined;
     const skipIfConst = skipIfCond ? evalConstBool(skipIfCond) : undefined;
     const runIfConst = runIfCond ? evalConstBool(runIfCond) : undefined;
 
     const optionSkip = nodeTestOptionSkip(params);
 
-    const enclosing = blockNodes.findLast((b) => inside(b.node, c));
+    const isSuiteBlock = path.some((s) =>
+      ['describe', 'xdescribe', 'fdescribe', 'suite'].includes(s),
+    );
+    const isHookBlock = path.some((s) =>
+      ['beforeEach', 'afterEach', 'beforeAll', 'afterAll'].includes(s),
+    );
+
     const enclosingCase = cases.findLast((t) => inside(t.node, c));
+    const enclosingBlocks = blockNodes.filter((b) => inside(b.node, c));
+    const enclosing = enclosingBlocks.at(-1);
     const isDynamicModifier = modifier && modCond !== undefined && modConst === undefined;
     if (isDynamicModifier && enclosingCase) {
       enclosingCase.hasDynamicSkip = true;
     }
-    // Catch dynamic test.skip(env) added to an existing beforeEach/describe block (case-level handled via hasDynamicSkip)
-    const insideExistingBlock =
-      isDynamicModifier && !enclosingCase && !u.added && !!enclosing && !enclosing.headerChanged;
 
-    const hasDynamicSkip =
+    // Catch dynamic test.skip(env) added at top-level of an existing file, directly inside an
+    // existing describe, or inside a new beforeEach added to an existing describe (while still
+    // allowing brand-new describe + beforeEach feature-flag blocks like quay-4694).
+    let insideExistingBlock = false;
+    if (isDynamicModifier && !enclosingCase && !u.added) {
+      if (!enclosing) {
+        insideExistingBlock = true;
+      } else if (!enclosing.headerChanged) {
+        insideExistingBlock = true;
+      } else if (enclosing.kind === 'hook') {
+        const parentSuite = enclosingBlocks.findLast((b) => b.kind === 'suite');
+        if (!parentSuite || !parentSuite.headerChanged) insideExistingBlock = true;
+      }
+    }
+
+    const ownDynamicSkip =
       (skipIfCall !== undefined && skipIfConst === undefined) ||
-      (runIfCall !== undefined && runIfConst === undefined);
+      (runIfCall !== undefined && runIfConst === undefined) ||
+      optionSkip?.dynamic === true;
+
+    const inheritedDynamicSkip = enclosingBlocks.some((b) => b.dynamicSkip);
+    const hasDynamicSkip = ownDynamicSkip || inheritedDynamicSkip;
+
+    // Changing an existing describe(...) to describe.skipIf(env) / describe.runIf(env) is blocked
+    const existingSuiteDynamicSkip = isSuiteBlock && ownDynamicSkip && !u.added;
 
     const disabled =
       name!.startsWith('x') ||
@@ -434,44 +541,45 @@ function testDeclarations(u: Unit, root: Node, calls: Node[], findings: Finding[
       path.includes('fixme') ||
       path.includes('fail') ||
       path.includes('fails') ||
-      optionSkip !== undefined ||
+      (optionSkip !== undefined && !optionSkip.dynamic) ||
+      existingSuiteDynamicSkip ||
       (path.includes('skip') &&
         (!modifier || modCond === undefined || modConst === true || insideExistingBlock)) ||
       (skipIfCall !== undefined && skipIfConst === true) ||
       (runIfCall !== undefined && runIfConst === false);
 
-    if (disabled && u.side === 'new' && (changed(u, fn) || (modifier && changed(u, c)) || (optionSkip && changed(u, c)))) {
+    if (
+      disabled &&
+      u.side === 'new' &&
+      (changed(u, fn) ||
+        (modifier && changed(u, c)) ||
+        (optionSkip !== undefined && !optionSkip.dynamic && changed(u, optionSkip.node)))
+    ) {
       findings.push(
         finding(
           u,
           c,
           'FALSUM_TEST_SKIPPED',
-          'Test exclusion or focus: ' + path.join('.') + (optionSkip ? ' ' + optionSkip : ''),
+          'Test exclusion or focus: ' + path.join('.') + (optionSkip ? ' ' + optionSkip.label : ''),
         ),
       );
     }
 
     const headerChanged = u.added || u.changed.has(line(u, c));
-    if (callback) blockNodes.push({ node: c, headerChanged });
+    if (callback) {
+      blockNodes.push({
+        node: c,
+        headerChanged,
+        kind: isSuiteBlock ? 'suite' : isHookBlock ? 'hook' : 'case',
+        dynamicSkip: ownDynamicSkip,
+      });
+    }
 
     if (
       modifier ||
-      path.some((s) =>
-        [
-          'describe',
-          'xdescribe',
-          'fdescribe',
-          'suite',
-          'beforeEach',
-          'afterEach',
-          'beforeAll',
-          'afterAll',
-          'use',
-          'step',
-          'setTimeout',
-          'info',
-        ].includes(s),
-      )
+      isSuiteBlock ||
+      isHookBlock ||
+      path.some((s) => ['use', 'step', 'setTimeout', 'info'].includes(s))
     )
       continue;
     if (!callback && !path.includes('todo') && !disabled && params.length < 2) continue;
@@ -491,14 +599,19 @@ function testDeclarations(u: Unit, root: Node, calls: Node[], findings: Finding[
 
 export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
   const helpers = new Map<string, Map<string, number>>();
+  const helperEligible = new Set<string>();
   const prod = new Set<string>();
   const assertMaps = new Map<Unit, Map<string, string>>();
   for (const [u, root] of roots) {
     const ab = assertImports(root);
     assertMaps.set(u, ab);
-    helpers.set(u.side + ':' + moduleKey(u.path), functions(root, ab));
-    if (u.side === 'new' && classify(u.path) === 'prod' && u.changed.size)
-      prod.add(moduleKey(u.path));
+    const mkey = moduleKey(u.path);
+    const sideKey = u.side + ':' + mkey;
+    helpers.set(sideKey, functions(root, ab));
+    if (classify(u.path) === 'test' || isHelperModulePath(mkey) || importsTestFramework(root)) {
+      helperEligible.add(sideKey);
+    }
+    if (u.side === 'new' && classify(u.path) === 'prod' && u.changed.size) prod.add(mkey);
   }
   const all: Case[] = [];
   for (const [u, root] of roots) {
@@ -507,19 +620,31 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
     const calls = descendants(root, 'call_expression');
     const imports = runtimeImports(root);
     const local = new Map(helpers.get(u.side + ':' + moduleKey(u.path)));
+    const importedKeys = new Set<string>();
+    const importedLocalProdKeys = new Set<string>();
     let sut = false;
     for (const [spec, bindings] of imports) {
       const key = resolveLocal(u.path, spec);
       if (key) {
-        const exported = helpers.get(u.side + ':' + key);
+        importedKeys.add(key);
+        const sideKey = u.side + ':' + key;
+        const exported = helpers.get(sideKey);
+        const isEligibleHelper = helperEligible.has(sideKey);
         const allBindingsAreHelpers =
-          bindings.size > 0 && [...bindings].every(([, orig]) => exported?.has(orig));
-        if (classify(key + '.ts') === 'prod' && !allBindingsAreHelpers) sut = true;
-        for (const [name, orig] of bindings) {
-          const count = exported?.get(orig);
-          if (count) local.set(name, count);
-          if (orig === '*' && exported)
-            for (const [member, num] of exported) local.set(name + '.' + member, num);
+          isEligibleHelper &&
+          bindings.size > 0 &&
+          [...bindings].every(([, orig]) => exported?.has(orig));
+        if (classify(key + '.ts') === 'prod' && !allBindingsAreHelpers) {
+          sut = true;
+          importedLocalProdKeys.add(key);
+        }
+        if (isEligibleHelper || classify(key + '.ts') === 'test') {
+          for (const [name, orig] of bindings) {
+            const count = exported?.get(orig);
+            if (count) local.set(name, count);
+            if (orig === '*' && exported)
+              for (const [member, num] of exported) local.set(name + '.' + member, num);
+          }
         }
       } else if (!isTestFrameworkOrStdlib(spec)) {
         // Workspace package (e.g. @falsum/core, @acme/api) or runtime SUT module (e.g. "bun")
@@ -540,10 +665,25 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
     const caseCtxParam = new Map<Case, string | undefined>();
     for (const tc of cases) {
       caseAliases.set(tc, localAliasesIn(tc.callback));
-      caseCtxParam.set(tc, testContextParamName(tc.callback));
+      caseCtxParam.set(tc, isParameterizedTest(tc.node) ? undefined : testContextParamName(tc.callback));
     }
     const owner = (n: Node) => cases.findLast((t) => inside(t.node, n)) ?? outer;
-    const testTokens = pathTokens(u.path);
+    const testTokens = basenameTokens(u.path);
+
+    // Pre-scan mocked local keys so we can tell if an unmocked real SUT is also imported
+    const mockedKeys = new Set<string>();
+    for (const c of calls) {
+      const callChain = chain(c);
+      const mockName = callChain.join('.');
+      if (
+        ['vi.mock', 'jest.mock', 'vi.doMock', 'jest.doMock', 'mock.module'].includes(mockName) ||
+        mockName.endsWith('.mock.module')
+      ) {
+        const key = resolveLocal(u.path, mockSpecifier(c));
+        if (key) mockedKeys.add(key);
+      }
+    }
+    const hasUnmockedLocalProd = [...importedLocalProdKeys].some((k) => !mockedKeys.has(k));
 
     for (const c of calls) {
       const scope = owner(c);
@@ -551,17 +691,25 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
       if (a) scope.checks.push(a);
       else scope.delegated += local.get(chain(c).join('.')) ?? 0;
 
-      // Context skip: t.skip() / ctx.skip() / this.skip() inside a test callback
+      // Context skip: t.skip() / ctx.skip() / this.skip() as a direct statement inside a test callback
       const callChain = chain(c);
       const ctxName = caseCtxParam.get(scope);
+      const isDirectStmt =
+        c.parent?.type === 'expression_statement' || c.parent?.type === 'return_statement';
       const isContextSkip =
+        isDirectStmt &&
         callChain.length === 2 &&
         callChain[1] === 'skip' &&
         (callChain[0] === 'this' || (ctxName && callChain[0] === ctxName));
       if (isContextSkip) {
         const cond = args(c)[0];
         const constVal = cond ? evalConstBool(cond) : undefined;
-        if (cond !== undefined && constVal === undefined && cond.type !== 'string') {
+        if (
+          cond !== undefined &&
+          constVal === undefined &&
+          cond.type !== 'string' &&
+          cond.type !== 'template_string'
+        ) {
           scope.hasDynamicSkip = true;
         }
       }
@@ -574,7 +722,12 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
       if (isContextSkip) {
         const cond = args(c)[0];
         const constVal = cond ? evalConstBool(cond) : undefined;
-        if (cond === undefined || constVal === true || cond.type === 'string') {
+        if (
+          cond === undefined ||
+          constVal === true ||
+          cond.type === 'string' ||
+          cond.type === 'template_string'
+        ) {
           findings.push(
             finding(u, c, 'FALSUM_TEST_SKIPPED', 'Test context skip: ' + callChain.join('.')),
           );
@@ -599,9 +752,11 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
         if (key) {
           const stem = key.split('/').at(-1)?.toLowerCase() ?? '';
           const isCollaborator = COLLABORATOR_MODULES.has(stem) && !testTokens.has(stem);
-          const mockTokens = pathTokens(key);
+          const mockTokens = basenameTokens(key);
           const subjectOverlap = [...mockTokens].some((tok) => testTokens.has(tok));
-          const isDirectProd = prod.has(key) || (imports.has(spec) && subjectOverlap);
+          const isDirectProd =
+            (importedKeys.has(key) && subjectOverlap) ||
+            (prod.has(key) && (subjectOverlap || !hasUnmockedLocalProd));
           if (isDirectProd && !isCollaborator) {
             findings.push(
               finding(u, c, 'FALSUM_MOCK_BYPASS', 'Mock replaces the module under test: ' + spec),
@@ -634,11 +789,14 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
         .at(-1)!
         .split('.')
         .some((s) => ['test', 'spec', 'servertest', 'e2e'].includes(s));
+      const isExportedHelperModule =
+        !testFile && !cases.length && descendants(root, 'export_statement').length > 0;
       if (
         u.added &&
         u.complete &&
         !sut &&
         !external &&
+        !isExportedHelperModule &&
         (testFile || cases.length || outer.checks.length) &&
         !executesLocalModule(root, u.path, calls, imports)
       ) {

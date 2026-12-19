@@ -2,7 +2,8 @@
 
 Replay runs the merge-base suite against production code from the requested
 tip in a temporary detached Git worktree. It restores runner settings,
-test assets, one-hop local test helpers and package scripts. Other package
+test assets, one-hop local test helpers, package scripts and embedded
+runner configs (`jest`/`vitest`/`mocha`/`ava`/`tap`/`babel`/`nyc`/`c8`). Other package
 metadata, including exports, stays at the tip. A project without base tests
 returns SKIPPED. A runner reporting zero tests returns INFRA_ERROR.
 

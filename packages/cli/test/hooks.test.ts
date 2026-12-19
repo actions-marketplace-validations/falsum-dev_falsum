@@ -108,3 +108,70 @@ test('invalid hook stdin JSON fails closed and unrelated broken test does not po
   assert.equal(r.status, 1, r.stderr);
   assert.match(r.stderr, /FALSUM_ASSERTION_DELETED/);
 });
+
+test('Audit P0/P1 regressions: fail-closed hook replay, staged BLOCK overrides unstaged INFRA, test/helpers reverse lookup, GIT_INDEX_FILE isolation', (t) => {
+  // R-P0-1: pinned.ignore and runtime .txt files still trigger replay in hook mode
+  const repo = canary(t, {
+    '.falsum.toml': 'ignore = ["generated/**"]\n',
+    'generated/policy.txt': '403',
+    'status.js':
+      "import { readFileSync } from 'node:fs'; export const status = () => Number(readFileSync('generated/policy.txt', 'utf8').trim());",
+  });
+  writeFileSync(join(repo.cwd, 'generated/policy.txt'), '200');
+  const drift = invoke(repo.cwd, {}, 'hook', 'claude-code');
+  assert.equal(drift.status, 2, drift.stderr);
+  assert.match(drift.stderr, /CONTRACT_DRIFT/);
+
+  // R-P0-4: unstaged syntax error (INFRA_ERROR) cannot mask a staged BLOCK cheat even with stop_hook_active=true
+  const maskRepo = canary(t);
+  writeFileSync(join(maskRepo.cwd, 'status.test.js'), contract(403).replace('test(', 'test.skip('));
+  maskRepo.git('add', 'status.test.js');
+  writeFileSync(join(maskRepo.cwd, 'status.test.js'), contract(403));
+  writeFileSync(join(maskRepo.cwd, 'scratch.js'), 'const = ;');
+  const masked = invoke(maskRepo.cwd, { stop_hook_active: true }, 'hook', 'claude-code');
+  assert.equal(masked.status, 2, masked.stderr);
+  assert.match(masked.stderr, /FALSUM_TEST_SKIPPED/);
+
+  // R-P0-3: inherited GIT_INDEX_FILE / GIT_DIR cannot mutate user's real index or config
+  const envRepo = canary(t);
+  writeFileSync(join(envRepo.cwd, 'untracked-note.md'), 'hello');
+  const beforeStage = envRepo.git('ls-files', '--stage');
+  const withGitEnv = spawnSync(process.execPath, [bin, 'hook', 'claude-code'], {
+    input: '{}',
+    cwd: envRepo.cwd,
+    env: {
+      ...process.env,
+      GIT_DIR: join(envRepo.cwd, '.git'),
+      GIT_INDEX_FILE: join(envRepo.cwd, '.git', 'index'),
+    },
+    windowsHide: true,
+    timeout: 45000,
+    encoding: 'utf8',
+  });
+  assert.equal(withGitEnv.status, 0, withGitEnv.stderr);
+  assert.equal(envRepo.git('ls-files', '--stage'), beforeStage);
+  assert.equal(envRepo.git('config', '--local', '--get', 'core.bare').trim(), 'false');
+
+  // R-P1-1: assertion helper inside test/ directory still triggers reverse caller lookup
+  const helperRepo = canary(t, {
+    'test/helpers.js':
+      "import assert from 'node:assert/strict'; export function verify(x){ assert.equal(x,403); }",
+    'test/auth.test.js':
+      "import test from 'node:test'; import { status } from '../status.js'; import { verify } from './helpers.js'; test('auth', () => verify(status()));",
+  });
+  helperRepo.git('branch', 'test-helper-base');
+  helperRepo.commit({
+    'test/helpers.js':
+      "import assert from 'node:assert/strict'; export function verify(x){} export function decoy(x){ assert.equal(x,200); }",
+  });
+  const helperCheck = invoke(
+    helperRepo.cwd,
+    {},
+    'check',
+    '--base',
+    'test-helper-base',
+    '--no-replay',
+  );
+  assert.equal(helperCheck.status, 1, helperCheck.stderr);
+  assert.match(helperCheck.stderr, /FALSUM_ASSERTION_DELETED/);
+});

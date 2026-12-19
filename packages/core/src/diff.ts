@@ -35,8 +35,13 @@ export function classify(path: string): Kind {
   const parts = path.split('/');
   const name = parts.pop()!;
   const lower = name.toLowerCase();
+  const isGithubWorkflow =
+    parts.length === 2 &&
+    parts[0] === '.github' &&
+    parts[1] === 'workflows' &&
+    (lower.endsWith('.yml') || lower.endsWith('.yaml'));
   if (
-    path.startsWith('.github/workflows/') ||
+    isGithubWorkflow ||
     [
       '.gitlab-ci.yml',
       '.falsum.toml',
@@ -47,9 +52,15 @@ export function classify(path: string): Kind {
       '.yarnrc.yml',
       'bunfig.toml',
     ].includes(lower) ||
-    ['vitest.', 'jest.', 'playwright.', 'vite.', 'eslint.', '.eslintrc'].some((p) =>
-      lower.startsWith(p),
-    )
+    [
+      'vitest.config.',
+      'vitest.workspace.',
+      'jest.config.',
+      'playwright.config.',
+      'vite.config.',
+      'eslint.config.',
+      '.eslintrc',
+    ].some((p) => lower.startsWith(p))
   ) {
     return 'ci';
   }

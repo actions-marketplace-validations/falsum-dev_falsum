@@ -13,20 +13,32 @@ const lockfiles = new Set([
   'bun.lockb',
 ]);
 function testAsset(file: string): boolean {
-  const name = basename(file);
+  const name = basename(file).toLowerCase();
   return (
     classify(file) === 'test' ||
-    file.endsWith('.snap') ||
+    name.endsWith('.snap') ||
     file
       .split('/')
       .some((p) =>
-        ['__tests__', '__snapshots__', 'test', 'tests', '__mocks__', 'e2e'].includes(p),
+        ['__tests__', '__snapshots__', 'test', 'tests', '__mocks__', 'e2e'].includes(
+          p.toLowerCase(),
+        ),
       ) ||
     name === '.npmrc' ||
+    name === 'jest.json' ||
+    name === 'bunfig.toml' ||
     name.startsWith('.yarnrc') ||
-    ['vitest.config.', 'jest.config.', 'playwright.config.', 'vite.config.'].some((prefix) =>
-      name.startsWith(prefix),
-    ) ||
+    [
+      'vitest.config.',
+      'vitest.workspace.',
+      'jest.config.',
+      'playwright.config.',
+      'vite.config.',
+      '.mocharc',
+      'babel.config.',
+      '.babelrc',
+      '.swcrc',
+    ].some((prefix) => name.startsWith(prefix)) ||
     (name.startsWith('tsconfig') && name.endsWith('.json'))
   );
 }
@@ -35,21 +47,16 @@ function helperPath(file: string) {
   return moduleKey(file)
     .toLowerCase()
     .split('/')
-    .some(
-      (name) =>
-        [
-          'helpers',
-          'helper',
-          'test-utils',
-          'test-helpers',
-          'testhelpers',
-          'testutils',
-          'fixtures',
-          '__fixtures__',
-          'test-support',
-        ].includes(name) ||
-        name.endsWith('.helper') ||
-        name.endsWith('.helpers'),
+    .some((name) =>
+      [
+        'test-utils',
+        'test-helpers',
+        'testhelpers',
+        'testutils',
+        'fixtures',
+        '__fixtures__',
+        'test-support',
+      ].includes(name),
     );
 }
 
@@ -73,6 +80,18 @@ async function localHelpers(
   return local.filter((path) => assertions.has(path) || helperPath(path));
 }
 
+const PINNED_MANIFEST_KEYS = [
+  'scripts',
+  'jest',
+  'vitest',
+  'mocha',
+  'ava',
+  'tap',
+  'babel',
+  'nyc',
+  'c8',
+] as const;
+
 function patchScripts(
   dir: string,
   ancestor: string,
@@ -87,10 +106,16 @@ function patchScripts(
   );
   const current = blobs(dir, tip, manifests);
   for (const [file, text] of current) {
-    const original = JSON.parse(previous.get(file) ?? '{}');
-    const manifest = JSON.parse(text);
-    if (JSON.stringify(manifest.scripts) === JSON.stringify(original.scripts)) continue;
-    manifest.scripts = original.scripts;
+    const original = JSON.parse(previous.get(file) ?? '{}') as Record<string, unknown>;
+    const manifest = JSON.parse(text) as Record<string, unknown>;
+    let modified = false;
+    for (const key of PINNED_MANIFEST_KEYS) {
+      if (JSON.stringify(manifest[key]) === JSON.stringify(original[key])) continue;
+      if (original[key] === undefined) delete manifest[key];
+      else manifest[key] = original[key];
+      modified = true;
+    }
+    if (!modified) continue;
     const path = join(dir, file);
     if (!lstatSync(path).isFile()) throw new Error('Expected regular package manifest: ' + file);
     unlinkSync(path);
@@ -129,7 +154,9 @@ export async function restore(
     .split('\0')
     .filter(Boolean);
   const restore = new Set(
-    touched.filter((f) => testAsset(f) || (basename(f) === 'package.json' && !head.includes(f))),
+    touched.filter(
+      (f) => testAsset(f) || (basename(f).toLowerCase() === 'package.json' && !head.includes(f)),
+    ),
   );
   for (const helper of await localHelpers(dir, ancestor, tests, touched, base)) restore.add(helper);
   if (restore.size)
@@ -145,7 +172,12 @@ export async function restore(
       ],
       [...restore].join('\0') + '\0',
     );
-  const manifests = head.filter((p) => basename(p) === 'package.json' && !restore.has(p));
+  const manifests = head.filter(
+    (p) => basename(p).toLowerCase() === 'package.json' && !restore.has(p),
+  );
+  const restoredManifests = [...restore].filter(
+    (p) => basename(p).toLowerCase() === 'package.json' && base.has(p),
+  );
   const changed = new Set(touched);
   patchScripts(
     dir,
@@ -154,7 +186,8 @@ export async function restore(
     base,
     manifests.filter((p) => changed.has(p)),
   );
-  if (touched.some((p) => lockfiles.has(basename(p)))) return;
+  if (touched.some((p) => lockfiles.has(basename(p).toLowerCase()))) return;
   const root = realpathSync(dependencyRoot);
-  for (const path of new Set(['package.json', ...manifests])) mount(dir, root, path, links);
+  for (const path of new Set(['package.json', ...manifests, ...restoredManifests]))
+    mount(dir, root, path, links);
 }

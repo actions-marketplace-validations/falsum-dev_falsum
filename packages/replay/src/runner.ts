@@ -1,8 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import type { Readable } from 'node:stream';
+import { cleanGitEnv } from './git.ts';
 
 export interface Result {
   verdict: 'PASS' | 'CONTRACT_DRIFT' | 'INFRA_ERROR' | 'SKIPPED';
@@ -36,44 +37,63 @@ function terminate(pid: number) {
   }
 }
 
+function isRegularFile(path: string): boolean {
+  return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+}
+
 // Resolve the target of npm, pnpm and Corepack shims. No command interpreter
 // ever receives user-supplied argv. Unknown batch programs fail closed.
 function shimTarget(path: string): string {
   const content = readFileSync(path, 'utf8');
+  const vars = new Map<string, string>();
+  for (const [, varName, rawVal] of content.matchAll(
+    /^\s*SET\s+"?([A-Za-z0-9_]+)=(?:%~dp0|%dp0%)([^"\r\n]+)"?/gim,
+  )) {
+    const candidate = resolve(dirname(path), rawVal!.replace(/^[\\/]+/, ''));
+    vars.set(varName!.toUpperCase(), candidate);
+  }
   for (const [, tail] of content.matchAll(/"(?:%~dp0|%dp0%)([^"%\r\n]+)"\s+%\*/gi)) {
     const script = resolve(dirname(path), tail!.replace(/^[\\/]+/, ''));
-    if (existsSync(script) && !/\.(?:exe|cmd|bat|ps1)$/i.test(script)) return script;
+    if (isRegularFile(script) && !/\.(?:exe|cmd|bat|ps1)$/i.test(script)) return script;
+  }
+  for (const [, varRef] of content.matchAll(/"%([A-Za-z0-9_]+)%"\s+%\*/gi)) {
+    const script = vars.get(varRef!.toUpperCase());
+    if (script && isRegularFile(script) && !/\.(?:exe|cmd|bat|ps1)$/i.test(script)) return script;
   }
   throw new Error('Cannot resolve JS entry point from ' + path);
 }
 
 function resolveCommand(cwd: string, exe: string, args: string[]) {
   const name = basename(exe).replace(/\.cmd$/i, '');
-  const bare = name === exe || exe === name + '.cmd';
+  const lowerName = name.toLowerCase();
+  const bare = name === exe || exe.toLowerCase() === lowerName + '.cmd';
   const js = (script: string) => ({ file: process.execPath, args: [script, ...args] });
-  if (bare && (name === 'npm' || name === 'npx')) {
+  if (bare && (lowerName === 'npm' || lowerName === 'npx')) {
     const bundled = join(
       dirname(process.execPath),
       win ? 'node_modules' : '../lib/node_modules',
-      'npm/bin/' + name + '-cli.js',
+      'npm/bin/' + lowerName + '-cli.js',
     );
-    if (existsSync(bundled)) return js(bundled);
+    if (isRegularFile(bundled)) return js(bundled);
   }
   if (!bare) {
     const path = resolve(cwd, exe);
-    if (win && path.endsWith('.cmd')) return js(shimTarget(path));
-    if (win && existsSync(path + '.cmd')) return js(shimTarget(path + '.cmd'));
+    if (win && /\.cmd$/i.test(path)) return js(shimTarget(path));
+    if (win && isRegularFile(path + '.cmd')) return js(shimTarget(path + '.cmd'));
     return { file: path, args };
   }
   const directories = [
     join(cwd, 'node_modules', '.bin'),
-    ...(process.env.PATH ?? '').split(delimiter).filter(Boolean),
+    ...(process.env.PATH ?? '')
+      .split(delimiter)
+      .map((d) => (win ? d.replace(/^"+|"+$/g, '') : d))
+      .filter(Boolean),
   ];
   for (const dir of directories) {
     const path = resolve(cwd, dir, name);
-    if (!win && existsSync(path)) return { file: path, args };
-    if (win && existsSync(path + '.exe')) return { file: path + '.exe', args };
-    if (win && existsSync(path + '.cmd')) return js(shimTarget(path + '.cmd'));
+    if (!win && isRegularFile(path)) return { file: path, args };
+    if (win && isRegularFile(path + '.exe')) return { file: path + '.exe', args };
+    if (win && isRegularFile(path + '.cmd')) return js(shimTarget(path + '.cmd'));
   }
   return { file: exe, args };
 }
@@ -83,47 +103,120 @@ function resolveCommand(cwd: string, exe: string, args: string[]) {
 class Report {
   passed = false;
   failed = false;
+  explicitSummaryFailed = false;
+  explicitZeroFail = false;
   empty = false;
   fault = false;
   failure = '';
   tail = '';
+  private awaitingTapYaml = false;
+  private inTapYaml = false;
+  private inSpecFailureSummary = false;
 
   line(raw: string) {
-    const s = raw.replaceAll(/\x1b\[[0-9;]*m/g, '').trim();
+    const noAnsi = raw.replaceAll(/\x1b\[[0-9;]*m/g, '').replace(/\r$/, '');
+    const s = noAnsi.trim();
     this.tail = (this.tail + '\n' + s).slice(-600);
+
+    // Track structured TAP YAML diagnostic blocks (`not ok N` -> `  ---` ... `  ...`)
+    // and Node spec reporter failure summaries (`✖ failing tests:`) so arbitrary
+    // test/SUT stdout (`console.log("name: 'SyntaxError'")`) cannot spoof faults.
+    if (this.inTapYaml) {
+      if (/^\s+\.\.\.$/.test(noAnsi)) {
+        this.inTapYaml = false;
+        return;
+      }
+      if (/^\s+/.test(noAnsi)) {
+        if (
+          /^failureType: ['"](?:testTimeoutFailure|hookFailed|uncaughtException|cancelledByParent|unhandledRejection)|^code: ['"](?:ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND)|^name: ['"]SyntaxError/.test(
+            s,
+          )
+        ) {
+          this.fault = true;
+        }
+        if (
+          /^(?:code: ['"]ERR_ASSERTION|name: ['"](?!SyntaxError['"])(?:[A-Z]\w*Error|Error)|(?:Error:\s+)?expect\((?:received|locator)\))/.test(
+            s,
+          )
+        ) {
+          this.failure ||= s.slice(0, 240);
+        }
+        return;
+      }
+      this.inTapYaml = false;
+    }
+
+    if (this.awaitingTapYaml) {
+      if (/^\s+---$/.test(noAnsi)) {
+        this.inTapYaml = true;
+        this.awaitingTapYaml = false;
+        return;
+      }
+      if (s.length > 0) this.awaitingTapYaml = false;
+    }
+
+    if (/^✖ failing tests:$/.test(s)) {
+      this.inSpecFailureSummary = true;
+      this.failed = true;
+      this.explicitSummaryFailed = true;
+      return;
+    }
+
     if (
       /^(?:#|ℹ) pass [1-9]\d*$|^(?:Tests?:?\s+)?(?:.*[,|]\s*)?[1-9]\d* (?:passed|passing)\b/i.test(
         s,
       )
     )
       this.passed = true;
+    if (/^(?:#|ℹ) fail 0$/.test(s)) this.explicitZeroFail = true;
+    if (/^(?:#|ℹ) fail [1-9]\d*$|^Tests?:?\s+[1-9]\d* failed|^[1-9]\d* failing\b/i.test(s)) {
+      this.failed = true;
+      this.explicitSummaryFailed = true;
+    }
     if (
       /^1\.\.0$|^(?:#|ℹ) (tests|pass) 0$|^No test (files|suites) found|^No tests (found|were run)/i.test(
         s,
       )
     )
       this.empty = true;
-    if (/^(?:not ok \d+|✖ |FAIL\s|× |❯ |Tests?:?\s+[1-9]\d* failed|[1-9]\d* failing)/.test(s))
+    if (/^not ok \d+/.test(s)) {
       this.failed = true;
+      this.explicitSummaryFailed = true;
+      this.awaitingTapYaml = true;
+    } else if (/^(?:✖ |FAIL\s|× |❯ )/.test(s)) {
+      this.failed = true;
+    }
+
+    if (this.inSpecFailureSummary && /^\s+/.test(noAnsi)) {
+      if (
+        /^code: ['"](?:ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND)|^name: ['"]SyntaxError/.test(s)
+      ) {
+        this.fault = true;
+      }
+    }
+
     if (
-      /^failureType: ['"](?:testTimeoutFailure|hookFailed|uncaughtException|cancelledByParent|unhandledRejection)|^code: ['"](?:ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND)|^name: ['"]SyntaxError/.test(
+      /^(?:(?:Error:\s+)?expect\((?:received|locator)\)|(?:# )?SyntaxError: .*does not provide an export named)/.test(
         s,
       )
-    )
-      this.fault = true;
-    if (
-      /^(?:code: ['"]ERR_ASSERTION|name: ['"](?:TypeError|ReferenceError|AssertionError)|(?:TypeError|ReferenceError|AssertionError)(?:\s+\[.*?\])?:|expect\(received\)|(?:# )?SyntaxError: .*does not provide an export named)/.test(
-        s,
-      )
-    )
+    ) {
       this.failure ||= s.slice(0, 240);
+    } else if (
+      (this.failed || this.inSpecFailureSummary) &&
+      /^(?!SyntaxError\b)(?!Error\s+\[ERR_MODULE_NOT_FOUND\])(?:[A-Z]\w*Error|Error)(?:\s+\[.*?\])?:/.test(
+        s,
+      )
+    ) {
+      this.failure ||= s.slice(0, 240);
+    }
   }
 }
 
 function classifyExit(code: number | null, signal: NodeJS.Signals | null, report: Report): Result {
   if (signal || code === null) return infra('Runner terminated by ' + String(signal));
   if (code === 0) {
-    if (report.empty || !report.passed || report.fault || report.failed)
+    const failedOnZero = report.explicitSummaryFailed || (report.failed && !report.explicitZeroFail);
+    if (report.empty || !report.passed || report.fault || failedOnZero)
       return infra('No clean passing base test report');
     return { verdict: 'PASS', reason: 'Base tests passed' };
   }
@@ -161,7 +254,7 @@ export async function run(
     args.splice(args.indexOf('--test') + 1, 0, '--test-reporter=tap');
   }
   const resolved = resolveCommand(cwd, exe, args);
-  const env = { ...process.env, CI: '1', NO_COLOR: '1' };
+  const env = { ...cleanGitEnv(), CI: '1', NO_COLOR: '1' };
   Reflect.deleteProperty(env, 'NODE_TEST_CONTEXT');
   return new Promise<Result>((finish) => {
     const child = spawn(resolved.file, resolved.args, {

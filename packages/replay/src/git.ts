@@ -1,8 +1,26 @@
 import { execFileSync } from 'node:child_process';
 
+const GIT_ENV_OVERRIDES = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_COMMON_DIR',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_PREFIX',
+  'GIT_SUPER_PREFIX',
+] as const;
+
+export function cleanGitEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...base };
+  for (const key of GIT_ENV_OVERRIDES) Reflect.deleteProperty(env, key);
+  return env;
+}
+
 export function git(cwd: string, args: string[], input?: string): string {
   return execFileSync('git', ['--no-pager', '--literal-pathspecs', ...args], {
     cwd,
+    env: cleanGitEnv(),
     input,
     encoding: 'utf8',
     stdio: 'pipe',
@@ -35,6 +53,7 @@ export function blobs(cwd: string, ref: string, files: string[]) {
   if (!files.length) return result;
   const data = execFileSync('git', ['cat-file', '--batch', '-Z'], {
     cwd,
+    env: cleanGitEnv(),
     windowsHide: true,
     stdio: 'pipe',
     timeout: 30000,
