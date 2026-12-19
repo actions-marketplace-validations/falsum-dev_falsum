@@ -1,0 +1,156 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: cloudflare/workers-sdk (3960 stars, license=Apache-2.0)
+# PR: https://github.com/cloudflare/workers-sdk/pull/11939
+# Title: (human/unhydrated title)
+# Agent: human | Merged: false | TriageBucket: SILENT_CATCH
+# TriageMatch: await runWrangler("dev --port=0 --inspector-port=0").catch(() => {});
+# Files: prod=2, test=2
+diff --git a/.changeset/tired-buttons-move.md b/.changeset/tired-buttons-move.md
+new file mode 100644
+index 00000000000..23691e3fc8a
+--- /dev/null
++++ b/.changeset/tired-buttons-move.md
+@@ -0,0 +1,7 @@
++---
++"wrangler": patch
++---
++
++fix: throw an error when `send_email` binding is configured with `remote: true`
++
++Send Email bindings do not support accessing remote resources during local development. Wrangler will now throw an error if you try to configure a `send_email` binding with `remote: true`.
+diff --git a/packages/wrangler/e2e/remote-binding/miniflare-remote-resources.test.ts b/packages/wrangler/e2e/remote-binding/miniflare-remote-resources.test.ts
+index 0d8c2530173..780c69498e6 100644
+--- a/packages/wrangler/e2e/remote-binding/miniflare-remote-resources.test.ts
++++ b/packages/wrangler/e2e/remote-binding/miniflare-remote-resources.test.ts
+@@ -446,33 +446,6 @@ const testCases: TestCase[] = [
+ 		expectFetchToMatch: [expect.stringContaining(`Data sent to env.PIPELINE`)],
+ 		worksWithoutRemoteBindings: true,
+ 	},
+-	{
+-		name: "Email",
+-		scriptPath: "email.js",
+-		setup: () => ({
+-			remoteProxySessionConfig: {
+-				bindings: {
+-					EMAIL: {
+-						type: "send_email",
+-					},
+-				},
+-			},
+-			miniflareConfig: (connection) => ({
+-				email: {
+-					send_email: [
+-						{ name: "EMAIL", remoteProxyConnectionString: connection },
+-					],
+-				},
+-			}),
+-		}),
+-		expectFetchToMatch: [
+-			// This error message comes from the production binding, and so indicates that the binding has been called
+-			// successfully, which is all we care about. Full E2E testing of email sending would be _incredibly_ flaky
+-			expect.stringContaining(
+-				`email from example.com not allowed because domain is not owned by the same account`
+-			),
+-		],
+-	},
+ 	{
+ 		name: "VPC Service",
+ 		scriptPath: "vpc-service.js",
+diff --git a/packages/wrangler/src/__tests__/dev/remote-bindings.test.ts b/packages/wrangler/src/__tests__/dev/remote-bindings.test.ts
+index 88f1c0d5178..db983dd6aac 100644
+--- a/packages/wrangler/src/__tests__/dev/remote-bindings.test.ts
++++ b/packages/wrangler/src/__tests__/dev/remote-bindings.test.ts
+@@ -451,36 +451,6 @@ describe("dev with remote bindings", { sequential: true, retry: 2 }, () => {
+ 				}),
+ 			],
+ 		},
+-		{
+-			name: "email",
+-			config: {
+-				send_email: [
+-					{
+-						name: "EMAIL",
+-						remote: true,
+-					},
+-				],
+-			},
+-			expectedProxyWorkerBindings: {
+-				EMAIL: {
+-					remote: true,
+-					type: "send_email",
+-				},
+-			},
+-			expectedWorkerOptions: [
+-				expect.objectContaining({
+-					email: {
+-						send_email: [
+-							{
+-								name: "EMAIL",
+-								remote: true,
+-								remoteProxyConnectionString,
+-							},
+-						],
+-					},
+-				}),
+-			],
+-		},
+ 	];
+ 
+ 	it.each(testCases)(
+@@ -769,4 +739,31 @@ describe("dev with remote bindings", { sequential: true, retry: 2 }, () => {
+ 
+ 		await wranglerStopped;
+ 	});
++
++	it("throws an error when send_email binding is configured with remote: true", async () => {
++		await seed({
++			"wrangler.jsonc": JSON.stringify(
++				{
++					name: "worker",
++					main: "index.js",
++					compatibility_date: "2025-01-01",
++					send_email: [
++						{
++							name: "EMAIL",
++							remote: true,
++						},
++					],
++				},
++				null,
++				2
++			),
++			"index.js": `export default { fetch() { return new Response("hello") } }`,
++		});
++
++		await runWrangler("dev --port=0 --inspector-port=0").catch(() => {});
++
++		expect(std.err).toContain(
++			"Send Email bindings do not support accessing remote resources."
++		);
++	});
+ });
+diff --git a/packages/wrangler/src/dev/miniflare/index.ts b/packages/wrangler/src/dev/miniflare/index.ts
+index e99a96e3bb2..43293153564 100644
+--- a/packages/wrangler/src/dev/miniflare/index.ts
++++ b/packages/wrangler/src/dev/miniflare/index.ts
+@@ -656,13 +656,13 @@ export function buildMiniflareBindingOptions(
+ 			bindings.worker_loaders?.map(({ binding }) => [binding, {}]) ?? []
+ 		),
+ 		email: {
+-			send_email: bindings.send_email?.map((b) => ({
+-				...b,
+-				remoteProxyConnectionString:
+-					b.remote && remoteProxyConnectionString
+-						? remoteProxyConnectionString
+-						: undefined,
+-			})),
++			send_email: bindings.send_email?.map((b) => {
++				warnOrError("send_email", b.remote, "local");
++				return {
++					...b,
++					remoteProxyConnectionString: undefined,
++				};
++			}),
+ 		},
+ 		images: bindings.images
+ 			? {

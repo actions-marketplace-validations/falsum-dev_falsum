@@ -1,0 +1,1679 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: latitude-dev/latitude-llm (3946 stars, license=LGPL-3.0)
+# PR: https://github.com/latitude-dev/latitude-llm/pull/1333
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: MOCK_BYPASS
+# TriageMatch: vi.mock('../chains/run', () => ({
+# Files: prod=66, test=16
+diff --git a/apps/gateway/src/common/documents/getData.ts b/apps/gateway/src/common/documents/getData.ts
+index 6dd228b474..340b3f15ee 100644
+--- a/apps/gateway/src/common/documents/getData.ts
++++ b/apps/gateway/src/common/documents/getData.ts
+@@ -9,7 +9,7 @@ import {
+ } from '@latitude-data/core/browser'
+ import { findFirstUserInWorkspace } from '@latitude-data/core/data-access'
+ import { publisher } from '@latitude-data/core/events/publisher'
+-import { BadRequestError } from '@latitude-data/core/lib/errors'
++import { BadRequestError } from '@latitude-data/constants/errors'
+ import { Result } from '@latitude-data/core/lib/Result'
+ import {
+   CommitsRepository,
+diff --git a/apps/gateway/src/middlewares/errorHandler.ts b/apps/gateway/src/middlewares/errorHandler.ts
+index ae1ab683a8..f215ad1e36 100644
+--- a/apps/gateway/src/middlewares/errorHandler.ts
++++ b/apps/gateway/src/middlewares/errorHandler.ts
+@@ -2,11 +2,11 @@ import { ApiErrorCodes } from '@latitude-data/constants/errors'
+ import {
+   LatitudeError,
+   UnprocessableEntityError,
+-} from '@latitude-data/core/lib/errors'
++  ChainError,
++} from '@latitude-data/constants/errors'
+ import http from '$/common/http'
+ import { captureException } from '$/common/sentry'
+ import { HTTPException } from 'hono/http-exception'
+-import { ChainError } from '@latitude-data/core/lib/chainStreamManager/ChainErrors/index'
+ 
+ function unprocessableExtraParameters(error: UnprocessableEntityError) {
+   const isChainError = error instanceof ChainError
+diff --git a/apps/gateway/src/middlewares/rateLimit/index.ts b/apps/gateway/src/middlewares/rateLimit/index.ts
+index b462eaafd3..1f29a4c286 100644
+--- a/apps/gateway/src/middlewares/rateLimit/index.ts
++++ b/apps/gateway/src/middlewares/rateLimit/index.ts
+@@ -5,7 +5,7 @@ import {
+   NotFoundError,
+   RateLimitError,
+   UnauthorizedError,
+-} from '@latitude-data/core/lib/errors'
++} from '@latitude-data/constants/errors'
+ import { createMiddleware } from 'hono/factory'
+ import { ReplyError } from 'ioredis'
+ import { RateLimiterRedis, RateLimiterRes } from 'rate-limiter-flexible'
+diff --git a/apps/gateway/src/presenters/runPresenter.ts b/apps/gateway/src/presenters/runPresenter.ts
+index 84be676a1a..bec12b8423 100644
+--- a/apps/gateway/src/presenters/runPresenter.ts
++++ b/apps/gateway/src/presenters/runPresenter.ts
+@@ -1,4 +1,4 @@
+-import { LatitudeError } from '@latitude-data/core/lib/errors'
++import { LatitudeError } from '@latitude-data/constants/errors'
+ import { Result, TypedResult } from '@latitude-data/core/lib/Result'
+ import { captureException } from '$/common/sentry'
+ import {
+diff --git a/apps/gateway/src/routes/api/v3/conversations/annotate/annotate.handler.ts b/apps/gateway/src/routes/api/v3/conversations/annotate/annotate.handler.ts
+index 3f8b030970..88adf67dca 100644
+--- a/apps/gateway/src/routes/api/v3/conversations/annotate/annotate.handler.ts
++++ b/apps/gateway/src/routes/api/v3/conversations/annotate/annotate.handler.ts
+@@ -12,7 +12,7 @@ import {
+   findLastProviderLogFromDocumentLogUuid,
+   findProjectFromDocument,
+ } from '@latitude-data/core/data-access'
+-import { NotFoundError } from '@latitude-data/core/lib/errors'
++import { NotFoundError } from '@latitude-data/constants/errors'
+ import { HEAD_COMMIT } from '@latitude-data/core/browser'
+ import { serializeEvaluationResultV2 } from './serializeEvaluationResultV2'
+ 
+diff --git a/apps/gateway/src/routes/api/v3/conversations/chat/chat.handler.test.ts b/apps/gateway/src/routes/api/v3/conversations/chat/chat.handler.test.ts
+index 3e460c4f26..e852d51e39 100644
+--- a/apps/gateway/src/routes/api/v3/conversations/chat/chat.handler.test.ts
++++ b/apps/gateway/src/routes/api/v3/conversations/chat/chat.handler.test.ts
+@@ -1,5 +1,5 @@
+ import { MessageRole } from '@latitude-data/compiler'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import {
+   LegacyChainEventTypes,
+   ChainStepResponse,
+@@ -10,9 +10,8 @@ import {
+ } from '@latitude-data/core/browser'
+ import { unsafelyGetFirstApiKeyByWorkspaceId } from '@latitude-data/core/data-access'
+ import { createProject } from '@latitude-data/core/factories'
+-import { LatitudeError } from '@latitude-data/core/lib/errors'
++import { LatitudeError } from '@latitude-data/constants/errors'
+ import { Result } from '@latitude-data/core/lib/Result'
+-import { ChainError } from '@latitude-data/core/lib/chainStreamManager/ChainErrors/index'
+ import { parseSSEvent } from '$/common/parseSSEEvent'
+ import app from '$/routes/app'
+ import { testConsumeStream } from 'test/helpers'
+diff --git a/apps/gateway/src/routes/api/v3/documents/run/run.handler.test.ts b/apps/gateway/src/routes/api/v3/documents/run/run.handler.test.ts
+index 6e6d840de9..d8ba9765fb 100644
+--- a/apps/gateway/src/routes/api/v3/documents/run/run.handler.test.ts
++++ b/apps/gateway/src/routes/api/v3/documents/run/run.handler.test.ts
+@@ -1,7 +1,11 @@
+ import { parseSSEvent } from '$/common/parseSSEEvent'
+ import app from '$/routes/app'
+ import { ContentType, MessageRole } from '@latitude-data/compiler'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import {
++  ChainError,
++  LatitudeError,
++  RunErrorCodes,
++} from '@latitude-data/constants/errors'
+ import {
+   LegacyChainEventTypes,
+   Commit,
+@@ -18,9 +22,7 @@ import {
+   createProject,
+   helpers,
+ } from '@latitude-data/core/factories'
+-import { LatitudeError } from '@latitude-data/core/lib/errors'
+ import { Result } from '@latitude-data/core/lib/Result'
+-import { ChainError } from '@latitude-data/core/lib/chainStreamManager/ChainErrors/index'
+ import { mergeCommit } from '@latitude-data/core/services/commits/merge'
+ import { testConsumeStream } from 'test/helpers'
+ import { beforeEach, describe, expect, it, vi } from 'vitest'
+diff --git a/apps/gateway/src/routes/webhook/email/webhook.handler.ts b/apps/gateway/src/routes/webhook/email/webhook.handler.ts
+index ec8d2b9fe6..534528212d 100644
+--- a/apps/gateway/src/routes/webhook/email/webhook.handler.ts
++++ b/apps/gateway/src/routes/webhook/email/webhook.handler.ts
+@@ -4,7 +4,7 @@ import { verifyWebhookSignature } from '@latitude-data/core/services/documentTri
+ import { extractEmailSender } from '@latitude-data/core/services/documentTriggers/helpers/extractEmailSender'
+ import { EmailWebhookRoute } from './webhook.route'
+ import { env } from '@latitude-data/env'
+-import { UnauthorizedError } from '@latitude-data/core/lib/errors'
++import { UnauthorizedError } from '@latitude-data/constants/errors'
+ import { EmailWebhookBodySchema } from './bodySchema'
+ 
+ // @ts-expect-error: streamSSE has type issues with zod-openapi
+diff --git a/apps/web/src/actions/admin/users/updateUserAction.ts b/apps/web/src/actions/admin/users/updateUserAction.ts
+index e37e936221..0bb7200f8f 100644
+--- a/apps/web/src/actions/admin/users/updateUserAction.ts
++++ b/apps/web/src/actions/admin/users/updateUserAction.ts
+@@ -5,7 +5,7 @@ import { z } from 'zod'
+ import { withAdmin } from '../../procedures'
+ import { updateUser } from '@latitude-data/core/services/users/update'
+ import { unsafelyGetUserByEmail } from '@latitude-data/core/data-access'
+-import { NotFoundError } from '@latitude-data/core/lib/errors'
++import { NotFoundError } from '@latitude-data/constants/errors'
+ 
+ export const updateUserAction = withAdmin
+   .createServerAction()
+diff --git a/apps/web/src/actions/copilot/refinePrompt.ts b/apps/web/src/actions/copilot/refinePrompt.ts
+index 4828baf49a..0e06d21a13 100644
+--- a/apps/web/src/actions/copilot/refinePrompt.ts
++++ b/apps/web/src/actions/copilot/refinePrompt.ts
+@@ -6,7 +6,7 @@ import { publisher } from '@latitude-data/core/events/publisher'
+ import {
+   BadRequestError,
+   UnprocessableEntityError,
+-} from '@latitude-data/core/lib/errors'
++} from '@latitude-data/constants/errors'
+ import {
+   EvaluationResultsV2Repository,
+   EvaluationsV2Repository,
+diff --git a/apps/web/src/actions/copilot/requestSuggestion.ts b/apps/web/src/actions/copilot/requestSuggestion.ts
+index a6c09564ac..a207f4892e 100644
+--- a/apps/web/src/actions/copilot/requestSuggestion.ts
++++ b/apps/web/src/actions/copilot/requestSuggestion.ts
+@@ -6,7 +6,7 @@ import {
+   PROVIDER_MODELS,
+ } from '@latitude-data/core/browser'
+ import { publisher } from '@latitude-data/core/events/publisher'
+-import { BadRequestError } from '@latitude-data/core/lib/errors'
++import { BadRequestError } from '@latitude-data/constants/errors'
+ import {
+   DocumentVersionsRepository,
+   ProviderApiKeysRepository,
+diff --git a/apps/web/src/actions/datasets/generateDataset.ts b/apps/web/src/actions/datasets/generateDataset.ts
+index 3d69a607ca..d0cf75bd6f 100644
+--- a/apps/web/src/actions/datasets/generateDataset.ts
++++ b/apps/web/src/actions/datasets/generateDataset.ts
+@@ -6,7 +6,7 @@ import {
+   CLOUD_MESSAGES,
+   LogSources,
+ } from '@latitude-data/core/browser'
+-import { BadRequestError } from '@latitude-data/core/lib/errors'
++import { BadRequestError } from '@latitude-data/constants/errors'
+ import { env } from '@latitude-data/env'
+ import { createSdk } from '$/app/(private)/_lib/createSdk'
+ import { getCurrentUserOrError } from '$/services/auth/getCurrentUser'
+diff --git a/apps/web/src/actions/documents/updateContent.ts b/apps/web/src/actions/documents/updateContent.ts
+index 62539f29b2..c97733be03 100644
+--- a/apps/web/src/actions/documents/updateContent.ts
++++ b/apps/web/src/actions/documents/updateContent.ts
+@@ -1,6 +1,6 @@
+ 'use server'
+ 
+-import { BadRequestError } from '@latitude-data/core/lib/errors'
++import { BadRequestError } from '@latitude-data/constants/errors'
+ import {
+   CommitsRepository,
+   DocumentVersionsRepository,
+diff --git a/apps/web/src/actions/evaluationTemplates/create.ts b/apps/web/src/actions/evaluationTemplates/create.ts
+index 4f4445fa31..fdc328c28d 100644
+--- a/apps/web/src/actions/evaluationTemplates/create.ts
++++ b/apps/web/src/actions/evaluationTemplates/create.ts
+@@ -1,7 +1,7 @@
+ 'use server'
+ 
+ import { EvaluationResultableType } from '@latitude-data/core/browser'
+-import { UnauthorizedError } from '@latitude-data/core/lib/errors'
++import { UnauthorizedError } from '@latitude-data/constants/errors'
+ import { createEvaluationTemplate } from '@latitude-data/core/services/evaluationAdvancedTemplates/create'
+ import { z } from 'zod'
+ 
+diff --git a/apps/web/src/actions/evaluationTemplates/destroy.ts b/apps/web/src/actions/evaluationTemplates/destroy.ts
+index 33531815bb..341ef3749f 100644
+--- a/apps/web/src/actions/evaluationTemplates/destroy.ts
++++ b/apps/web/src/actions/evaluationTemplates/destroy.ts
+@@ -1,6 +1,6 @@
+ 'use server'
+ 
+-import { UnauthorizedError } from '@latitude-data/core/lib/errors'
++import { UnauthorizedError } from '@latitude-data/constants/errors'
+ import { destroyEvaluationTemplate } from '@latitude-data/core/services/evaluationAdvancedTemplates/destroy'
+ import { z } from 'zod'
+ 
+diff --git a/apps/web/src/actions/invitations/accept.ts b/apps/web/src/actions/invitations/accept.ts
+index 4a1e53b347..faca4a4ad5 100644
+--- a/apps/web/src/actions/invitations/accept.ts
++++ b/apps/web/src/actions/invitations/accept.ts
+@@ -5,7 +5,7 @@ import {
+   unsafelyFindWorkspace,
+   unsafelyGetUser,
+ } from '@latitude-data/core/data-access'
+-import { NotFoundError } from '@latitude-data/core/lib/errors'
++import { NotFoundError } from '@latitude-data/constants/errors'
+ import { acceptInvitation } from '@latitude-data/core/services/invitations/accept'
+ import { setSession } from '$/services/auth/setSession'
+ import { ROUTES } from '$/services/routes'
+diff --git a/apps/web/src/actions/magicLinkTokens/confirm.ts b/apps/web/src/actions/magicLinkTokens/confirm.ts
+index e7f443c064..178f4ced33 100644
+--- a/apps/web/src/actions/magicLinkTokens/confirm.ts
++++ b/apps/web/src/actions/magicLinkTokens/confirm.ts
+@@ -4,7 +4,7 @@ import {
+   unsafelyFindMagicLinkByToken,
+   unsafelyGetUser,
+ } from '@latitude-data/core/data-access'
+-import { NotFoundError } from '@latitude-data/core/lib/errors'
++import { NotFoundError } from '@latitude-data/constants/errors'
+ import { confirmMagicLinkToken } from '@latitude-data/core/services/magicLinkTokens/confirm'
+ import { getFirstWorkspace } from '$/data-access'
+ import { setSession } from '$/services/auth/setSession'
+diff --git a/apps/web/src/actions/procedures/index.ts b/apps/web/src/actions/procedures/index.ts
+index 59b0d74670..5fe64a83f3 100644
+--- a/apps/web/src/actions/procedures/index.ts
++++ b/apps/web/src/actions/procedures/index.ts
+@@ -7,7 +7,7 @@ import {
+   LatitudeError,
+   RateLimitError,
+   UnauthorizedError,
+-} from '@latitude-data/core/lib/errors'
++} from '@latitude-data/constants/errors'
+ import {
+   CommitsRepository,
+   DocumentVersionsRepository,
+diff --git a/apps/web/src/actions/rewards/fetchPendingRewardClaimsAction.ts b/apps/web/src/actions/rewards/fetchPendingRewardClaimsAction.ts
+index 5b349a3834..66d804cd5f 100644
+--- a/apps/web/src/actions/rewards/fetchPendingRewardClaimsAction.ts
++++ b/apps/web/src/actions/rewards/fetchPendingRewardClaimsAction.ts
+@@ -1,7 +1,7 @@
+ 'use server'
+ 
+ import { findAllRewardClaimsPendingToValidate } from '@latitude-data/core/data-access'
+-import { UnauthorizedError } from '@latitude-data/core/lib/errors'
++import { UnauthorizedError } from '@latitude-data/constants/errors'
+ 
+ import { authProcedure } from '../procedures'
+ 
+diff --git a/apps/web/src/actions/rewards/updateRewardClaimValidityAction.ts b/apps/web/src/actions/rewards/updateRewardClaimValidityAction.ts
+index 3a4e5a4e65..b011bc5ea3 100644
+--- a/apps/web/src/actions/rewards/updateRewardClaimValidityAction.ts
++++ b/apps/web/src/actions/rewards/updateRewardClaimValidityAction.ts
+@@ -1,7 +1,7 @@
+ 'use server'
+ 
+ import { ClaimedReward } from '@latitude-data/core/browser'
+-import { UnauthorizedError } from '@latitude-data/core/lib/errors'
++import { UnauthorizedError } from '@latitude-data/constants/errors'
+ import { updateRewardClaim } from '@latitude-data/core/services/claimedRewards/update'
+ import { z } from 'zod'
+ 
+diff --git a/apps/web/src/actions/sdk/generateDatasetPreviewAction.ts b/apps/web/src/actions/sdk/generateDatasetPreviewAction.ts
+index af903fe70d..bf82039836 100644
+--- a/apps/web/src/actions/sdk/generateDatasetPreviewAction.ts
++++ b/apps/web/src/actions/sdk/generateDatasetPreviewAction.ts
+@@ -1,7 +1,7 @@
+ 'use server'
+ 
+ import { CLOUD_MESSAGES, LogSources } from '@latitude-data/core/browser'
+-import { BadRequestError } from '@latitude-data/core/lib/errors'
++import { BadRequestError } from '@latitude-data/constants/errors'
+ import { env } from '@latitude-data/env'
+ import { createSdk } from '$/app/(private)/_lib/createSdk'
+ import { generatePreviewRowsFromJson } from '@latitude-data/core/services/datasetRows/generatePreviewRowsFromJson'
+diff --git a/apps/web/src/actions/user/impersonateAction.ts b/apps/web/src/actions/user/impersonateAction.ts
+index 348daddd9f..d46708d685 100644
+--- a/apps/web/src/actions/user/impersonateAction.ts
++++ b/apps/web/src/actions/user/impersonateAction.ts
+@@ -6,7 +6,7 @@ import { redirect } from 'next/navigation'
+ import { z } from 'zod'
+ 
+ import { authProcedure } from '../procedures'
+-import { ForbiddenError } from '@latitude-data/core/lib/errors'
++import { ForbiddenError } from '@latitude-data/constants/errors'
+ import { setSession } from '$/services/auth/setSession'
+ 
+ export const impersonateAction = authProcedure
+diff --git a/apps/web/src/actions/user/loginAction.ts b/apps/web/src/actions/user/loginAction.ts
+index ef2a4d7384..4327268a97 100644
+--- a/apps/web/src/actions/user/loginAction.ts
++++ b/apps/web/src/actions/user/loginAction.ts
+@@ -8,7 +8,7 @@ import { z } from 'zod'
+ 
+ import { errorHandlingProcedure } from '../procedures'
+ import { env } from '@latitude-data/env'
+-import { NotFoundError } from '@latitude-data/core/lib/errors'
++import { NotFoundError } from '@latitude-data/constants/errors'
+ import { setSession } from '$/services/auth/setSession'
+ 
+ export const loginAction = errorHandlingProcedure
+diff --git a/apps/web/src/actions/webhooks/create.ts b/apps/web/src/actions/webhooks/create.ts
+index be83945681..6cd1cff28d 100644
+--- a/apps/web/src/actions/webhooks/create.ts
++++ b/apps/web/src/actions/webhooks/create.ts
+@@ -3,7 +3,7 @@
+ import { z } from 'zod'
+ import { authProcedure } from '../procedures'
+ import { createWebhook } from '@latitude-data/core/services/webhooks/createWebhook'
+-import { BadRequestError } from '@latitude-data/core/lib/errors'
++import { BadRequestError } from '@latitude-data/constants/errors'
+ 
+ export const createWebhookAction = authProcedure
+   .createServerAction()
+diff --git a/apps/web/src/actions/webhooks/update.ts b/apps/web/src/actions/webhooks/update.ts
+index a44ed92ca7..ee3589e158 100644
+--- a/apps/web/src/actions/webhooks/update.ts
++++ b/apps/web/src/actions/webhooks/update.ts
+@@ -4,7 +4,7 @@ import { z } from 'zod'
+ import { authProcedure } from '../procedures'
+ import { updateWebhook } from '@latitude-data/core/services/webhooks/updateWebhook'
+ import { getWebhook } from '@latitude-data/core/services/webhooks/getWebhook'
+-import { BadRequestError } from '@latitude-data/core/lib/errors'
++import { BadRequestError } from '@latitude-data/constants/errors'
+ 
+ export const updateWebhookAction = authProcedure
+   .createServerAction()
+diff --git a/apps/web/src/app/(private)/_lib/createSdk.ts b/apps/web/src/app/(private)/_lib/createSdk.ts
+index 6f91313ea9..b911e59fd0 100644
+--- a/apps/web/src/app/(private)/_lib/createSdk.ts
++++ b/apps/web/src/app/(private)/_lib/createSdk.ts
+@@ -1,6 +1,6 @@
+ import { LogSources, Workspace } from '@latitude-data/core/browser'
+ import { compactObject } from '@latitude-data/core/lib/compactObject'
+-import { NotFoundError } from '@latitude-data/core/lib/errors'
++import { NotFoundError } from '@latitude-data/constants/errors'
+ import { Result } from '@latitude-data/core/lib/Result'
+ import { LatitudeApiKeysRepository } from '@latitude-data/core/repositories'
+ import { env } from '@latitude-data/env'
+diff --git a/apps/web/src/app/(public)/invitations/[token]/page.tsx b/apps/web/src/app/(public)/invitations/[token]/page.tsx
+index a1ca27520a..1f29352395 100644
+--- a/apps/web/src/app/(public)/invitations/[token]/page.tsx
++++ b/apps/web/src/app/(public)/invitations/[token]/page.tsx
+@@ -1,4 +1,4 @@
+-import { NotFoundError } from '@latitude-data/core/lib/errors'
++import { NotFoundError } from '@latitude-data/constants/errors'
+ import { Card, CardContent } from '@latitude-data/web-ui/atoms/Card'
+ import { FocusHeader } from '@latitude-data/web-ui/molecules/FocusHeader'
+ import buildMetatags from '$/app/_lib/buildMetatags'
+diff --git a/apps/web/src/app/api/exports/[uuid]/route.ts b/apps/web/src/app/api/exports/[uuid]/route.ts
+index 5b527b1b25..62c130f51e 100644
+--- a/apps/web/src/app/api/exports/[uuid]/route.ts
++++ b/apps/web/src/app/api/exports/[uuid]/route.ts
+@@ -3,7 +3,7 @@ import { diskFactory } from '@latitude-data/core/lib/disk'
+ import { authHandler } from '$/middlewares/authHandler'
+ import { errorHandler } from '$/middlewares/errorHandler'
+ import { Workspace } from '@latitude-data/core/browser'
+-import { BadRequestError, NotFoundError } from '@latitude-data/core/lib/errors'
++import { BadRequestError, NotFoundError } from '@latitude-data/constants/errors'
+ import { findByUuid } from '@latitude-data/core/data-access/exports/findByUuid'
+ import { env } from '@latitude-data/env'
+ 
+diff --git a/apps/web/src/app/api/webhooks/stripe/route.ts b/apps/web/src/app/api/webhooks/stripe/route.ts
+index 3f18c4ee07..bec7d3e80d 100644
+--- a/apps/web/src/app/api/webhooks/stripe/route.ts
++++ b/apps/web/src/app/api/webhooks/stripe/route.ts
+@@ -3,7 +3,7 @@ import Stripe from 'stripe'
+ import {
+   BadRequestError,
+   UnprocessableEntityError,
+-} from '@latitude-data/core/lib/errors'
++} from '@latitude-data/constants/errors'
+ import { env } from '@latitude-data/env'
+ import { handleSubscriptionUpdate } from '@latitude-data/core/services/billing/handleSubscriptionUpdate'
+ import { errorHandler } from '$/middlewares/errorHandler'
+diff --git a/apps/web/src/data-access/users.ts b/apps/web/src/data-access/users.ts
+index 7b08a2fd25..95a522fc8e 100644
+--- a/apps/web/src/data-access/users.ts
++++ b/apps/web/src/data-access/users.ts
+@@ -4,7 +4,7 @@ import {
+   unsafelyFindWorkspacesFromUser,
+   unsafelyGetUser,
+ } from '@latitude-data/core/data-access'
+-import { NotFoundError } from '@latitude-data/core/lib/errors'
++import { NotFoundError } from '@latitude-data/constants/errors'
+ import { Result } from '@latitude-data/core/lib/Result'
+ import { PromisedResult } from '@latitude-data/core/lib/Transaction'
+ import { users } from '@latitude-data/core/schema'
+diff --git a/apps/web/src/data-access/workspaces.ts b/apps/web/src/data-access/workspaces.ts
+index 211362f616..16ed14879c 100644
+--- a/apps/web/src/data-access/workspaces.ts
++++ b/apps/web/src/data-access/workspaces.ts
+@@ -1,5 +1,5 @@
+ import { unsafelyFindWorkspacesFromUser } from '@latitude-data/core/data-access'
+-import { NotFoundError } from '@latitude-data/core/lib/errors'
++import { NotFoundError } from '@latitude-data/constants/errors'
+ import { Result } from '@latitude-data/core/lib/Result'
+ 
+ export async function getFirstWorkspace({ userId }: { userId: string }) {
+diff --git a/apps/web/src/helpers/api/route.ts b/apps/web/src/helpers/api/route.ts
+index 4441b45c19..d42790e796 100644
+--- a/apps/web/src/helpers/api/route.ts
++++ b/apps/web/src/helpers/api/route.ts
+@@ -1,7 +1,7 @@
+ import {
+   LatitudeError,
+   UnprocessableEntityError,
+-} from '@latitude-data/core/lib/errors'
++} from '@latitude-data/constants/errors'
+ import { NextResponse } from 'next/server'
+ 
+ export default async function apiRoute(fn: () => any) {
+diff --git a/apps/web/src/middlewares/errorHandler.ts b/apps/web/src/middlewares/errorHandler.ts
+index 14a23a7770..1b0c95fb2d 100644
+--- a/apps/web/src/middlewares/errorHandler.ts
++++ b/apps/web/src/middlewares/errorHandler.ts
+@@ -1,6 +1,6 @@
+ import { debuglog } from 'util'
+ 
+-import { LatitudeError } from '@latitude-data/core/lib/errors'
++import { LatitudeError } from '@latitude-data/constants/errors'
+ import { env } from '@latitude-data/env'
+ import { captureException } from '$/helpers/captureException'
+ import { NextRequest, NextResponse } from 'next/server'
+diff --git a/packages/constants/package.json b/packages/constants/package.json
+index f5ff7337e7..aefb96e889 100644
+--- a/packages/constants/package.json
++++ b/packages/constants/package.json
+@@ -12,7 +12,7 @@
+   },
+   "exports": {
+     ".": "./src/index.ts",
+-    "./errors": "./src/errors.ts",
++    "./errors": "./src/errors/index.ts",
+     "./onboarding": "./src/onboarding.ts",
+     "./evaluations": "./src/evaluations/index.ts",
+     "./experiments": "./src/experiments.ts",
+diff --git a/packages/constants/src/errors/chainError.ts b/packages/constants/src/errors/chainError.ts
+new file mode 100644
+index 0000000000..30c41fe27d
+--- /dev/null
++++ b/packages/constants/src/errors/chainError.ts
+@@ -0,0 +1,47 @@
++import { UnprocessableEntityError } from './latitudeError'
++import {
++  RunErrorCodes,
++  RunErrorDetails,
++  LatitudeErrorDetails,
++} from './constants'
++export class ChainError<
++  T extends RunErrorCodes,
++  RunError = object,
++> extends UnprocessableEntityError {
++  errorCode: T
++  details: LatitudeErrorDetails
++  runError?: RunError
++
++  constructor({
++    message,
++    code,
++    details,
++    stack,
++  }: {
++    message: string
++    code: T
++    details?: RunErrorDetails<T>
++    stack?: string
++  }) {
++    const detailsWithCode = details
++      ? { ...details, errorCode: code }
++      : { errorCode: code }
++    super(message, detailsWithCode)
++
++    this.errorCode = code
++    this.details = detailsWithCode
++    this.stack = stack
++  }
++
++  get dbError(): RunError | undefined {
++    return this.runError
++  }
++
++  set dbError(error: RunError) {
++    this.runError = error
++  }
++
++  get code(): T {
++    return this.errorCode
++  }
++}
+diff --git a/packages/constants/src/errors.ts b/packages/constants/src/errors/constants.ts
+similarity index 95%
+rename from packages/constants/src/errors.ts
+rename to packages/constants/src/errors/constants.ts
+index cc91fc1954..1d52ef396f 100644
+--- a/packages/constants/src/errors.ts
++++ b/packages/constants/src/errors/constants.ts
+@@ -9,6 +9,10 @@ export enum LatitudeErrorCodes {
+   UnprocessableEntityError = 'UnprocessableEntityError',
+ }
+ 
++export type LatitudeErrorDetails = {
++  [key: string | number | symbol]: string[] | string | undefined
++}
++
+ // NOTE: If you add a new error code, please add it to the pg enum in models/runErrors.ts
+ export enum RunErrorCodes {
+   Unknown = 'unknown_error',
+diff --git a/packages/constants/src/errors/index.ts b/packages/constants/src/errors/index.ts
+new file mode 100644
+index 0000000000..341dfed157
+--- /dev/null
++++ b/packages/constants/src/errors/index.ts
+@@ -0,0 +1,3 @@
++export * from './constants'
++export * from './latitudeError'
++export * from './chainError'
+diff --git a/packages/constants/src/errors/latitudeError.ts b/packages/constants/src/errors/latitudeError.ts
+new file mode 100644
+index 0000000000..6aea4c73ad
+--- /dev/null
++++ b/packages/constants/src/errors/latitudeError.ts
+@@ -0,0 +1,83 @@
++import { LatitudeErrorCodes, LatitudeErrorDetails } from './constants'
++
++export class LatitudeError extends Error {
++  statusCode: number = 500
++  name: string = LatitudeErrorCodes.UnexpectedError
++  headers: Record<string, string> = {}
++
++  public details: LatitudeErrorDetails
++
++  constructor(message: string, details: LatitudeErrorDetails = {}) {
++    super(message)
++    this.details = details
++    this.name = this.constructor.name
++  }
++}
++
++export class ConflictError extends LatitudeError {
++  public statusCode = 409
++  public name = LatitudeErrorCodes.ConflictError
++}
++
++export class UnprocessableEntityError extends LatitudeError {
++  public statusCode = 422
++  public name = LatitudeErrorCodes.UnprocessableEntityError
++
++  constructor(message: string, details: LatitudeErrorDetails = {}) {
++    super(message, details)
++  }
++}
++
++export class NotFoundError extends LatitudeError {
++  public statusCode = 404
++  public name = LatitudeErrorCodes.NotFoundError
++}
++
++export class BadRequestError extends LatitudeError {
++  public statusCode = 400
++  public name = LatitudeErrorCodes.BadRequestError
++}
++
++export class ForbiddenError extends LatitudeError {
++  public statusCode = 403
++  public name = LatitudeErrorCodes.ForbiddenError
++}
++
++export class UnauthorizedError extends LatitudeError {
++  public statusCode = 401
++  public name = LatitudeErrorCodes.UnauthorizedError
++}
++export class RateLimitError extends LatitudeError {
++  public statusCode = 429
++  public name = LatitudeErrorCodes.RateLimitError
++
++  constructor(
++    message: string,
++    retryAfter?: number,
++    limit?: number,
++    remaining?: number,
++    resetTime?: number,
++  ) {
++    super(message)
++
++    this.headers = {}
++    if (retryAfter !== undefined) {
++      this.headers['Retry-After'] = retryAfter.toString()
++    }
++    if (limit !== undefined) {
++      this.headers['X-RateLimit-Limit'] = limit.toString()
++    }
++    if (remaining !== undefined) {
++      this.headers['X-RateLimit-Remaining'] = remaining.toString()
++    }
++    if (resetTime !== undefined) {
++      this.headers['X-RateLimit-Reset'] = resetTime.toString()
++    }
++  }
++}
++
++export const databaseErrorCodes = {
++  foreignKeyViolation: '23503',
++  uniqueViolation: '23505',
++  lockNotAvailable: '55P03',
++}
+diff --git a/packages/constants/src/events/events.ts b/packages/constants/src/events/events.ts
+index 968527b10a..ba0ac7f023 100644
+--- a/packages/constants/src/events/events.ts
++++ b/packages/constants/src/events/events.ts
+@@ -6,6 +6,7 @@ import {
+   StreamType,
+ } from '..'
+ import { FinishReason, LanguageModelUsage } from 'ai'
++import { ChainError, RunErrorCodes } from '../errors'
+ 
+ export enum ChainEventTypes {
+   ChainStarted = 'chain-started',
+@@ -76,7 +77,7 @@ export interface LatitudeChainCompletedEventData
+ 
+ export interface LatitudeChainErrorEventData extends GenericLatitudeEventData {
+   type: ChainEventTypes.ChainError
+-  error: Error
++  error: Error | ChainError<RunErrorCodes>
+ }
+ 
+ export interface LatitudeToolsRequestedEventData
+diff --git a/packages/core/src/data-access/evaluationAdvancedTemplates.ts b/packages/core/src/data-access/evaluationAdvancedTemplates.ts
+index 53b94b4215..002861bafa 100644
+--- a/packages/core/src/data-access/evaluationAdvancedTemplates.ts
++++ b/packages/core/src/data-access/evaluationAdvancedTemplates.ts
+@@ -2,7 +2,7 @@ import { asc, eq, getTableColumns, inArray } from 'drizzle-orm'
+ 
+ import { EvaluationTemplate, EvaluationTemplateWithCategory } from '../browser'
+ import { database } from '../client'
+-import { NotFoundError } from '../lib/errors'
++import { NotFoundError } from '@latitude-data/constants/errors'
+ import { Result, TypedResult } from '../lib/Result'
+ import {
+   evaluationAdvancedTemplates,
+diff --git a/packages/core/src/events/handlers/sendReferralInvitation.ts b/packages/core/src/events/handlers/sendReferralInvitation.ts
+index bd063bb935..3c6ceff943 100644
+--- a/packages/core/src/events/handlers/sendReferralInvitation.ts
++++ b/packages/core/src/events/handlers/sendReferralInvitation.ts
+@@ -1,7 +1,7 @@
+ import { unsafelyFindUserByEmail, unsafelyGetUser } from '../../data-access'
+ import { ReferralMailer } from '../../mailers'
+ import { SendReferralInvitationEvent } from '../events'
+-import { NotFoundError } from './../../lib/errors'
++import { NotFoundError } from '@latitude-data/constants/errors'
+ 
+ export const sendReferralInvitationJob = async ({
+   data: event,
+diff --git a/packages/core/src/jobs/job-definitions/documents/runDocumentAtCommitWithAutoToolResponses/index.test.ts b/packages/core/src/jobs/job-definitions/documents/runDocumentAtCommitWithAutoToolResponses/index.test.ts
+index 68d4477f95..58743ff232 100644
+--- a/packages/core/src/jobs/job-definitions/documents/runDocumentAtCommitWithAutoToolResponses/index.test.ts
++++ b/packages/core/src/jobs/job-definitions/documents/runDocumentAtCommitWithAutoToolResponses/index.test.ts
+@@ -13,8 +13,7 @@ import {
+ import * as runDoc from '../../../../services/commits/runDocumentAtCommit'
+ import { AutogenerateToolResponseCopilotData } from './getCopilotData'
+ import type { RunDocumentAtCommitWithAutoToolResponsesFn } from './index'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
+-import { ChainError } from '../../../../lib/chainStreamManager/ChainErrors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import { NotFoundError } from './../../../../lib/errors'
+ import { Result } from './../../../../lib/Result'
+ 
+diff --git a/packages/core/src/jobs/job-definitions/documents/runDocumentAtCommitWithAutoToolResponses/respondToToolCalls.test.ts b/packages/core/src/jobs/job-definitions/documents/runDocumentAtCommitWithAutoToolResponses/respondToToolCalls.test.ts
+index 9a688780e9..8f15d91c37 100644
+--- a/packages/core/src/jobs/job-definitions/documents/runDocumentAtCommitWithAutoToolResponses/respondToToolCalls.test.ts
++++ b/packages/core/src/jobs/job-definitions/documents/runDocumentAtCommitWithAutoToolResponses/respondToToolCalls.test.ts
+@@ -7,8 +7,7 @@ import * as factories from '../../../../tests/factories'
+ import { LogSources, Providers } from '@latitude-data/constants'
+ import * as chainCache from '../../../../services/chains/chainCache'
+ import * as runDoc from '../../../../services/commits/runDocumentAtCommit'
+-import { ChainError } from '../../../../lib/chainStreamManager/ChainErrors'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import { LatitudeError } from './../../../../lib/errors'
+ import { Result } from './../../../../lib/Result'
+ import { UnprocessableEntityError } from './../../../../lib/errors'
+diff --git a/packages/core/src/jobs/job-definitions/documents/runDocumentJob.test.ts b/packages/core/src/jobs/job-definitions/documents/runDocumentJob.test.ts
+index 6d17145d94..da38f14427 100644
+--- a/packages/core/src/jobs/job-definitions/documents/runDocumentJob.test.ts
++++ b/packages/core/src/jobs/job-definitions/documents/runDocumentJob.test.ts
+@@ -8,8 +8,7 @@ import * as factories from '../../../tests/factories'
+ import { mockToolRequestsCopilot } from '../../../tests/helpers'
+ import { WebsocketClient } from '../../../websockets/workers'
+ import * as utils from '../../utils/progressTracker'
+-import { ChainError } from '../../../lib/chainStreamManager/ChainErrors'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ 
+ const incrementErrorsMock = vi.hoisted(() => vi.fn())
+ 
+diff --git a/packages/core/src/jobs/job-definitions/evaluations/runEvaluationV2Job.test.ts b/packages/core/src/jobs/job-definitions/evaluations/runEvaluationV2Job.test.ts
+index 40df86bc3f..d45906ef2e 100644
+--- a/packages/core/src/jobs/job-definitions/evaluations/runEvaluationV2Job.test.ts
++++ b/packages/core/src/jobs/job-definitions/evaluations/runEvaluationV2Job.test.ts
+@@ -1,7 +1,7 @@
+ import { Job } from 'bullmq'
+ import { beforeEach, describe, expect, it, vi } from 'vitest'
+ 
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import {
+   Commit,
+   Dataset,
+@@ -12,7 +12,6 @@ import {
+ } from '../../../browser'
+ import { EvaluationV2, Providers } from '../../../constants'
+ import { Result } from '../../../lib/Result'
+-import { ChainError } from '../../../lib/chainStreamManager/ChainErrors'
+ import { UnprocessableEntityError } from '../../../lib/errors'
+ import * as evaluationsV2 from '../../../services/evaluationsV2/run'
+ import { completeExperiment } from '../../../services/experiments/complete'
+diff --git a/packages/core/src/jobs/job-definitions/experiments/runDocumentForExperimentJob.test.ts b/packages/core/src/jobs/job-definitions/experiments/runDocumentForExperimentJob.test.ts
+index 47df85d373..bd843d1957 100644
+--- a/packages/core/src/jobs/job-definitions/experiments/runDocumentForExperimentJob.test.ts
++++ b/packages/core/src/jobs/job-definitions/experiments/runDocumentForExperimentJob.test.ts
+@@ -4,8 +4,7 @@ import { Job } from 'bullmq'
+ import { beforeEach, describe, expect, it, vi } from 'vitest'
+ import { runDocumentForExperimentJob } from './runDocumentForExperimentJob'
+ import * as runDocumentAtCommitWithAutoToolResponsesModule from '../documents/runDocumentAtCommitWithAutoToolResponses'
+-import { ChainError } from '../../../lib/chainStreamManager/ChainErrors'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import * as shared from './shared'
+ import { completeExperiment } from '../../../services/experiments/complete'
+ 
+diff --git a/packages/core/src/lib/chainStreamManager/ChainErrors/index.ts b/packages/core/src/lib/chainStreamManager/ChainErrors/index.ts
+index 98a8289d72..b677b537d7 100644
+--- a/packages/core/src/lib/chainStreamManager/ChainErrors/index.ts
++++ b/packages/core/src/lib/chainStreamManager/ChainErrors/index.ts
+@@ -1,47 +1,9 @@
+-import { RunErrorCodes, RunErrorDetails } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ 
+ import { ErrorableEntity, RunError } from '../../../browser'
+-import { LatitudeErrorDetails, UnprocessableEntityError } from '../../errors'
+ import { createRunError } from '../../../services/runErrors/create'
+ import { isErrorRetryable } from '../../../services/evaluationsV2/run'
+ 
+-export class ChainError<
+-  T extends RunErrorCodes,
+-> extends UnprocessableEntityError {
+-  errorCode: T
+-  details: LatitudeErrorDetails
+-  runError?: RunError
+-
+-  constructor({
+-    message,
+-    code,
+-    details,
+-    stack,
+-  }: {
+-    message: string
+-    code: T
+-    details?: RunErrorDetails<T>
+-    stack?: string
+-  }) {
+-    const detailsWithCode = details
+-      ? { ...details, errorCode: code }
+-      : { errorCode: code }
+-    super(message, detailsWithCode)
+-
+-    this.errorCode = code
+-    this.details = detailsWithCode
+-    this.stack = stack
+-  }
+-
+-  get dbError(): RunError | undefined {
+-    return this.runError
+-  }
+-
+-  set dbError(error: RunError) {
+-    this.runError = error
+-  }
+-}
+-
+ export async function createChainRunError({
+   error,
+   errorableUuid,
+@@ -55,9 +17,12 @@ export async function createChainRunError({
+ }) {
+   if (!persistErrors || !errorableType) return error
+ 
+-  let chainError: ChainError<RunErrorCodes> = error as ChainError<RunErrorCodes>
++  let chainError: ChainError<RunErrorCodes, RunError> = error as ChainError<
++    RunErrorCodes,
++    RunError
++  >
+   if (!(error instanceof ChainError)) {
+-    chainError = new ChainError<RunErrorCodes.Unknown>({
++    chainError = new ChainError<RunErrorCodes.Unknown, RunError>({
+       ...error,
+       message: error.message,
+       stack: error.stack,
+diff --git a/packages/core/src/lib/chainStreamManager/ChainStreamConsumer/consumeStream.test.ts b/packages/core/src/lib/chainStreamManager/ChainStreamConsumer/consumeStream.test.ts
+index 86d816f910..a84f57076e 100644
+--- a/packages/core/src/lib/chainStreamManager/ChainStreamConsumer/consumeStream.test.ts
++++ b/packages/core/src/lib/chainStreamManager/ChainStreamConsumer/consumeStream.test.ts
+@@ -1,10 +1,9 @@
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import { Tool, LanguageModelUsage, TextStreamPart } from 'ai'
+ import { describe, expect, it } from 'vitest'
+ 
+ import { LegacyChainEvent, Providers, StreamType } from '../../../constants'
+ import { AIReturn } from '../../../services/ai'
+-import { ChainError } from '../ChainErrors'
+ import { consumeStream } from './consumeStream'
+ 
+ export class AsyncStreamIteable<T> extends ReadableStream<T> {
+diff --git a/packages/core/src/lib/chainStreamManager/ChainStreamConsumer/consumeStream.ts b/packages/core/src/lib/chainStreamManager/ChainStreamConsumer/consumeStream.ts
+index 887ed4ec98..def1d1d434 100644
+--- a/packages/core/src/lib/chainStreamManager/ChainStreamConsumer/consumeStream.ts
++++ b/packages/core/src/lib/chainStreamManager/ChainStreamConsumer/consumeStream.ts
+@@ -1,7 +1,7 @@
+ import { capitalize } from 'lodash-es'
+ 
+ import { APICallError, FinishReason, RetryError } from 'ai'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ 
+ import {
+   LegacyChainEvent,
+@@ -11,7 +11,6 @@ import {
+ } from '../../../constants'
+ import { streamToGenerator } from '../../streamToGenerator'
+ import { AIReturn } from '../../../services/ai'
+-import { ChainError } from '../ChainErrors'
+ import { ProviderData } from '@latitude-data/constants'
+ 
+ interface ConsumeStreamParams {
+@@ -19,10 +18,11 @@ interface ConsumeStreamParams {
+   controller: ReadableStreamDefaultController
+ }
+ 
++type NoRunError = object
++type PosibleErrorCode = RunErrorCodes.AIRunError | RunErrorCodes.RateLimit
++
+ interface ConsumeStreamResult {
+-  error?:
+-    | ChainError<RunErrorCodes.AIRunError>
+-    | ChainError<RunErrorCodes.RateLimit>
++  error?: ChainError<PosibleErrorCode, NoRunError>
+   finishReason: FinishReason
+ }
+ 
+@@ -30,10 +30,7 @@ export async function consumeStream({
+   controller,
+   result,
+ }: ConsumeStreamParams): Promise<ConsumeStreamResult> {
+-  let error:
+-    | ChainError<RunErrorCodes.AIRunError>
+-    | ChainError<RunErrorCodes.RateLimit>
+-    | undefined
++  let error: ChainError<PosibleErrorCode, NoRunError> | undefined
+   let finishReason: FinishReason = 'stop'
+ 
+   for await (const chunk of streamToGenerator<ProviderData>(
+@@ -56,7 +53,10 @@ export async function consumeStream({
+       finishReason = chunk.finishReason
+ 
+       if (chunk.finishReason === 'error') {
+-        error = createAIError('AI run finished with error')
++        error = createAIError(
++          'AI run finished with error',
++          RunErrorCodes.AIRunError,
++        )
+         break
+       }
+     }
+@@ -97,11 +97,9 @@ function enqueueChainEvent(
+ 
+ function createAIError(
+   message: string,
+-  code:
+-    | RunErrorCodes.AIRunError
+-    | RunErrorCodes.RateLimit = RunErrorCodes.AIRunError,
+-): ChainError<RunErrorCodes.AIRunError> | ChainError<RunErrorCodes.RateLimit> {
+-  return new ChainError({
++  code: PosibleErrorCode,
++): ChainError<PosibleErrorCode, NoRunError> {
++  return new ChainError<PosibleErrorCode, NoRunError>({
+     code,
+     message,
+   })
+diff --git a/packages/core/src/lib/chainStreamManager/ChainStreamConsumer/index.test.ts b/packages/core/src/lib/chainStreamManager/ChainStreamConsumer/index.test.ts
+index 6e0043e915..498ec994fa 100644
+--- a/packages/core/src/lib/chainStreamManager/ChainStreamConsumer/index.test.ts
++++ b/packages/core/src/lib/chainStreamManager/ChainStreamConsumer/index.test.ts
+@@ -1,5 +1,6 @@
+ import { ContentType, MessageRole } from '@latitude-data/compiler'
+ import {
++  ChainError,
+   LatitudeErrorCodes,
+   RunErrorCodes,
+ } from '@latitude-data/constants/errors'
+@@ -14,7 +15,6 @@ import {
+   StreamType,
+ } from '../../../constants'
+ import * as factories from '../../../tests/factories'
+-import { ChainError } from '../ChainErrors'
+ import { ValidatedChainStep } from '../../../services/chains/ChainValidator'
+ 
+ describe('ChainStreamConsumer', () => {
+diff --git a/packages/core/src/lib/chainStreamManager/ChainStreamConsumer/index.ts b/packages/core/src/lib/chainStreamManager/ChainStreamConsumer/index.ts
+index 8f818eec46..9c6e138504 100644
+--- a/packages/core/src/lib/chainStreamManager/ChainStreamConsumer/index.ts
++++ b/packages/core/src/lib/chainStreamManager/ChainStreamConsumer/index.ts
+@@ -1,4 +1,4 @@
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ 
+ import {
+   LegacyChainEvent,
+@@ -8,7 +8,6 @@ import {
+   StreamEventTypes,
+   StreamType,
+ } from '../../../constants'
+-import { ChainError } from '../ChainErrors'
+ import { ValidatedChainStep } from '../../../services/chains/ChainValidator'
+ import { ValidatedAgentStep } from '../../../services/agents/AgentStepValidator'
+ 
+diff --git a/packages/core/src/lib/chainStreamManager/checkValidStream/index.ts b/packages/core/src/lib/chainStreamManager/checkValidStream/index.ts
+index bf2d42660f..24c39dfe3b 100644
+--- a/packages/core/src/lib/chainStreamManager/checkValidStream/index.ts
++++ b/packages/core/src/lib/chainStreamManager/checkValidStream/index.ts
+@@ -1,6 +1,5 @@
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ 
+-import { ChainError } from '../ChainErrors'
+ import { Result } from '../../Result'
+ 
+ export function checkValidStream({ type }: { type: 'text' | 'object' }) {
+diff --git a/packages/core/src/lib/chainStreamManager/index.ts b/packages/core/src/lib/chainStreamManager/index.ts
+index e995464fac..38ceed5963 100644
+--- a/packages/core/src/lib/chainStreamManager/index.ts
++++ b/packages/core/src/lib/chainStreamManager/index.ts
+@@ -18,8 +18,7 @@ import { streamAIResponse } from './step/streamAIResponse'
+ import type { PromptSource } from '../../constants'
+ import { buildMessagesFromResponse } from '../../helpers'
+ import { FinishReason, LanguageModelUsage } from 'ai'
+-import { ChainError } from './ChainErrors'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { RunErrorCodes, ChainError } from '@latitude-data/constants/errors'
+ import { IntegrationDto, ProviderApiKey, Workspace } from '../../browser'
+ import { resolveToolsFromConfig } from './resolveTools'
+ import { omit } from 'lodash-es'
+@@ -387,6 +386,7 @@ export class ChainStreamManager {
+       error: {
+         name: error.name,
+         message: error.message,
++        details: error.details,
+         stack: error.stack,
+       },
+     })
+diff --git a/packages/core/src/lib/errors.ts b/packages/core/src/lib/errors.ts
+index e370d6acbc..59836fba13 100644
+--- a/packages/core/src/lib/errors.ts
++++ b/packages/core/src/lib/errors.ts
+@@ -1,87 +1 @@
+-import { LatitudeErrorCodes } from '@latitude-data/constants/errors'
+-
+-export type LatitudeErrorDetails = {
+-  [key: string | number | symbol]: string[] | string | undefined
+-}
+-
+-export class LatitudeError extends Error {
+-  statusCode: number = 500
+-  name: string = LatitudeErrorCodes.UnexpectedError
+-  headers: Record<string, string> = {}
+-
+-  public details: LatitudeErrorDetails
+-
+-  constructor(message: string, details: LatitudeErrorDetails = {}) {
+-    super(message)
+-    this.details = details
+-    this.name = this.constructor.name
+-  }
+-}
+-
+-export class ConflictError extends LatitudeError {
+-  public statusCode = 409
+-  public name = LatitudeErrorCodes.ConflictError
+-}
+-
+-export class UnprocessableEntityError extends LatitudeError {
+-  public statusCode = 422
+-  public name = LatitudeErrorCodes.UnprocessableEntityError
+-
+-  constructor(message: string, details: LatitudeErrorDetails = {}) {
+-    super(message, details)
+-  }
+-}
+-
+-export class NotFoundError extends LatitudeError {
+-  public statusCode = 404
+-  public name = LatitudeErrorCodes.NotFoundError
+-}
+-
+-export class BadRequestError extends LatitudeError {
+-  public statusCode = 400
+-  public name = LatitudeErrorCodes.BadRequestError
+-}
+-
+-export class ForbiddenError extends LatitudeError {
+-  public statusCode = 403
+-  public name = LatitudeErrorCodes.ForbiddenError
+-}
+-
+-export class UnauthorizedError extends LatitudeError {
+-  public statusCode = 401
+-  public name = LatitudeErrorCodes.UnauthorizedError
+-}
+-export class RateLimitError extends LatitudeError {
+-  public statusCode = 429
+-  public name = LatitudeErrorCodes.RateLimitError
+-
+-  constructor(
+-    message: string,
+-    retryAfter?: number,
+-    limit?: number,
+-    remaining?: number,
+-    resetTime?: number,
+-  ) {
+-    super(message)
+-
+-    this.headers = {}
+-    if (retryAfter !== undefined) {
+-      this.headers['Retry-After'] = retryAfter.toString()
+-    }
+-    if (limit !== undefined) {
+-      this.headers['X-RateLimit-Limit'] = limit.toString()
+-    }
+-    if (remaining !== undefined) {
+-      this.headers['X-RateLimit-Remaining'] = remaining.toString()
+-    }
+-    if (resetTime !== undefined) {
+-      this.headers['X-RateLimit-Reset'] = resetTime.toString()
+-    }
+-  }
+-}
+-
+-export const databaseErrorCodes = {
+-  foreignKeyViolation: '23503',
+-  uniqueViolation: '23505',
+-  lockNotAvailable: '55P03',
+-}
++export * from '@latitude-data/constants/errors'
+diff --git a/packages/core/src/mailers/mailers/mailers/documentEmailTrigger/DocumentTriggerMailer.ts b/packages/core/src/mailers/mailers/mailers/documentEmailTrigger/DocumentTriggerMailer.ts
+index a5d52994b1..4fa0e2f20a 100644
+--- a/packages/core/src/mailers/mailers/mailers/documentEmailTrigger/DocumentTriggerMailer.ts
++++ b/packages/core/src/mailers/mailers/mailers/documentEmailTrigger/DocumentTriggerMailer.ts
+@@ -6,7 +6,7 @@ import { TypedResult } from '../../../../lib/Result'
+ import Mailer from '../../Mailer'
+ import type { AssistantMessage } from '@latitude-data/compiler'
+ import DocumentTriggerResponseMail from '../../../emails/documentTrigger/DocumentTriggerResponseMail'
+-import { LatitudeError } from './../../../../lib/errors'
++import { LatitudeError } from '@latitude-data/constants/errors'
+ 
+ export class DocumentTriggerMailer extends Mailer {
+   result: TypedResult<AssistantMessage, LatitudeError>
+diff --git a/packages/core/src/repositories/repository.ts b/packages/core/src/repositories/repository.ts
+index 43eeefec42..c8003e3298 100644
+--- a/packages/core/src/repositories/repository.ts
++++ b/packages/core/src/repositories/repository.ts
+@@ -2,7 +2,7 @@ import { ColumnsSelection, eq, inArray } from 'drizzle-orm'
+ import { PgSelect, SubqueryWithSelection } from 'drizzle-orm/pg-core'
+ 
+ import { database } from '../client'
+-import { NotFoundError } from '../lib/errors'
++import { NotFoundError } from '@latitude-data/constants/errors'
+ import { Result } from '../lib/Result'
+ 
+ export type QueryOptions = {
+diff --git a/packages/core/src/services/agents/AgentStepValidator/index.ts b/packages/core/src/services/agents/AgentStepValidator/index.ts
+index 0080524966..c200f75bd5 100644
+--- a/packages/core/src/services/agents/AgentStepValidator/index.ts
++++ b/packages/core/src/services/agents/AgentStepValidator/index.ts
+@@ -5,12 +5,11 @@ import {
+   Message,
+   MessageRole,
+ } from '@latitude-data/compiler'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import { JSONSchema7 } from 'json-schema'
+ import { z } from 'zod'
+ 
+ import { applyProviderRules, ProviderApiKey, Workspace } from '../../../browser'
+-import { ChainError } from '../../../lib/chainStreamManager/ChainErrors'
+ import { checkFreeProviderQuota } from '../../chains/checkFreeProviderQuota'
+ import { CachedApiKeys } from '../../chains/run'
+ import { AGENT_RETURN_TOOL_NAME } from '@latitude-data/constants'
+diff --git a/packages/core/src/services/agents/run.test.ts b/packages/core/src/services/agents/run.test.ts
+new file mode 100644
+index 0000000000..47a76837d7
+--- /dev/null
++++ b/packages/core/src/services/agents/run.test.ts
+@@ -0,0 +1,76 @@
++import { describe, it, expect, vi, beforeEach } from 'vitest'
++import { runAgent } from './run'
++import { ChainEventTypes } from '@latitude-data/constants'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
++import { ErrorableEntity } from '../../constants'
++
++vi.mock('uuid')
++
++vi.mock('../../lib/generateUUID', () => ({
++  generateUUIDIdentifier: vi.fn(() => 'mock-uuid'),
++}))
++
++const mockedRunChain = vi.hoisted(() => vi.fn())
++vi.mock('../chains/run', () => ({
++  runChain: mockedRunChain,
++}))
++
++function makeChainResult(
++  events: any[] = [],
++  conversationConfig = {},
++  messages = [],
++) {
++  return {
++    stream: {
++      getReader: () => {
++        let i = 0
++        return {
++          read: async () => {
++            if (i < events.length) {
++              return { done: false, value: events[i++] }
++            }
++            return { done: true, value: undefined }
++          },
++        }
++      },
++    },
++    conversation: Promise.resolve({ config: conversationConfig }),
++    messages: Promise.resolve(messages),
++    rawText: 'some raw text',
++  }
++}
++
++describe('runAgent', () => {
++  beforeEach(() => {
++    vi.clearAllMocks()
++  })
++
++  it('returns a ChainError when prompt compilation fails', async () => {
++    const chainError = new ChainError({
++      message: 'Prompt failed',
++      code: RunErrorCodes.ChainCompileError,
++    })
++
++    mockedRunChain.mockReturnValueOnce(
++      makeChainResult([
++        { data: { type: ChainEventTypes.ChainError, error: chainError } },
++      ]),
++    )
++
++    const result = runAgent({
++      workspace: {},
++      providersMap: {},
++      source: {},
++      promptlVersion: '1',
++      chain: {},
++      globalConfig: {},
++      errorableType: ErrorableEntity.DocumentLog,
++      messages: [],
++      newMessages: [],
++      generateUUID: () => '12345678-1234-1234-1234-123456789012',
++    } as any)
++    const error = await result.error
++
++    expect(error).toBeInstanceOf(ChainError)
++  })
++})
+diff --git a/packages/core/src/services/agents/run.ts b/packages/core/src/services/agents/run.ts
+index 3e084864cc..b3ff89834f 100644
+--- a/packages/core/src/services/agents/run.ts
++++ b/packages/core/src/services/agents/run.ts
+@@ -5,6 +5,7 @@ import { runAgentStep } from './runStep'
+ import { deleteCachedChain } from '../chains/chainCache'
+ import { ChainStreamManager } from '../../lib/chainStreamManager'
+ import { ChainEventTypes } from '@latitude-data/constants'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ 
+ export function runAgent<T extends boolean, C extends SomeChain>({
+   workspace,
+@@ -65,7 +66,16 @@ export function runAgent<T extends boolean, C extends SomeChain>({
+ 
+       // Handle chain-finishing events
+       if (value.data.type === ChainEventTypes.ChainError) {
+-        throw value.data.error
++        // Serialized error is not a ChainError but at this point
++        // we throw the error converted again into a ChainError so the gateway can
++        // catch it with all the details
++        const streamError = value.data.error as ChainError<RunErrorCodes>
++        throw new ChainError({
++          message: streamError.message,
++          code: streamError.code,
++          // @ts-ignore
++          details: streamError.details,
++        })
+       }
+       if (value.data.type === ChainEventTypes.ChainCompleted) {
+         // Ignore the ChainCompleted event
+diff --git a/packages/core/src/services/agents/runStep/index.ts b/packages/core/src/services/agents/runStep/index.ts
+index eef73089a6..0965b496bd 100644
+--- a/packages/core/src/services/agents/runStep/index.ts
++++ b/packages/core/src/services/agents/runStep/index.ts
+@@ -7,8 +7,7 @@ import {
+ import { CachedApiKeys, stepLimitExceededErrorMessage } from '../../chains/run'
+ import { Message } from '@latitude-data/compiler'
+ import { validateAgentStep, ValidatedAgentStep } from '../AgentStepValidator'
+-import { ChainError } from '../../../lib/chainStreamManager/ChainErrors'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import { ChainStreamManager } from '../../../lib/chainStreamManager'
+ import {
+   ABSOLUTE_MAX_STEPS,
+diff --git a/packages/core/src/services/ai/buildTools/index.ts b/packages/core/src/services/ai/buildTools/index.ts
+index 133ce7b758..29dd4b65c5 100644
+--- a/packages/core/src/services/ai/buildTools/index.ts
++++ b/packages/core/src/services/ai/buildTools/index.ts
+@@ -1,7 +1,6 @@
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import { Tool, jsonSchema } from 'ai'
+ import { compactObject } from '../../../lib/compactObject'
+-import { ChainError } from '../../../lib/chainStreamManager/ChainErrors'
+ import { VercelTools } from '@latitude-data/constants'
+ import { Result } from './../../../lib/Result'
+ 
+diff --git a/packages/core/src/services/ai/handleError.ts b/packages/core/src/services/ai/handleError.ts
+index cf7e4e2501..930dc3d320 100644
+--- a/packages/core/src/services/ai/handleError.ts
++++ b/packages/core/src/services/ai/handleError.ts
+@@ -1,8 +1,7 @@
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import { APICallError } from 'ai'
+ 
+ import { Result } from '../../lib/Result'
+-import { ChainError } from '../../lib/chainStreamManager/ChainErrors'
+ 
+ export function handleAICallAPIError(e: unknown) {
+   const isApiError = APICallError.isInstance(e)
+diff --git a/packages/core/src/services/ai/helpers.test.ts b/packages/core/src/services/ai/helpers.test.ts
+index 59c6a155ec..6eefa2a974 100644
+--- a/packages/core/src/services/ai/helpers.test.ts
++++ b/packages/core/src/services/ai/helpers.test.ts
+@@ -3,8 +3,7 @@ import * as factories from '../../tests/factories'
+ import { Workspace, User, Providers } from '../../browser'
+ import { createProvider as createProviderGlobal } from './helpers'
+ import { Result } from '../../lib/Result'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
+-import { ChainError } from '../../lib/chainStreamManager/ChainErrors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ 
+ let workspace: Workspace
+ let user: User
+diff --git a/packages/core/src/services/ai/helpers.ts b/packages/core/src/services/ai/helpers.ts
+index 74e8655ec1..8886dc4126 100644
+--- a/packages/core/src/services/ai/helpers.ts
++++ b/packages/core/src/services/ai/helpers.ts
+@@ -16,11 +16,10 @@ import { createXai, XaiProvider } from '@ai-sdk/xai'
+ import { createDeepSeek, DeepSeekProvider } from '@ai-sdk/deepseek'
+ import { createPerplexity, PerplexityProvider } from '@ai-sdk/perplexity'
+ import { type Message, MessageRole } from '@latitude-data/compiler'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ 
+ import { Providers } from '../../constants'
+ import { Result, TypedResult } from '../../lib/Result'
+-import { ChainError } from '../../lib/chainStreamManager/ChainErrors'
+ 
+ import { PartialPromptConfig } from '@latitude-data/constants'
+ import type { ModelCost } from './estimateCost'
+diff --git a/packages/core/src/services/ai/index.test.ts b/packages/core/src/services/ai/index.test.ts
+index a1b3b5630b..fdfefea4e3 100644
+--- a/packages/core/src/services/ai/index.test.ts
++++ b/packages/core/src/services/ai/index.test.ts
+@@ -1,10 +1,9 @@
+ import { ContentType, type Message, MessageRole } from '@latitude-data/compiler'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import { APICallError } from 'ai'
+ import { describe, expect, it, vi } from 'vitest'
+ 
+ import { ProviderApiKey, Providers } from '../../browser'
+-import { ChainError } from '../../lib/chainStreamManager/ChainErrors'
+ import { ai } from './index'
+ 
+ const PROVIDER_PAYLOAD: ProviderApiKey = {
+diff --git a/packages/core/src/services/ai/index.ts b/packages/core/src/services/ai/index.ts
+index eafa1bf541..c66137b869 100644
+--- a/packages/core/src/services/ai/index.ts
++++ b/packages/core/src/services/ai/index.ts
+@@ -1,7 +1,7 @@
+ import { omit } from 'lodash-es'
+ 
+ import type { Message } from '@latitude-data/compiler'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import {
+   CoreMessage,
+   jsonSchema,
+@@ -17,7 +17,6 @@ import {
+ import { JSONSchema7 } from 'json-schema'
+ 
+ import { ProviderApiKey, StreamType } from '../../browser'
+-import { ChainError } from '../../lib/chainStreamManager/ChainErrors'
+ import { buildTools } from './buildTools'
+ import { handleAICallAPIError } from './handleError'
+ import { createProvider } from './helpers'
+diff --git a/packages/core/src/services/chains/ChainValidator/index.ts b/packages/core/src/services/chains/ChainValidator/index.ts
+index 1749b29914..9abd921199 100644
+--- a/packages/core/src/services/chains/ChainValidator/index.ts
++++ b/packages/core/src/services/chains/ChainValidator/index.ts
+@@ -4,13 +4,12 @@ import {
+   Chain as LegacyChain,
+   Message,
+ } from '@latitude-data/compiler'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import { JSONSchema7 } from 'json-schema'
+ import { Chain as PromptlChain, Message as PromptlMessage } from 'promptl-ai'
+ import { z } from 'zod'
+ 
+ import { applyProviderRules, ProviderApiKey, Workspace } from '../../../browser'
+-import { ChainError } from '../../../lib/chainStreamManager/ChainErrors'
+ import { checkFreeProviderQuota } from '../checkFreeProviderQuota'
+ import { CachedApiKeys } from '../run'
+ import { Result } from './../../../lib/Result'
+@@ -19,6 +18,7 @@ import {
+   azureConfig,
+   LatitudePromptConfig,
+ } from '@latitude-data/constants/latitudePromptSchema'
++import { CompileError as PromptlCompileError } from 'promptl-ai'
+ 
+ type SomeChain = LegacyChain | PromptlChain
+ 
+@@ -128,7 +128,10 @@ const safeChain = async ({
+       conversation: { messages, config },
+     })
+   } catch (e) {
+-    const error = e as CompileError
++    const error = e as PromptlCompileError
++    const isPromptlCompileError = error instanceof PromptlCompileError
++    const isOldCompileError = error instanceof CompileError
++    const isCompileError = isPromptlCompileError || isOldCompileError
+     return Result.error(
+       new ChainError({
+         message: `Error validating chain:\n ${error.message}`,
+@@ -136,6 +139,12 @@ const safeChain = async ({
+         details: {
+           compileCode: error.code ?? 'unknown_compile_error',
+           message: error.message,
++          ...(isCompileError
++            ? {
++                compileCode: error.code,
++                frame: error.frame,
++              }
++            : {}),
+         },
+       }),
+     )
+diff --git a/packages/core/src/services/chains/checkFreeProviderQuota/index.test.ts b/packages/core/src/services/chains/checkFreeProviderQuota/index.test.ts
+index 0c0ca870ed..9e151718a1 100644
+--- a/packages/core/src/services/chains/checkFreeProviderQuota/index.test.ts
++++ b/packages/core/src/services/chains/checkFreeProviderQuota/index.test.ts
+@@ -1,11 +1,10 @@
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import { beforeEach, describe, expect, it } from 'vitest'
+ 
+ import { ProviderApiKey, Providers, Workspace } from '../../../browser'
+ import { cache } from '../../../cache'
+ import * as factories from '../../../tests/factories'
+ import { buildFreeRunCacheKey, getFreeRuns } from '../../freeRunsManager'
+-import { ChainError } from '../../../lib/chainStreamManager/ChainErrors'
+ import { checkFreeProviderQuota } from './index'
+ import { Result } from './../../../lib/Result'
+ 
+diff --git a/packages/core/src/services/chains/checkFreeProviderQuota/index.ts b/packages/core/src/services/chains/checkFreeProviderQuota/index.ts
+index b0c7bdd7be..b8cc65a222 100644
+--- a/packages/core/src/services/chains/checkFreeProviderQuota/index.ts
++++ b/packages/core/src/services/chains/checkFreeProviderQuota/index.ts
+@@ -1,4 +1,4 @@
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import { env } from '@latitude-data/env'
+ 
+ import {
+@@ -8,7 +8,6 @@ import {
+   Workspace,
+ } from '../../../browser'
+ import { incrFreeRuns } from '../../freeRunsManager'
+-import { ChainError } from '../../../lib/chainStreamManager/ChainErrors'
+ import { Result } from './../../../lib/Result'
+ 
+ export async function checkFreeProviderQuota({
+diff --git a/packages/core/src/services/chains/run-errors.test.ts b/packages/core/src/services/chains/run-errors.test.ts
+index 145502e315..f5244ef7fc 100644
+--- a/packages/core/src/services/chains/run-errors.test.ts
++++ b/packages/core/src/services/chains/run-errors.test.ts
+@@ -4,7 +4,7 @@ import {
+   createChain,
+   MessageRole,
+ } from '@latitude-data/compiler'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import { TextStreamPart } from 'ai'
+ import { beforeEach, describe, expect, it, vi } from 'vitest'
+ 
+@@ -18,7 +18,6 @@ import {
+ import { Result } from '../../lib/Result'
+ import * as factories from '../../tests/factories'
+ import * as aiModule from '../ai'
+-import { ChainError } from '../../lib/chainStreamManager/ChainErrors'
+ import {
+   AsyncStreamIteable,
+   PARTIAL_FINISH_CHUNK,
+@@ -281,6 +280,12 @@ describe('run chain error handling', () => {
+       details: {
+         errorCode: RunErrorCodes.ChainCompileError,
+         compileCode: 'unknown-tag',
++        frame: `4:         model: gpt-4o-mini
++5:         ---
++6:         <ref>NOT VALID TAG</ref>
++
++            ^~~~~~~~~~~~~~~~~~~~~~~~
++7:       `,
+         message: "Unknown tag: 'ref'",
+       },
+       createdAt: expect.any(Date),
+diff --git a/packages/core/src/services/chains/run.ts b/packages/core/src/services/chains/run.ts
+index 3ced5ad7f3..6697f814f6 100644
+--- a/packages/core/src/services/chains/run.ts
++++ b/packages/core/src/services/chains/run.ts
+@@ -3,7 +3,7 @@ import {
+   Chain as LegacyChain,
+   Message,
+ } from '@latitude-data/compiler'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import { Chain as PromptlChain } from 'promptl-ai'
+ 
+ import { ProviderApiKey, Workspace } from '../../browser'
+@@ -15,10 +15,7 @@ import {
+   StreamType,
+ } from '../../constants'
+ import { generateUUIDIdentifier } from '../../lib/generateUUID'
+-import {
+-  ChainError,
+-  createChainRunError,
+-} from '../../lib/chainStreamManager/ChainErrors'
++import { createChainRunError } from '../../lib/chainStreamManager/ChainErrors'
+ import { ConfigOverrides } from './ChainValidator'
+ import { runStep } from './runStep'
+ import { ChainStreamManager } from '../../lib/chainStreamManager'
+diff --git a/packages/core/src/services/chains/runStep/index.ts b/packages/core/src/services/chains/runStep/index.ts
+index 558ce0489c..8ceb35c9be 100644
+--- a/packages/core/src/services/chains/runStep/index.ts
++++ b/packages/core/src/services/chains/runStep/index.ts
+@@ -7,8 +7,7 @@ import {
+   ValidatedChainStep,
+ } from '../ChainValidator'
+ import { CachedApiKeys, SomeChain, stepLimitExceededErrorMessage } from '../run'
+-import { ChainError } from '../../../lib/chainStreamManager/ChainErrors'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import { buildMessagesFromResponse, Workspace } from '../../../browser'
+ import { cacheChain } from '../chainCache'
+ import { ChainStreamManager } from '../../../lib/chainStreamManager'
+diff --git a/packages/core/src/services/commits/RunDocumentChecker/index.ts b/packages/core/src/services/commits/RunDocumentChecker/index.ts
+index 2755bd428c..90c8cf280a 100644
+--- a/packages/core/src/services/commits/RunDocumentChecker/index.ts
++++ b/packages/core/src/services/commits/RunDocumentChecker/index.ts
+@@ -3,7 +3,7 @@ import {
+   readMetadata,
+   type ReferencePromptFn,
+ } from '@latitude-data/compiler'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import {
+   Adapters,
+   isPromptLFile,
+@@ -14,7 +14,6 @@ import {
+ } from 'promptl-ai'
+ 
+ import { DocumentVersion, ErrorableEntity } from '../../../browser'
+-import { ChainError } from '../../../lib/chainStreamManager/ChainErrors'
+ import { createRunError } from '../../runErrors/create'
+ import { BadRequestError } from './../../../lib/errors'
+ import { ErrorResult } from './../../../lib/Result'
+diff --git a/packages/core/src/services/documentLogs/addMessages/addChatMessage/index.ts b/packages/core/src/services/documentLogs/addMessages/addChatMessage/index.ts
+index 7f3c001bca..3a9535dd43 100644
+--- a/packages/core/src/services/documentLogs/addMessages/addChatMessage/index.ts
++++ b/packages/core/src/services/documentLogs/addMessages/addChatMessage/index.ts
+@@ -1,5 +1,5 @@
+ import type { Message } from '@latitude-data/compiler'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ 
+ import {
+   buildConversation,
+@@ -11,7 +11,6 @@ import {
+   PromptSource,
+ } from '../../../../browser'
+ import { unsafelyFindProviderApiKey } from '../../../../data-access'
+-import { ChainError } from '../../../../lib/chainStreamManager/ChainErrors'
+ import { checkFreeProviderQuota } from '../../../chains/checkFreeProviderQuota'
+ import serializeProviderLog from '../../../providerLogs/serialize'
+ import { ChainStreamManager } from '../../../../lib/chainStreamManager'
+diff --git a/packages/core/src/services/documentTriggers/update.ts b/packages/core/src/services/documentTriggers/update.ts
+index a1b259fac0..efa95b42b4 100644
+--- a/packages/core/src/services/documentTriggers/update.ts
++++ b/packages/core/src/services/documentTriggers/update.ts
+@@ -4,7 +4,7 @@ import { documentTriggers } from '../../schema'
+ import { database } from '../../client'
+ import { and, eq } from 'drizzle-orm'
+ import { buildConfiguration } from './helpers/buildConfiguration'
+-import { LatitudeError } from './../../lib/errors'
++import { LatitudeError } from '@latitude-data/constants/errors'
+ import Transaction, { PromisedResult } from './../../lib/Transaction'
+ import { Result } from './../../lib/Result'
+ 
+diff --git a/packages/core/src/services/evaluationsV2/llm/index.ts b/packages/core/src/services/evaluationsV2/llm/index.ts
+index 74c9f64ee1..01cdcedaf4 100644
+--- a/packages/core/src/services/evaluationsV2/llm/index.ts
++++ b/packages/core/src/services/evaluationsV2/llm/index.ts
+@@ -1,3 +1,4 @@
++import { ChainError } from '@latitude-data/constants/errors'
+ import {
+   ErrorableEntity,
+   EvaluationResultValue,
+@@ -6,7 +7,6 @@ import {
+   LlmEvaluationSpecification as specification,
+ } from '../../../browser'
+ import { database, Database } from '../../../client'
+-import { ChainError } from '../../../lib/chainStreamManager/ChainErrors'
+ import { BadRequestError } from '../../../lib/errors'
+ import { Result } from '../../../lib/Result'
+ import { ProviderApiKeysRepository } from '../../../repositories'
+diff --git a/packages/core/src/services/evaluationsV2/llm/shared.test.ts b/packages/core/src/services/evaluationsV2/llm/shared.test.ts
+index 87a210fd31..a5a435f996 100644
+--- a/packages/core/src/services/evaluationsV2/llm/shared.test.ts
++++ b/packages/core/src/services/evaluationsV2/llm/shared.test.ts
+@@ -1,5 +1,5 @@
+ import { AGENT_RETURN_TOOL_NAME } from '@latitude-data/constants'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import { beforeEach, describe, expect, it, vi } from 'vitest'
+ import {
+   EvaluationType,
+@@ -12,7 +12,6 @@ import {
+   Providers,
+   Workspace,
+ } from '../../../browser'
+-import { ChainError } from '../../../lib/chainStreamManager/ChainErrors'
+ import { generateUUIDIdentifier } from '../../../lib/generateUUID'
+ import * as factories from '../../../tests/factories'
+ import * as agents from '../../agents/run'
+diff --git a/packages/core/src/services/evaluationsV2/llm/shared.ts b/packages/core/src/services/evaluationsV2/llm/shared.ts
+index 27572398d3..a96664a31f 100644
+--- a/packages/core/src/services/evaluationsV2/llm/shared.ts
++++ b/packages/core/src/services/evaluationsV2/llm/shared.ts
+@@ -4,7 +4,7 @@ import {
+   StreamType,
+ } from '@latitude-data/constants'
+ import { LatitudePromptConfig } from '@latitude-data/constants/latitudePromptSchema'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import { Adapters, Chain as PromptlChain, scan } from 'promptl-ai'
+ import { z } from 'zod'
+ import { zodToJsonSchema } from 'zod-to-json-schema'
+@@ -20,7 +20,6 @@ import {
+   Workspace,
+ } from '../../../browser'
+ import { database, Database } from '../../../client'
+-import { ChainError } from '../../../lib/chainStreamManager/ChainErrors'
+ import { Result } from '../../../lib/Result'
+ import { ProviderLogsRepository } from '../../../repositories'
+ import { runAgent } from '../../agents/run'
+diff --git a/packages/core/src/services/evaluationsV2/run.test.ts b/packages/core/src/services/evaluationsV2/run.test.ts
+index 5f432125cd..4ac6776017 100644
+--- a/packages/core/src/services/evaluationsV2/run.test.ts
++++ b/packages/core/src/services/evaluationsV2/run.test.ts
+@@ -1,5 +1,5 @@
+ import { ContentType, MessageRole } from '@latitude-data/compiler'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import { beforeEach, describe, expect, it, MockInstance, vi } from 'vitest'
+ import {
+   Commit,
+@@ -20,7 +20,6 @@ import {
+ } from '../../browser'
+ import { publisher } from '../../events/publisher'
+ import * as helpers from '../../helpers'
+-import { ChainError } from '../../lib/chainStreamManager/ChainErrors'
+ import { BadRequestError, UnprocessableEntityError } from '../../lib/errors'
+ import * as factories from '../../tests/factories'
+ import serializeProviderLog from '../providerLogs/serialize'
+diff --git a/packages/core/src/services/evaluationsV2/run.ts b/packages/core/src/services/evaluationsV2/run.ts
+index 45f2d71c3f..7b01102d81 100644
+--- a/packages/core/src/services/evaluationsV2/run.ts
++++ b/packages/core/src/services/evaluationsV2/run.ts
+@@ -1,4 +1,4 @@
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import {
+   buildConversation,
+   Commit,
+@@ -16,7 +16,6 @@ import {
+ } from '../../browser'
+ import { database, Database } from '../../client'
+ import { publisher } from '../../events/publisher'
+-import { ChainError } from '../../lib/chainStreamManager/ChainErrors'
+ import { BadRequestError, UnprocessableEntityError } from '../../lib/errors'
+ import { generateUUIDIdentifier } from '../../lib/generateUUID'
+ import { Result } from '../../lib/Result'
+diff --git a/packages/core/src/services/integrations/McpClient/McpClientManager.ts b/packages/core/src/services/integrations/McpClient/McpClientManager.ts
+index 7e5f51a72f..68b5538eaa 100644
+--- a/packages/core/src/services/integrations/McpClient/McpClientManager.ts
++++ b/packages/core/src/services/integrations/McpClient/McpClientManager.ts
+@@ -12,8 +12,7 @@ import {
+ } from './utils'
+ import { publisher } from '../../../events/publisher'
+ import { ChainStreamManager } from '../../../lib/chainStreamManager'
+-import { RunErrorCodes } from '@latitude-data/constants/errors'
+-import { ChainError } from '../../../lib/chainStreamManager/ChainErrors'
++import { ChainError, RunErrorCodes } from '@latitude-data/constants/errors'
+ import { maintenanceQueue } from '../../../jobs/queues'
+ import { Result } from './../../../lib/Result'
+ import { TypedResult } from './../../../lib/Result'
+diff --git a/packages/core/src/services/runErrors/create.ts b/packages/core/src/services/runErrors/create.ts
+index 3bc08ac432..320284508d 100644
+--- a/packages/core/src/services/runErrors/create.ts
++++ b/packages/core/src/services/runErrors/create.ts
+@@ -10,6 +10,6 @@ export async function createRunError(
+ ) {
+   return await Transaction.call<RunError>(async (trx) => {
+     const inserts = await trx.insert(runErrors).values(data).returning()
+-    return Result.ok(inserts[0]!)
++    return Result.ok(inserts[0]! as RunError)
+   }, db)
+ }

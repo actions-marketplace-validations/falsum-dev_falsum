@@ -1,0 +1,319 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: getsentry/sentry-mcp (630 stars, license=NOASSERTION)
+# PR: https://github.com/getsentry/sentry-mcp/pull/426
+# Title: feat: align search_issues formatting with search_events + fix whoami regional URL handling
+# Agent: Cursor | Merged: true | TriageBucket: RANDOM_MERGED_AGENT
+# TriageMatch: packages/mcp-server/src/tools/utils/api-utils.test.ts (14 changed test lines)
+# Files: prod=4, test=1
+diff --git a/packages/mcp-server/src/api-client/client.ts b/packages/mcp-server/src/api-client/client.ts
+index 4d02c15c14..d3d3ee5412 100644
+--- a/packages/mcp-server/src/api-client/client.ts
++++ b/packages/mcp-server/src/api-client/client.ts
+@@ -700,7 +700,9 @@ export class SentryApiService {
+    * @throws {ApiError} If authentication fails or user not found
+    */
+   async getAuthenticatedUser(opts?: RequestOptions): Promise<User> {
+-    const body = await this.requestJSON("/auth/", undefined, opts);
++    // Auth endpoints only exist on the main API server, never on regional endpoints
++    // Always use the configured host, ignoring any regional overrides
++    const body = await this.requestJSON("/auth/", undefined, {});
+     return UserSchema.parse(body);
+   }
+ 
+@@ -732,10 +734,11 @@ export class SentryApiService {
+     // For SaaS, try to use regions endpoint first
+     try {
+       // TODO: Sentry is currently not returning all orgs without hitting region endpoints
++      // The regions endpoint only exists on the main API server, not on regional endpoints
+       const regionsBody = await this.requestJSON(
+         "/users/me/regions/",
+         undefined,
+-        opts,
++        {}, // Don't pass opts to ensure we use the main host
+       );
+       const regionData = UserRegionsSchema.parse(regionsBody);
+ 
+diff --git a/packages/mcp-server/src/tools/search-issues/formatters.ts b/packages/mcp-server/src/tools/search-issues/formatters.ts
+index df9c236907..62af9d124a 100644
+--- a/packages/mcp-server/src/tools/search-issues/formatters.ts
++++ b/packages/mcp-server/src/tools/search-issues/formatters.ts
+@@ -10,22 +10,48 @@ export function formatIssueResults(
+   projectSlugOrId: string | undefined,
+   query: string,
+   regionUrl?: string,
++  naturalLanguageQuery?: string,
++  skipHeader = false,
+ ): string {
+   const host = regionUrl ? new URL(regionUrl).host : "sentry.io";
+ 
+-  let output = `# Issues in **${organizationSlug}`;
+-  if (projectSlugOrId) {
+-    output += `/${projectSlugOrId}`;
++  let output = "";
++
++  // Skip header section if requested (when called from handler with includeExplanation)
++  if (!skipHeader) {
++    // Use natural language query in title if provided, otherwise fall back to org/project
++    if (naturalLanguageQuery) {
++      output = `# Search Results for "${naturalLanguageQuery}"\n\n`;
++    } else {
++      output = `# Issues in **${organizationSlug}`;
++      if (projectSlugOrId) {
++        output += `/${projectSlugOrId}`;
++      }
++      output += "**\n\n";
++    }
++
++    // Add display instructions for UI
++    output += `⚠️ **IMPORTANT**: Display these issues as highlighted cards with status indicators, assignee info, and clickable Issue IDs.\n\n`;
+   }
+-  output += "**\n\n";
+ 
+   if (issues.length === 0) {
+     output += "No issues found matching your search criteria.\n\n";
+-    output += `**Query**: \`${query}\`\n\n`;
+     output += "Try adjusting your search criteria or time range.";
+     return output;
+   }
+ 
++  // Generate search URL for viewing results
++  const searchUrl = getIssuesSearchUrl(
++    host,
++    organizationSlug,
++    query,
++    projectSlugOrId,
++  );
++
++  // Add view link with emoji and guidance text (like search_events)
++  output += `**📊 View these results in Sentry**: ${searchUrl}\n`;
++  output += `_Please share this link with the user to view the search results in their Sentry dashboard._\n\n`;
++
+   output += `Found **${issues.length}** issue${issues.length === 1 ? "" : "s"}:\n\n`;
+ 
+   // Format each issue
+@@ -65,16 +91,14 @@ export function formatIssueResults(
+     output += "\n";
+   });
+ 
+-  // Add search link
+-  const searchUrl = getIssuesSearchUrl(
+-    host,
+-    organizationSlug,
+-    query,
+-    projectSlugOrId,
+-  );
+-  output += `[View in Sentry Issues](${searchUrl})\n\n`;
+-
+-  output += "<!-- display as issue cards -->";
++  // Add next steps section (like search_events)
++  output += "## Next Steps\n\n";
++  output +=
++    "- Get more details about a specific issue: Use the Issue ID with get_issue_details\n";
++  output +=
++    "- Update issue status: Use update_issue to resolve or assign issues\n";
++  output +=
++    "- View event counts: Use search_events for aggregated statistics\n";
+ 
+   return output;
+ }
+diff --git a/packages/mcp-server/src/tools/search-issues/handler.ts b/packages/mcp-server/src/tools/search-issues/handler.ts
+index 88e228a850..34553a8a9c 100644
+--- a/packages/mcp-server/src/tools/search-issues/handler.ts
++++ b/packages/mcp-server/src/tools/search-issues/handler.ts
+@@ -182,26 +182,47 @@ export default defineTool({
+       },
+     );
+ 
+-    // Format the results
+-    let output = formatIssueResults(
+-      issues,
+-      params.organizationSlug,
+-      params.projectSlugOrId,
+-      translatedQuery.query,
+-      params.regionUrl,
+-    );
++    // Build output with explanation first (if requested), then results
++    let output = "";
+ 
+-    // Add explanation if requested
++    // Add explanation section before results (like search_events)
+     if (params.includeExplanation) {
+-      output += "\n\n## Query Translation\n\n";
+-      output += `**Natural Language**: ${params.naturalLanguageQuery}\n\n`;
+-      output += `**Sentry Query**: \`${translatedQuery.query}\``;
++      // Start with title including natural language query
++      output += `# Search Results for "${params.naturalLanguageQuery}"\n\n`;
++      output += `⚠️ **IMPORTANT**: Display these issues as highlighted cards with status indicators, assignee info, and clickable Issue IDs.\n\n`;
++
++      output += `## Query Translation\n`;
++      output += `Natural language: "${params.naturalLanguageQuery}"\n`;
++      output += `Sentry query: \`${translatedQuery.query}\``;
+       if (translatedQuery.sort) {
+-        output += `\n**Sort**: ${translatedQuery.sort}`;
++        output += `\nSort: ${translatedQuery.sort}`;
+       }
+       if (translatedQuery.explanation) {
+         output += `\n\n${translatedQuery.explanation}`;
+       }
++      output += `\n\n`;
++
++      // Format results without the header since we already added it
++      output += formatIssueResults(
++        issues,
++        params.organizationSlug,
++        params.projectSlugOrId,
++        translatedQuery.query,
++        params.regionUrl,
++        params.naturalLanguageQuery,
++        true, // skipHeader = true
++      );
++    } else {
++      // Format results with natural language query for title
++      output = formatIssueResults(
++        issues,
++        params.organizationSlug,
++        params.projectSlugOrId,
++        translatedQuery.query,
++        params.regionUrl,
++        params.naturalLanguageQuery,
++        false, // skipHeader = false (default)
++      );
+     }
+ 
+     return output;
+diff --git a/packages/mcp-server/src/tools/utils/api-utils.test.ts b/packages/mcp-server/src/tools/utils/api-utils.test.ts
+index 8712f06682..b4a4c35b56 100644
+--- a/packages/mcp-server/src/tools/utils/api-utils.test.ts
++++ b/packages/mcp-server/src/tools/utils/api-utils.test.ts
+@@ -20,7 +20,7 @@ describe("handleApiError", () => {
+         issueId: "PROJ-123",
+       }),
+     ).toThrow(
+-      "Resource not found. Please verify these parameters are correct:\n  - organizationSlug: 'my-org'\n  - issueId: 'PROJ-123'",
++      "Resource not found (404): Not Found\nPlease verify these parameters are correct:\n  - organizationSlug: 'my-org'\n  - issueId: 'PROJ-123'",
+     );
+   });
+ 
+@@ -37,7 +37,7 @@ describe("handleApiError", () => {
+         emptyString: "",
+       }),
+     ).toThrow(
+-      "Resource not found. Please verify these parameters are correct:\n  - organizationSlug: 'my-org'\n  - projectSlug: 'my-project'\n  - limit: '0'",
++      "Resource not found (404): Not Found\nPlease verify these parameters are correct:\n  - organizationSlug: 'my-org'\n  - projectSlug: 'my-project'\n  - limit: '0'",
+     );
+   });
+ 
+@@ -45,7 +45,7 @@ describe("handleApiError", () => {
+     const error = new ApiError("Not Found", 404);
+ 
+     expect(() => handleApiError(error, {})).toThrow(
+-      "Resource not found (404). Please verify that all provided identifiers are correct and you have access to the requested resources.",
++      "API error (404): Not Found",
+     );
+   });
+ 
+@@ -55,16 +55,14 @@ describe("handleApiError", () => {
+     expect(() => handleApiError(error)).toThrow(UserInputError);
+ 
+     expect(() => handleApiError(error)).toThrow(
+-      "Invalid request: Invalid parameters",
++      "API error (400): Invalid parameters",
+     );
+   });
+ 
+   it("converts 403 errors to UserInputError with access message", () => {
+     const error = new ApiError("Forbidden", 403);
+ 
+-    expect(() => handleApiError(error)).toThrow(
+-      "Access denied: Forbidden. Please verify you have access to this resource.",
+-    );
++    expect(() => handleApiError(error)).toThrow("API error (403): Forbidden");
+   });
+ 
+   it("re-throws non-API errors unchanged", () => {
+@@ -98,7 +96,7 @@ describe("withApiErrorHandling", () => {
+         },
+       ),
+     ).rejects.toThrow(
+-      "Resource not found. Please verify these parameters are correct:\n  - organizationSlug: 'my-org'\n  - issueId: 'PROJ-123'",
++      "Resource not found (404): Not Found\nPlease verify these parameters are correct:\n  - organizationSlug: 'my-org'\n  - issueId: 'PROJ-123'",
+     );
+   });
+ });
+diff --git a/packages/mcp-server/src/tools/utils/api-utils.ts b/packages/mcp-server/src/tools/utils/api-utils.ts
+index b59c26afca..4c97fcacbd 100644
+--- a/packages/mcp-server/src/tools/utils/api-utils.ts
++++ b/packages/mcp-server/src/tools/utils/api-utils.ts
+@@ -55,52 +55,38 @@ export function apiServiceFromContext(
+  * @param error - The error to handle
+  * @param params - The parameters that were used in the API call
+  * @returns Never - always throws an error
+- * @throws {UserInputError} For errors that are clearly user input issues
++ * @throws {UserInputError} For 4xx errors that are likely user input issues
+  * @throws {Error} For other errors
+  */
+ export function handleApiError(
+   error: unknown,
+   params?: Record<string, unknown>,
+ ): never {
+-  if (error instanceof ApiError && error.status === 404) {
+-    // Build a list of all provided parameters
+-    const paramsList: string[] = [];
+-    if (params) {
+-      for (const [key, value] of Object.entries(params)) {
+-        if (value !== undefined && value !== null && value !== "") {
+-          paramsList.push(`${key}: '${value}'`);
+-        }
+-      }
+-    }
+-
+-    if (paramsList.length > 0) {
+-      throw new UserInputError(
+-        `Resource not found. Please verify these parameters are correct:\n${paramsList.map((p) => `  - ${p}`).join("\n")}`,
+-      );
+-    }
++  if (error instanceof ApiError) {
++    // For 4xx errors, convert to UserInputError with status code in message
++    // This provides agents with the specific error type while using the appropriate error class
++    if (error.status >= 400 && error.status < 500) {
++      let message = `API error (${error.status}): ${error.message}`;
+ 
+-    // Fallback to generic message if no params provided
+-    throw new UserInputError(
+-      `Resource not found (404). Please verify that all provided identifiers are correct and you have access to the requested resources.`,
+-    );
+-  }
++      // For 404s, add helpful context about parameters if available
++      if (error.status === 404 && params) {
++        const paramsList: string[] = [];
++        for (const [key, value] of Object.entries(params)) {
++          if (value !== undefined && value !== null && value !== "") {
++            paramsList.push(`${key}: '${value}'`);
++          }
++        }
+ 
+-  // For other API errors, check if they're likely user input issues
+-  if (error instanceof ApiError) {
+-    // 400 Bad Request often indicates invalid parameters
+-    if (error.status === 400) {
+-      throw new UserInputError(`Invalid request: ${error.message}`);
+-    }
++        if (paramsList.length > 0) {
++          message = `Resource not found (404): ${error.message}\nPlease verify these parameters are correct:\n${paramsList.map((p) => `  - ${p}`).join("\n")}`;
++        }
++      }
+ 
+-    // 403 Forbidden might be a permissions issue but could also be wrong org/project
+-    if (error.status === 403) {
+-      throw new UserInputError(
+-        `Access denied: ${error.message}. Please verify you have access to this resource.`,
+-      );
++      throw new UserInputError(message, { cause: error });
+     }
+   }
+ 
+-  // Re-throw any other errors as-is
++  // Re-throw any other errors as-is (including 5xx server errors)
+   throw error;
+ }
+ 

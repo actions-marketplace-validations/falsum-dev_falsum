@@ -1,0 +1,598 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: MetaMask/metamask-extension (13097 stars, license=NOASSERTION)
+# PR: https://github.com/MetaMask/metamask-extension/pull/36723
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: MOCK_BYPASS
+# TriageMatch: jest.mock('./name-details/name-details', () => {
+# Files: prod=4, test=4
+diff --git a/ui/components/app/name/name-details/name-details.test.tsx b/ui/components/app/name/name-details/name-details.test.tsx
+index 62bf529caed9..8c63c8dc6bff 100644
+--- a/ui/components/app/name/name-details/name-details.test.tsx
++++ b/ui/components/app/name/name-details/name-details.test.tsx
+@@ -173,6 +173,7 @@ describe('NameDetails', () => {
+       name: null,
+       hasPetname: false,
+       displayState: TrustSignalDisplayState.Unknown,
++      isAccount: false,
+     });
+ 
+     useSelectorMock.mockImplementation((selector) => {
+@@ -285,6 +286,7 @@ describe('NameDetails', () => {
+       name: null,
+       hasPetname: false,
+       displayState: TrustSignalDisplayState.Unknown,
++      isAccount: false,
+     });
+ 
+     const { baseElement } = renderWithProvider(
+@@ -305,6 +307,7 @@ describe('NameDetails', () => {
+       name: SAVED_NAME_MOCK,
+       hasPetname: true,
+       displayState: TrustSignalDisplayState.Petname,
++      isAccount: false,
+     });
+ 
+     const { baseElement } = renderWithProvider(
+@@ -325,6 +328,7 @@ describe('NameDetails', () => {
+       name: 'iZUMi Bond USD',
+       hasPetname: false,
+       displayState: TrustSignalDisplayState.Recognized,
++      isAccount: false,
+     });
+ 
+     const { baseElement } = renderWithProvider(
+@@ -345,6 +349,7 @@ describe('NameDetails', () => {
+       name: SAVED_NAME_MOCK,
+       hasPetname: true,
+       displayState: TrustSignalDisplayState.Petname,
++      isAccount: false,
+     });
+ 
+     const component = renderWithProvider(
+@@ -372,6 +377,7 @@ describe('NameDetails', () => {
+       name: 'TestName',
+       hasPetname: false,
+       displayState: TrustSignalDisplayState.Unknown,
++      isAccount: false,
+     });
+ 
+     const component = renderWithProvider(
+@@ -405,6 +411,7 @@ describe('NameDetails', () => {
+       name: 'TestName',
+       hasPetname: false,
+       displayState: TrustSignalDisplayState.Unknown,
++      isAccount: false,
+     });
+ 
+     const component = renderWithProvider(
+@@ -438,6 +445,7 @@ describe('NameDetails', () => {
+       name: SAVED_NAME_MOCK,
+       hasPetname: true,
+       displayState: TrustSignalDisplayState.Petname,
++      isAccount: false,
+     });
+ 
+     const component = renderWithProvider(
+@@ -467,6 +475,7 @@ describe('NameDetails', () => {
+       name: SAVED_NAME_MOCK,
+       hasPetname: true,
+       displayState: TrustSignalDisplayState.Petname,
++      isAccount: false,
+     });
+ 
+     const component = renderWithProvider(
+@@ -556,6 +565,7 @@ describe('NameDetails', () => {
+         name: SAVED_NAME_MOCK,
+         hasPetname: true,
+         displayState: TrustSignalDisplayState.Petname,
++        isAccount: false,
+       });
+ 
+       await act(async () => {
+@@ -638,6 +648,7 @@ describe('NameDetails', () => {
+         name: null,
+         hasPetname: false,
+         displayState: TrustSignalDisplayState.Unknown,
++        isAccount: false,
+       });
+ 
+       const trackEventMock = jest.fn();
+@@ -741,6 +752,7 @@ describe('NameDetails', () => {
+         name: SAVED_NAME_MOCK,
+         hasPetname: true,
+         displayState: TrustSignalDisplayState.Petname,
++        isAccount: false,
+       });
+ 
+       const trackEventMock = jest.fn();
+@@ -851,6 +863,7 @@ describe('NameDetails', () => {
+         name: SAVED_NAME_MOCK,
+         hasPetname: true,
+         displayState: TrustSignalDisplayState.Petname,
++        isAccount: false,
+       });
+ 
+       const trackEventMock = jest.fn();
+@@ -893,6 +906,7 @@ describe('NameDetails', () => {
+         name: null,
+         hasPetname: false,
+         displayState: TrustSignalDisplayState.Malicious,
++        isAccount: false,
+       });
+ 
+       const { getByText } = renderWithProvider(
+@@ -913,6 +927,7 @@ describe('NameDetails', () => {
+         name: null,
+         hasPetname: false,
+         displayState: TrustSignalDisplayState.Warning,
++        isAccount: false,
+       });
+ 
+       const { getByText } = renderWithProvider(
+@@ -933,6 +948,7 @@ describe('NameDetails', () => {
+         name: 'Verified Contract',
+         hasPetname: false,
+         displayState: TrustSignalDisplayState.Verified,
++        isAccount: false,
+       });
+ 
+       const { getByText } = renderWithProvider(
+@@ -953,6 +969,7 @@ describe('NameDetails', () => {
+         name: null,
+         hasPetname: false,
+         displayState: TrustSignalDisplayState.Malicious,
++        isAccount: false,
+       });
+ 
+       const { getByText } = renderWithProvider(
+@@ -973,6 +990,7 @@ describe('NameDetails', () => {
+         name: null,
+         hasPetname: false,
+         displayState: TrustSignalDisplayState.Warning,
++        isAccount: false,
+       });
+ 
+       const { getByText } = renderWithProvider(
+diff --git a/ui/components/app/name/name-details/name-display.tsx b/ui/components/app/name/name-details/name-display.tsx
+index 4301c5a7c269..c005275ebbbf 100644
+--- a/ui/components/app/name/name-details/name-display.tsx
++++ b/ui/components/app/name/name-details/name-display.tsx
+@@ -30,7 +30,7 @@ const NameDisplay = memo(
+     showFullName = false,
+     ...props
+   }: NameDisplayProps) => {
+-    const { name, image, icon, displayState } = useDisplayName({
++    const { name, image, icon, displayState, isAccount } = useDisplayName({
+       value,
+       type,
+       preferContractSymbol,
+@@ -85,7 +85,7 @@ const NameDisplay = memo(
+           name: true,
+           // TODO: Fix in https://github.com/MetaMask/metamask-extension/issues/31860
+           // eslint-disable-next-line @typescript-eslint/naming-convention
+-          name__clickable: Boolean(handleClick),
++          name__clickable: Boolean(handleClick) && !isAccount,
+           // TODO: Fix in https://github.com/MetaMask/metamask-extension/issues/31860
+           // eslint-disable-next-line @typescript-eslint/naming-convention
+           name__saved: displayState === TrustSignalDisplayState.Petname,
+diff --git a/ui/components/app/name/name.test.tsx b/ui/components/app/name/name.test.tsx
+index 941418cc5cb1..bd59aad5169e 100644
+--- a/ui/components/app/name/name.test.tsx
++++ b/ui/components/app/name/name.test.tsx
+@@ -1,5 +1,6 @@
+ import * as React from 'react';
+ import { NameType } from '@metamask/name-controller';
++import { fireEvent } from '@testing-library/react';
+ import configureStore from 'redux-mock-store';
+ import { renderWithProvider } from '../../../../test/lib/render-helpers';
+ import { MetaMetricsContext } from '../../../contexts/metametrics';
+@@ -22,6 +23,10 @@ jest.mock('react-redux', () => ({
+   useDispatch: () => jest.fn(),
+ }));
+ 
++jest.mock('./name-details/name-details', () => {
++  return <div data-testid="name-details">NameDetails</div>;
++});
++
+ const ADDRESS_NO_SAVED_NAME_MOCK = '0xc0ffee254729296a45a3885639ac7e10f9d54977';
+ const ADDRESS_SAVED_NAME_MOCK = '0xc0ffee254729296a45a3885639ac7e10f9d54979';
+ const SAVED_NAME_MOCK = 'TestName';
+@@ -50,6 +55,7 @@ describe('Name', () => {
+         name: IconName.Question,
+         color: undefined,
+       },
++      isAccount: false,
+     });
+ 
+     const { container } = renderWithProvider(
+@@ -73,6 +79,7 @@ describe('Name', () => {
+         name: IconName.Question,
+         color: undefined,
+       },
++      isAccount: false,
+     });
+ 
+     const { container } = renderWithProvider(
+@@ -96,6 +103,7 @@ describe('Name', () => {
+         name: IconName.VerifiedFilled,
+         color: IconColor.infoDefault,
+       },
++      isAccount: false,
+     });
+ 
+     const { container } = renderWithProvider(
+@@ -119,6 +127,7 @@ describe('Name', () => {
+         name: IconName.VerifiedFilled,
+         color: IconColor.infoDefault,
+       },
++      isAccount: false,
+     });
+ 
+     const { container } = renderWithProvider(
+@@ -143,6 +152,7 @@ describe('Name', () => {
+         name: IconName.VerifiedFilled,
+         color: IconColor.infoDefault,
+       },
++      isAccount: false,
+     });
+ 
+     const { container } = renderWithProvider(
+@@ -157,6 +167,34 @@ describe('Name', () => {
+     expect(container).toMatchSnapshot();
+   });
+ 
++  it('prevents opening name details modal for account', () => {
++    useDisplayNameMock.mockReturnValue({
++      name: SAVED_NAME_MOCK,
++      hasPetname: true,
++      image: 'test-image',
++      displayState: TrustSignalDisplayState.Petname,
++      icon: {
++        name: IconName.VerifiedFilled,
++        color: IconColor.infoDefault,
++      },
++      isAccount: true,
++    });
++
++    const { getByTestId, queryByTestId } = renderWithProvider(
++      <Name
++        type={NameType.ETHEREUM_ADDRESS}
++        value={ADDRESS_SAVED_NAME_MOCK}
++        variation={VARIATION_MOCK}
++        data-testid="name-component"
++      />,
++      store,
++    );
++
++    const nameComponent = getByTestId('name-component');
++    fireEvent.click(nameComponent);
++    expect(queryByTestId('name-details')).toBeNull();
++  });
++
+   describe('metrics', () => {
+     // @ts-expect-error This is missing from the Mocha type definitions
+     it.each([
+@@ -177,6 +215,7 @@ describe('Name', () => {
+             name: IconName.VerifiedFilled,
+             color: IconColor.infoDefault,
+           },
++          isAccount: false,
+         });
+ 
+         renderWithProvider(
+diff --git a/ui/components/app/name/name.tsx b/ui/components/app/name/name.tsx
+index a927710fe4cd..90170f8506ee 100644
+--- a/ui/components/app/name/name.tsx
++++ b/ui/components/app/name/name.tsx
+@@ -53,7 +53,7 @@ const Name = memo(
+     const [modalOpen, setModalOpen] = useState(false);
+     const trackEvent = useContext(MetaMetricsContext);
+ 
+-    const { name, subtitle } = useDisplayName({
++    const { name, subtitle, isAccount } = useDisplayName({
+       value,
+       type,
+       preferContractSymbol,
+@@ -77,8 +77,11 @@ const Name = memo(
+     }, []);
+ 
+     const handleClick = useCallback(() => {
++      if (isAccount) {
++        return;
++      }
+       setModalOpen(true);
+-    }, [setModalOpen]);
++    }, [isAccount, setModalOpen]);
+ 
+     const handleModalClose = useCallback(() => {
+       setModalOpen(false);
+diff --git a/ui/hooks/useDisplayName.test.ts b/ui/hooks/useDisplayName.test.ts
+index 3d2710fa2f91..d6384861b95f 100644
+--- a/ui/hooks/useDisplayName.test.ts
++++ b/ui/hooks/useDisplayName.test.ts
+@@ -189,6 +189,7 @@ describe('useDisplayName', () => {
+       contractDisplayName: undefined,
+       hasPetname: false,
+       image: undefined,
++      isAccount: false,
+       name: null,
+       displayState: TrustSignalDisplayState.Unknown,
+       icon: {
+@@ -217,6 +218,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: undefined,
+         hasPetname: true,
+         image: undefined,
++        isAccount: false,
+         name: PETNAME_MOCK,
+         displayState: TrustSignalDisplayState.Petname,
+         icon: null,
+@@ -249,6 +251,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: ERC20_TOKEN_NAME_MOCK,
+         hasPetname: false,
+         image: ERC20_IMAGE_MOCK,
++        isAccount: false,
+         name: ERC20_TOKEN_NAME_MOCK,
+         displayState: TrustSignalDisplayState.Recognized,
+         icon: null,
+@@ -280,6 +283,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: SYMBOL_MOCK,
+         hasPetname: false,
+         image: ERC20_IMAGE_MOCK,
++        isAccount: false,
+         name: SYMBOL_MOCK,
+         displayState: TrustSignalDisplayState.Recognized,
+         icon: null,
+@@ -311,6 +315,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: undefined,
+         hasPetname: false,
+         image: undefined,
++        isAccount: false,
+         name: null,
+         displayState: TrustSignalDisplayState.Unknown,
+         icon: {
+@@ -344,6 +349,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: undefined,
+         hasPetname: false,
+         image: undefined,
++        isAccount: false,
+         name: FIRST_PARTY_CONTRACT_NAME_MOCK,
+         displayState: TrustSignalDisplayState.Recognized,
+         icon: null,
+@@ -369,6 +375,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: undefined,
+         hasPetname: false,
+         image: undefined,
++        isAccount: false,
+         name: null,
+         displayState: TrustSignalDisplayState.Unknown,
+         icon: {
+@@ -398,6 +405,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: undefined,
+         hasPetname: false,
+         image: undefined,
++        isAccount: false,
+         name: WATCHED_NFT_NAME_MOCK,
+         displayState: TrustSignalDisplayState.Recognized,
+         icon: null,
+@@ -422,6 +430,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: undefined,
+         hasPetname: false,
+         image: undefined,
++        isAccount: false,
+         name: null,
+         displayState: TrustSignalDisplayState.Unknown,
+         icon: {
+@@ -451,6 +460,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: undefined,
+         hasPetname: false,
+         image: NFT_IMAGE_MOCK,
++        isAccount: false,
+         name: NFT_NAME_MOCK,
+         displayState: TrustSignalDisplayState.Recognized,
+         icon: null,
+@@ -475,6 +485,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: undefined,
+         hasPetname: false,
+         image: undefined,
++        isAccount: false,
+         name: null,
+         displayState: TrustSignalDisplayState.Unknown,
+         icon: {
+@@ -502,6 +513,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: undefined,
+         hasPetname: false,
+         image: undefined,
++        isAccount: false,
+         name: null,
+         displayState: TrustSignalDisplayState.Unknown,
+         icon: {
+@@ -531,6 +543,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: undefined,
+         hasPetname: false,
+         image: undefined,
++        isAccount: false,
+         name: ENS_NAME_MOCK,
+         displayState: TrustSignalDisplayState.Recognized,
+         icon: null,
+@@ -555,6 +568,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: undefined,
+         hasPetname: false,
+         image: undefined,
++        isAccount: false,
+         name: null,
+         displayState: TrustSignalDisplayState.Unknown,
+         icon: {
+@@ -598,6 +612,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: ERC20_TOKEN_NAME_MOCK,
+         hasPetname: true,
+         image: NFT_IMAGE_MOCK,
++        isAccount: false,
+         name: PETNAME_MOCK,
+         displayState: TrustSignalDisplayState.Petname,
+         icon: null,
+@@ -635,6 +650,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: ERC20_TOKEN_NAME_MOCK,
+         hasPetname: false,
+         image: NFT_IMAGE_MOCK,
++        isAccount: false,
+         name: FIRST_PARTY_CONTRACT_NAME_MOCK,
+         displayState: TrustSignalDisplayState.Recognized,
+         icon: null,
+@@ -667,6 +683,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: ERC20_TOKEN_NAME_MOCK,
+         hasPetname: false,
+         image: NFT_IMAGE_MOCK,
++        isAccount: false,
+         name: NFT_NAME_MOCK,
+         displayState: TrustSignalDisplayState.Recognized,
+         icon: null,
+@@ -698,6 +715,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: ERC20_TOKEN_NAME_MOCK,
+         hasPetname: false,
+         image: ERC20_IMAGE_MOCK,
++        isAccount: false,
+         name: ERC20_TOKEN_NAME_MOCK,
+         displayState: TrustSignalDisplayState.Recognized,
+         icon: null,
+@@ -738,6 +756,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: ERC20_TOKEN_NAME_MOCK,
+         hasPetname: true,
+         image: ERC20_IMAGE_MOCK,
++        isAccount: false,
+         name: PETNAME_MOCK,
+         displayState: TrustSignalDisplayState.Malicious,
+         icon: {
+@@ -770,6 +789,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: undefined,
+         hasPetname: false,
+         image: undefined,
++        isAccount: false,
+         name: 'Verified',
+         displayState: TrustSignalDisplayState.Verified,
+         icon: {
+@@ -802,6 +822,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: undefined,
+         hasPetname: false,
+         image: undefined,
++        isAccount: false,
+         name: 'Warning',
+         displayState: TrustSignalDisplayState.Warning,
+         icon: null,
+@@ -839,6 +860,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: ERC20_TOKEN_NAME_MOCK,
+         hasPetname: false,
+         image: ERC20_IMAGE_MOCK,
++        isAccount: false,
+         name: ERC20_TOKEN_NAME_MOCK,
+         displayState: TrustSignalDisplayState.Recognized,
+         icon: null,
+@@ -874,6 +896,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: undefined,
+         hasPetname: true,
+         image: undefined,
++        isAccount: true,
+         name: GROUP_NAME_MOCK,
+         displayState: TrustSignalDisplayState.Petname,
+         icon: null,
+@@ -906,6 +929,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: undefined,
+         hasPetname: true,
+         image: undefined,
++        isAccount: false,
+         name: PETNAME_MOCK,
+         displayState: TrustSignalDisplayState.Petname,
+         icon: null,
+@@ -942,6 +966,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: ERC20_TOKEN_NAME_MOCK,
+         hasPetname: false,
+         image: ERC20_IMAGE_MOCK,
++        isAccount: false,
+         name: ERC20_TOKEN_NAME_MOCK,
+         displayState: TrustSignalDisplayState.Recognized,
+         icon: null,
+@@ -970,6 +995,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: undefined,
+         hasPetname: false,
+         image: undefined,
++        isAccount: false,
+         name: null,
+         displayState: TrustSignalDisplayState.Unknown,
+         icon: {
+@@ -998,6 +1024,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: undefined,
+         hasPetname: false,
+         image: undefined,
++        isAccount: false,
+         name: null,
+         displayState: TrustSignalDisplayState.Unknown,
+         icon: {
+@@ -1027,6 +1054,7 @@ describe('useDisplayName', () => {
+         contractDisplayName: undefined,
+         hasPetname: false,
+         image: undefined,
++        isAccount: true,
+         name: null,
+         displayState: TrustSignalDisplayState.Unknown,
+         icon: {
+diff --git a/ui/hooks/useDisplayName.ts b/ui/hooks/useDisplayName.ts
+index e9c6ab86784d..c0a5b1678f40 100644
+--- a/ui/hooks/useDisplayName.ts
++++ b/ui/hooks/useDisplayName.ts
+@@ -37,6 +37,7 @@ export type UseDisplayNameResponse = {
+   contractDisplayName?: string;
+   image?: string;
+   icon?: IconProps | null;
++  isAccount: boolean;
+   displayState: TrustSignalDisplayState;
+   subtitle?: string | null;
+ };
+@@ -101,12 +102,13 @@ export function useDisplayNames(
+     }
+ 
+     return {
+-      name,
+-      hasPetname,
+       contractDisplayName: erc20Token?.name,
+-      image,
+-      icon: trustSignalIcon,
+       displayState,
++      hasPetname,
++      icon: trustSignalIcon,
++      image,
++      isAccount: accountGroupName !== null,
++      name,
+       subtitle,
+     };
+   });
+diff --git a/ui/pages/confirmations/components/simulation-details/useSimulationMetrics.test.ts b/ui/pages/confirmations/components/simulation-details/useSimulationMetrics.test.ts
+index 314e1edf7398..e0f8da30703c 100644
+--- a/ui/pages/confirmations/components/simulation-details/useSimulationMetrics.test.ts
++++ b/ui/pages/confirmations/components/simulation-details/useSimulationMetrics.test.ts
+@@ -58,6 +58,7 @@ const DISPLAY_NAME_UNKNOWN_MOCK = {
+   hasPetname: false,
+   name: null,
+   displayState: TrustSignalDisplayState.Unknown,
++  isAccount: false,
+ };
+ 
+ const DISPLAY_NAME_DEFAULT_MOCK = {
+@@ -72,6 +73,7 @@ const DISPLAY_NAME_SAVED_MOCK = {
+   name: 'testName',
+   contractDisplayName: SYMBOL_MOCK,
+   displayState: TrustSignalDisplayState.Unknown,
++  isAccount: false,
+ };
+ 
+ describe('useSimulationMetrics', () => {
+diff --git a/ui/pages/confirmations/components/simulation-details/useSimulationMetrics.ts b/ui/pages/confirmations/components/simulation-details/useSimulationMetrics.ts
+index 339c0657e509..56de68820804 100644
+--- a/ui/pages/confirmations/components/simulation-details/useSimulationMetrics.ts
++++ b/ui/pages/confirmations/components/simulation-details/useSimulationMetrics.ts
+@@ -267,6 +267,7 @@ function getPetnameType(
+     name: '',
+     hasPetname: false,
+     displayState: TrustSignalDisplayState.Unknown,
++    isAccount: false,
+   },
+ ) {
+   if (balanceChange.asset.standard === TokenStandard.none) {

@@ -1,0 +1,151 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: novuhq/novu (38798 stars, license=NOASSERTION)
+# PR: https://github.com/novuhq/novu/pull/9801
+# Title: feat(providers): Sendgrid eu region support fixes NV-7028
+# Agent: Cursor | Merged: true | TriageBucket: RANDOM_MERGED_AGENT
+# TriageMatch: packages/providers/src/lib/email/sendgrid/sendgrid.provider.spec.ts (33 changed test lines)
+# Files: prod=3, test=1
+diff --git a/libs/application-generic/src/factories/mail/handlers/sendgrid.handler.ts b/libs/application-generic/src/factories/mail/handlers/sendgrid.handler.ts
+index 6827d27820af..d0dcaa299924 100644
+--- a/libs/application-generic/src/factories/mail/handlers/sendgrid.handler.ts
++++ b/libs/application-generic/src/factories/mail/handlers/sendgrid.handler.ts
+@@ -15,6 +15,7 @@ export class SendgridHandler extends BaseEmailHandler {
+       senderName: credentials.senderName,
+       ipPoolName: credentials.ipPoolName,
+       webhookPublicKey: credentials.inboundWebhookSigningKey,
++      region: credentials.region,
+     });
+   }
+ }
+diff --git a/packages/providers/src/lib/email/sendgrid/sendgrid.provider.spec.ts b/packages/providers/src/lib/email/sendgrid/sendgrid.provider.spec.ts
+index 94ccef9ee85c..737ddc7c1cbd 100644
+--- a/packages/providers/src/lib/email/sendgrid/sendgrid.provider.spec.ts
++++ b/packages/providers/src/lib/email/sendgrid/sendgrid.provider.spec.ts
+@@ -1,3 +1,4 @@
++import { Client } from '@sendgrid/client';
+ import { MailService } from '@sendgrid/mail';
+ import { expect, test, vi } from 'vitest';
+ import { SendgridEmailProvider } from './sendgrid.provider';
+@@ -168,3 +169,35 @@ test('should override credentials with mail data', async () => {
+   });
+   expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ ipPoolName: 'ip_from_mail_data' }));
+ });
++
++test('should set EU data residency when region is eu', async () => {
++  const setDataResidencySpy = vi.spyOn(Client.prototype, 'setDataResidency');
++
++  new SendgridEmailProvider({
++    ...mockConfig,
++    region: 'eu',
++  });
++
++  expect(setDataResidencySpy).toHaveBeenCalledWith('eu');
++});
++
++test('should not set data residency when region is global', async () => {
++  const setDataResidencySpy = vi.spyOn(Client.prototype, 'setDataResidency');
++  setDataResidencySpy.mockClear();
++
++  new SendgridEmailProvider({
++    ...mockConfig,
++    region: 'global',
++  });
++
++  expect(setDataResidencySpy).not.toHaveBeenCalled();
++});
++
++test('should not set data residency when region is not provided', async () => {
++  const setDataResidencySpy = vi.spyOn(Client.prototype, 'setDataResidency');
++  setDataResidencySpy.mockClear();
++
++  new SendgridEmailProvider(mockConfig);
++
++  expect(setDataResidencySpy).not.toHaveBeenCalled();
++});
+diff --git a/packages/providers/src/lib/email/sendgrid/sendgrid.provider.ts b/packages/providers/src/lib/email/sendgrid/sendgrid.provider.ts
+index 8db0c9921001..e0f4b5e0b06b 100644
+--- a/packages/providers/src/lib/email/sendgrid/sendgrid.provider.ts
++++ b/packages/providers/src/lib/email/sendgrid/sendgrid.provider.ts
+@@ -9,7 +9,7 @@ import {
+   IEmailProvider,
+   ISendMessageSuccessResponse,
+ } from '@novu/stateless';
+-import sgClient from '@sendgrid/client';
++import { Client } from '@sendgrid/client';
+ // cspell:disable-next-line
+ import { EventWebhook } from '@sendgrid/eventwebhook';
+ import { MailDataRequired, MailService } from '@sendgrid/mail';
+@@ -23,7 +23,7 @@ export class SendgridEmailProvider extends BaseProvider implements IEmailProvide
+   protected casing: CasingEnum = CasingEnum.CAMEL_CASE;
+   channelType = ChannelTypeEnum.EMAIL as ChannelTypeEnum.EMAIL;
+   private sendgridMail: MailService;
+-  private sendgridClient: typeof sgClient;
++  private client: Client;
+ 
+   constructor(
+     private config: {
+@@ -32,13 +32,20 @@ export class SendgridEmailProvider extends BaseProvider implements IEmailProvide
+       senderName: string;
+       ipPoolName?: string;
+       webhookPublicKey?: string;
++      region?: string;
+     }
+   ) {
+     super();
++    this.client = new Client();
++
++    if (this.config.region === 'eu') {
++      this.client.setDataResidency('eu');
++    }
++
++    this.client.setApiKey(this.config.apiKey);
++
+     this.sendgridMail = new MailService();
+-    this.sendgridMail.setApiKey(this.config.apiKey);
+-    this.sendgridClient = sgClient;
+-    this.sendgridClient.setApiKey(this.config.apiKey);
++    this.sendgridMail.setClient(this.client);
+   }
+ 
+   async sendMessage(
+@@ -210,7 +217,7 @@ export class SendgridEmailProvider extends BaseProvider implements IEmailProvide
+   }> {
+     try {
+       // Step 1: Create a new Event Webhook
+-      const [createResponse, createBody] = await this.sendgridClient.request({
++      const [createResponse, createBody] = await this.client.request({
+         url: '/v3/user/webhooks/event/settings',
+         method: 'POST' as const,
+         body: {
+@@ -237,7 +244,7 @@ export class SendgridEmailProvider extends BaseProvider implements IEmailProvide
+       const webhookId = createBody.id;
+ 
+       // Step 2: Enable Signature Verification
+-      const [enableSignatureResponse, enableSignatureBody] = await this.sendgridClient.request({
++      const [enableSignatureResponse, enableSignatureBody] = await this.client.request({
+         url: `/v3/user/webhooks/event/settings/signed/${webhookId}`,
+         method: 'PATCH' as const,
+         body: {
+diff --git a/packages/shared/src/consts/providers/credentials/provider-credentials.ts b/packages/shared/src/consts/providers/credentials/provider-credentials.ts
+index d8cda74f68b8..2756ecd1e00e 100644
+--- a/packages/shared/src/consts/providers/credentials/provider-credentials.ts
++++ b/packages/shared/src/consts/providers/credentials/provider-credentials.ts
+@@ -201,6 +201,18 @@ export const sendgridConfig: IConfigCredential[] = [
+     type: 'string',
+     required: true,
+   },
++  {
++    key: CredentialsKeyEnum.Region,
++    displayName: 'Region',
++    description: 'Select EU if your SendGrid account is hosted in the EU data center',
++    type: 'dropdown',
++    required: false,
++    value: 'global',
++    dropdown: [
++      { name: 'Global (US)', value: 'global' },
++      { name: 'EU', value: 'eu' },
++    ],
++  },
+   {
+     key: CredentialsKeyEnum.IpPoolName,
+     displayName: 'IP Pool Name',

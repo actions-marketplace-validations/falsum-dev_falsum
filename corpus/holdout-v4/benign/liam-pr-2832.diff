@@ -1,0 +1,261 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: liam-hq/liam (4759 stars, license=Apache-2.0)
+# PR: https://github.com/liam-hq/liam/pull/2832
+# Title: fix(agent): improve web search result formatting from raw JSON to readable text
+# Agent: Claude_Code | Merged: true | TriageBucket: RANDOM_MERGED_AGENT
+# TriageMatch: frontend/internal-packages/agent/src/chat/workflow/utils/formatWebSearchContent.test.ts (103 changed test lines)
+# Files: prod=2, test=1
+diff --git a/frontend/internal-packages/agent/src/chat/workflow/nodes/webSearchNode.ts b/frontend/internal-packages/agent/src/chat/workflow/nodes/webSearchNode.ts
+index d4b4e0e7ec..de6620d8ab 100644
+--- a/frontend/internal-packages/agent/src/chat/workflow/nodes/webSearchNode.ts
++++ b/frontend/internal-packages/agent/src/chat/workflow/nodes/webSearchNode.ts
+@@ -5,6 +5,7 @@ import type { Database } from '@liam-hq/db'
+ import { ResultAsync } from 'neverthrow'
+ import { getConfigurable } from '../shared/getConfigurable'
+ import type { WorkflowState } from '../types'
++import { formatWebSearchContent } from '../utils/formatWebSearchContent'
+ import { logAssistantMessage } from '../utils/timelineLogger'
+ import { withTimelineItemSync } from '../utils/withTimelineItemSync'
+ 
+@@ -61,11 +62,8 @@ Provide a concise summary of the most relevant findings.`
+ 
+   return searchResult.match(
+     async (result) => {
+-      // Extract the search results content
+-      const searchContent =
+-        typeof result.content === 'string'
+-          ? result.content
+-          : JSON.stringify(result.content)
++      // Extract and format the search results content
++      const searchContent = formatWebSearchContent(result.content)
+ 
+       const searchMessage = await withTimelineItemSync(
+         new AIMessage({
+diff --git a/frontend/internal-packages/agent/src/chat/workflow/utils/formatWebSearchContent.test.ts b/frontend/internal-packages/agent/src/chat/workflow/utils/formatWebSearchContent.test.ts
+new file mode 100644
+index 0000000000..f40e9ce1db
+--- /dev/null
++++ b/frontend/internal-packages/agent/src/chat/workflow/utils/formatWebSearchContent.test.ts
+@@ -0,0 +1,103 @@
++import { describe, expect, it } from 'vitest'
++import { formatWebSearchContent } from './formatWebSearchContent'
++
++describe('formatWebSearchContent', () => {
++  describe('array of web search result items', () => {
++    it('should format single item array from real web search results (observed format)', () => {
++      const content = [
++        {
++          type: 'text',
++          text: "Designing a normalized database schema for a business management system involves creating tables that effectively represent the organization's structure...",
++        },
++      ]
++
++      const result = formatWebSearchContent(content)
++      expect(result).toMatchInlineSnapshot(
++        `"Designing a normalized database schema for a business management system involves creating tables that effectively represent the organization's structure..."`,
++      )
++    })
++
++    it('should format single item array from documented API format', () => {
++      const content = [
++        {
++          type: 'output_text',
++          text: 'Database design best practices for enterprise applications...',
++        },
++      ]
++
++      const result = formatWebSearchContent(content)
++      expect(result).toMatchInlineSnapshot(
++        `"Database design best practices for enterprise applications..."`,
++      )
++    })
++
++    it('should format multiple items with separators', () => {
++      const content = [
++        {
++          type: 'output_text',
++          text: 'First search result content',
++        },
++        {
++          type: 'output_text',
++          text: 'Second search result content',
++        },
++      ]
++
++      const result = formatWebSearchContent(content)
++      expect(result).toMatchInlineSnapshot(`
++        "## Search Result 1
++
++        First search result content
++
++        ---
++
++        ## Search Result 2
++
++        Second search result content"
++      `)
++    })
++
++    it('should handle content with annotations', () => {
++      const content = [
++        {
++          type: 'output_text',
++          text: 'Content with citations',
++          annotations: [
++            {
++              type: 'url_citation',
++              start_index: 0,
++              end_index: 20,
++              url: 'https://example.com',
++              title: 'Example Source',
++            },
++          ],
++        },
++      ]
++
++      const result = formatWebSearchContent(content)
++      expect(result).toMatchInlineSnapshot(`
++        "Content with citations
++
++        [Example Source](https://example.com)"
++      `)
++    })
++
++    it('should handle empty array', () => {
++      expect(formatWebSearchContent([])).toBe('')
++    })
++  })
++
++  describe('edge cases', () => {
++    it('should handle non-array content with JSON fallback', () => {
++      const content = {
++        randomField: 'value',
++        anotherField: 123,
++      }
++
++      const result = formatWebSearchContent(content)
++      expect(result).toContain('```json')
++      expect(result).toContain('"randomField": "value"')
++      expect(result).toContain('```')
++    })
++  })
++})
+diff --git a/frontend/internal-packages/agent/src/chat/workflow/utils/formatWebSearchContent.ts b/frontend/internal-packages/agent/src/chat/workflow/utils/formatWebSearchContent.ts
+new file mode 100644
+index 0000000000..26f067a76f
+--- /dev/null
++++ b/frontend/internal-packages/agent/src/chat/workflow/utils/formatWebSearchContent.ts
+@@ -0,0 +1,113 @@
++import { Result } from 'neverthrow'
++import * as v from 'valibot'
++
++/**
++ * OpenAI Web Search API response content structure validation
++ *
++ * Note: The official documentation shows 'output_text' as the type, but in practice
++ * we've observed both 'output_text' and 'text' being used. This schema accommodates both.
++ *
++ * Based on:
++ * - Official docs: https://platform.openai.com/docs/guides/tools-web-search
++ * - Actual API responses observed in production logs
++ */
++const UrlCitationSchema = v.object({
++  type: v.literal('url_citation'),
++  start_index: v.number(),
++  end_index: v.number(),
++  url: v.string(),
++  title: v.string(),
++})
++
++const WebSearchContentItemSchema = v.object({
++  // Accept both 'output_text' (documented) and 'text' (observed in practice)
++  type: v.union([v.literal('output_text'), v.literal('text')]),
++  text: v.string(),
++  annotations: v.optional(v.array(UrlCitationSchema)),
++})
++
++const WebSearchContentSchema = v.array(WebSearchContentItemSchema)
++
++type WebSearchContentItem = v.InferOutput<typeof WebSearchContentItemSchema>
++
++/**
++ * Formats OpenAI Web Search result content for better readability in timeline
++ *
++ * Transforms the API response structure from raw JSON to readable text:
++ *
++ * Input (documented format):
++ * [{"type":"output_text","text":"content...","annotations":[...]}]
++ *
++ * Input (observed format):
++ * [{"type":"text","text":"content..."}]
++ *
++ * Output: Clean, readable markdown-formatted text with citations
++ */
++export const formatWebSearchContent = (content: unknown): string => {
++  // Validate and parse content using valibot
++  const parseResult = v.safeParse(WebSearchContentSchema, content)
++
++  if (parseResult.success) {
++    return formatValidContent(parseResult.output)
++  }
++
++  // Fallback for unexpected structures (should not happen with official API)
++  return formatUnknownContent(content)
++}
++
++/**
++ * Formats validated web search content array
++ */
++const formatValidContent = (items: WebSearchContentItem[]): string => {
++  if (items.length === 0) {
++    return ''
++  }
++
++  const formattedItems = items.map((item, index) => {
++    const formatted = formatContentItem(item)
++    // Add separator for multiple results
++    return items.length > 1
++      ? `## Search Result ${index + 1}\n\n${formatted}`
++      : formatted
++  })
++
++  return formattedItems.join('\n\n---\n\n')
++}
++
++/**
++ * Formats a single validated web search content item
++ */
++const formatContentItem = (item: WebSearchContentItem): string => {
++  const parts = [item.text]
++
++  // Format annotations as markdown links
++  if (item.annotations && item.annotations.length > 0) {
++    const citations = item.annotations.map(
++      (annotation) => `[${annotation.title}](${annotation.url})`,
++    )
++    parts.push('', ...citations)
++  }
++
++  return parts.join('\n')
++}
++
++/**
++ * Fallback formatting for unknown content structures
++ */
++const formatUnknownContent = (content: unknown): string => {
++  if (content === null || content === undefined) {
++    return 'No search results available'
++  }
++
++  if (typeof content === 'object') {
++    return Result.fromThrowable(
++      () => JSON.stringify(content, null, 2),
++      () => 'Failed to stringify content',
++    )().match(
++      (jsonString) => `\`\`\`json\n${jsonString}\n\`\`\``,
++      () => String(content),
++    )
++  }
++
++  return String(content)
++}

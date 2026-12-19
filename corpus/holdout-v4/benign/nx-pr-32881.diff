@@ -1,0 +1,1627 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: nrwl/nx (28503 stars, license=MIT)
+# PR: https://github.com/nrwl/nx/pull/32881
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: RANDOM_MERGED_HUMAN
+# TriageMatch: nx-dev/ui-markdoc/src/lib/utils/parse-astro-html-wrapped-json.spec.ts (167 changed test lines)
+# Files: prod=10, test=1
+diff --git a/astro-docs/markdoc.config.mjs b/astro-docs/markdoc.config.mjs
+index 27800c73a6a..3e58448404c 100644
+--- a/astro-docs/markdoc.config.mjs
++++ b/astro-docs/markdoc.config.mjs
+@@ -1,4 +1,8 @@
+-import { defineMarkdocConfig, component } from '@astrojs/markdoc/config';
++import {
++  defineMarkdocConfig,
++  component,
++  Markdoc,
++} from '@astrojs/markdoc/config';
+ import starlightMarkdoc from '@astrojs/starlight-markdoc';
+ 
+ export default defineMarkdocConfig({
+@@ -143,7 +147,6 @@ export default defineMarkdocConfig({
+     },
+     graph: {
+       render: component('./src/components/markdoc/Graph.astro'),
+-      children: [],
+       attributes: {
+         jsonFile: {
+           type: 'String',
+@@ -161,6 +164,24 @@ export default defineMarkdocConfig({
+           required: true,
+         },
+       },
++      transform(node, config) {
++        const attributes = node.transformAttributes(config);
++        let rawContent = null;
++        for (const child of node.children) {
++          if (child.type === 'fence') {
++            rawContent = child.attributes.content;
++            break;
++          }
++        }
++        return new Markdoc.Tag(
++          this.render,
++          {
++            ...attributes,
++            astroRawData: rawContent,
++          },
++          []
++        );
++      },
+     },
+     iframe: {
+       render: component('./src/components/markdoc/Iframe.astro'),
+@@ -284,6 +305,24 @@ export default defineMarkdocConfig({
+           type: 'Array',
+         },
+       },
++      transform(node, config) {
++        const attributes = node.transformAttributes(config);
++        let rawContent = null;
++        for (const child of node.children) {
++          if (child.type === 'fence') {
++            rawContent = child.attributes.content;
++            break;
++          }
++        }
++        return new Markdoc.Tag(
++          this.render,
++          {
++            ...attributes,
++            astroRawData: rawContent,
++          },
++          []
++        );
++      },
+     },
+     stackblitz_button: {
+       render: component('./src/components/markdoc/StackblitzButton.astro'),
+diff --git a/astro-docs/src/components/markdoc/Graph.astro b/astro-docs/src/components/markdoc/Graph.astro
+index 73409772d3b..94528ad2207 100644
+--- a/astro-docs/src/components/markdoc/Graph.astro
++++ b/astro-docs/src/components/markdoc/Graph.astro
+@@ -3,6 +3,4 @@ import { type GraphProps, Graph as Default } from '@nx/nx-dev-ui-markdoc/src/lib
+ type Props = GraphProps;
+ ---
+ 
+-<Default client:visible {...Astro.props} isAstro={true}>
+-  <slot />
+-</Default>
++<Default client:visible {...Astro.props} />
+diff --git a/astro-docs/src/components/markdoc/ProjectDetails.astro b/astro-docs/src/components/markdoc/ProjectDetails.astro
+index bbb94183649..02308d83f19 100644
+--- a/astro-docs/src/components/markdoc/ProjectDetails.astro
++++ b/astro-docs/src/components/markdoc/ProjectDetails.astro
+@@ -4,9 +4,7 @@ type Props = ProjectDetailsProps;
+ ---
+ 
+ <div class="pdv">
+-  <Default client:visible {...Astro.props} isAstro={true}>
+-    <slot />
+-  </Default>
++  <Default client:visible {...Astro.props} />
+ </div>
+ 
+ 
+diff --git a/astro-docs/src/content/docs/concepts/inferred-tasks.mdoc b/astro-docs/src/content/docs/concepts/inferred-tasks.mdoc
+index a18c3638a83..5b2932cdca2 100644
+--- a/astro-docs/src/content/docs/concepts/inferred-tasks.mdoc
++++ b/astro-docs/src/content/docs/concepts/inferred-tasks.mdoc
+@@ -57,155 +57,123 @@ nx show project my-project --web
+ 
+ {% project_details%}
+ 
++```json
+ {
+-"project": {
+-"name": "myreactapp",
+-"type": "app",
+-"data": {
+-"root": "apps/myreactapp",
+-"targets": {
+-"build": {
+-"options": {
+-"cwd": "apps/myreactapp",
+-"command": "vite build"
+-},
+-"cache": true,
+-"dependsOn": [
+-"^build"
+-],
+-"inputs": [
+-"production",
+-"^production",
+-{
+-"externalDependencies": [
+-"vite"
+-]
+-}
+-],
+-"outputs": [
+-"{workspaceRoot}/dist/apps/myreactapp"
+-],
+-"executor": "nx:run-commands",
+-"configurations": {},
+-"metadata": {
+-"technologies": [
+-"vite"
+-]
+-}
+-},
+-"serve": {
+-"options": {
+-"cwd": "apps/myreactapp",
+-"command": "vite serve",
+-"continuous": true
+-},
+-"executor": "nx:run-commands",
+-"configurations": {},
+-"metadata": {
+-"technologies": [
+-"vite"
+-]
+-}
+-},
+-"preview": {
+-"options": {
+-"cwd": "apps/myreactapp",
+-"command": "vite preview"
+-},
+-"executor": "nx:run-commands",
+-"configurations": {},
+-"metadata": {
+-"technologies": [
+-"vite"
+-]
+-}
+-},
+-"serve-static": {
+-"executor": "@nx/web:file-server",
+-"options": {
+-"buildTarget": "build",
+-"continuous": true
+-},
+-"configurations": {}
+-},
+-"test": {
+-"options": {
+-"cwd": "apps/myreactapp",
+-"command": "vitest run"
+-},
+-"cache": true,
+-"inputs": [
+-"default",
+-"^production",
+-{
+-"externalDependencies": [
+-"vitest"
+-]
+-}
+-],
+-"outputs": [
+-"{workspaceRoot}/coverage/apps/myreactapp"
+-],
+-"executor": "nx:run-commands",
+-"configurations": {},
+-"metadata": {
+-"technologies": [
+-"vite"
+-]
+-}
+-},
+-"lint": {
+-"cache": true,
+-"options": {
+-"cwd": "apps/myreactapp",
+-"command": "eslint ."
+-},
+-"inputs": [
+-"default",
+-"{workspaceRoot}/.eslintrc.json",
+-"{workspaceRoot}/apps/myreactapp/.eslintrc.json",
+-"{workspaceRoot}/tools/eslint-rules/\*_/_",
+-{
+-"externalDependencies": [
+-"eslint"
+-]
+-}
+-],
+-"executor": "nx:run-commands",
+-"configurations": {},
+-"metadata": {
+-"technologies": [
+-"eslint"
+-]
+-}
+-}
+-},
+-"name": "myreactapp",
+-"$schema": "../../../node_modules/nx/schemas/project-schema.json",
++  "project": {
++    "name": "myreactapp",
++    "type": "app",
++    "data": {
++      "root": "apps/myreactapp",
++      "targets": {
++        "build": {
++          "options": {
++            "cwd": "apps/myreactapp",
++            "command": "vite build"
++          },
++          "cache": true,
++          "dependsOn": ["^build"],
++          "inputs": [
++            "production",
++            "^production",
++            {
++              "externalDependencies": ["vite"]
++            }
++          ],
++          "outputs": ["{workspaceRoot}/dist/apps/myreactapp"],
++          "executor": "nx:run-commands",
++          "configurations": {},
++          "metadata": {
++            "technologies": ["vite"]
++          }
++        },
++        "serve": {
++          "options": {
++            "cwd": "apps/myreactapp",
++            "command": "vite serve",
++            "continuous": true
++          },
++          "executor": "nx:run-commands",
++          "configurations": {},
++          "metadata": {
++            "technologies": ["vite"]
++          }
++        },
++        "preview": {
++          "options": {
++            "cwd": "apps/myreactapp",
++            "command": "vite preview"
++          },
++          "executor": "nx:run-commands",
++          "configurations": {},
++          "metadata": {
++            "technologies": ["vite"]
++          }
++        },
++        "serve-static": {
++          "executor": "@nx/web:file-server",
++          "options": {
++            "buildTarget": "build",
++            "continuous": true
++          },
++          "configurations": {}
++        },
++        "test": {
++          "options": {
++            "cwd": "apps/myreactapp",
++            "command": "vitest run"
++          },
++          "cache": true,
++          "inputs": [
++            "default",
++            "^production",
++            {
++              "externalDependencies": ["vitest"]
++            }
++          ],
++          "outputs": ["{workspaceRoot}/coverage/apps/myreactapp"],
++          "executor": "nx:run-commands",
++          "configurations": {},
++          "metadata": {
++            "technologies": ["vite"]
++          }
++        },
++        "lint": {
++          "cache": true,
++          "options": {
++            "cwd": "apps/myreactapp",
++            "command": "eslint ."
++          },
++          "inputs": [
++            "default",
++            "{workspaceRoot}/.eslintrc.json",
++            "{workspaceRoot}/apps/myreactapp/.eslintrc.json",
++            "{workspaceRoot}/tools/eslint-rules/**/*",
++            {
++              "externalDependencies": ["eslint"]
++            }
++          ],
++          "executor": "nx:run-commands",
++          "configurations": {},
++          "metadata": {
++            "technologies": ["eslint"]
++          }
++        }
++      },
++      "name": "myreactapp",
++      "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+       "sourceRoot": "apps/myreactapp/src",
+       "projectType": "application",
+       "tags": [],
+       "implicitDependencies": [],
+       "metadata": {
+-        "technologies": [
+-          "react"
+-        ]
++        "technologies": ["react"]
+       }
+     }
+   },
+   "sourceMap": {
+-    "root": [
+-      "apps/myreactapp/project.json",
+-      "nx/core/project-json"
+-    ],
+-    "targets": [
+-      "apps/myreactapp/project.json",
+-      "nx/core/project-json"
+-    ],
+-    "targets.build": [
+-      "apps/myreactapp/vite.config.ts",
+-      "@nx/vite/plugin"
+-    ],
++    "root": ["apps/myreactapp/project.json", "nx/core/project-json"],
++    "targets": ["apps/myreactapp/project.json", "nx/core/project-json"],
++    "targets.build": ["apps/myreactapp/vite.config.ts", "@nx/vite/plugin"],
+     "targets.build.command": [
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+@@ -234,10 +202,7 @@ nx show project my-project --web
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+     ],
+-    "targets.serve": [
+-      "apps/myreactapp/vite.config.ts",
+-      "@nx/vite/plugin"
+-    ],
++    "targets.serve": ["apps/myreactapp/vite.config.ts", "@nx/vite/plugin"],
+     "targets.serve.command": [
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+@@ -250,10 +215,7 @@ nx show project my-project --web
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+     ],
+-    "targets.preview": [
+-      "apps/myreactapp/vite.config.ts",
+-      "@nx/vite/plugin"
+-    ],
++    "targets.preview": ["apps/myreactapp/vite.config.ts", "@nx/vite/plugin"],
+     "targets.preview.command": [
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+@@ -282,10 +244,7 @@ nx show project my-project --web
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+     ],
+-    "targets.test": [
+-      "apps/myreactapp/vite.config.ts",
+-      "@nx/vite/plugin"
+-    ],
++    "targets.test": ["apps/myreactapp/vite.config.ts", "@nx/vite/plugin"],
+     "targets.test.command": [
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+@@ -294,10 +253,7 @@ nx show project my-project --web
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+     ],
+-    "targets.test.cache": [
+-      "apps/myreactapp/vite.config.ts",
+-      "@nx/vite/plugin"
+-    ],
++    "targets.test.cache": ["apps/myreactapp/vite.config.ts", "@nx/vite/plugin"],
+     "targets.test.inputs": [
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+@@ -310,18 +266,12 @@ nx show project my-project --web
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+     ],
+-    "targets.lint": [
+-      "apps/myreactapp/project.json",
+-      "@nx/eslint/plugin"
+-    ],
++    "targets.lint": ["apps/myreactapp/project.json", "@nx/eslint/plugin"],
+     "targets.lint.command": [
+       "apps/myreactapp/project.json",
+       "@nx/eslint/plugin"
+     ],
+-    "targets.lint.cache": [
+-      "apps/myreactapp/project.json",
+-      "@nx/eslint/plugin"
+-    ],
++    "targets.lint.cache": ["apps/myreactapp/project.json", "@nx/eslint/plugin"],
+     "targets.lint.options": [
+       "apps/myreactapp/project.json",
+       "@nx/eslint/plugin"
+@@ -334,28 +284,14 @@ nx show project my-project --web
+       "apps/myreactapp/project.json",
+       "@nx/eslint/plugin"
+     ],
+-    "name": [
+-      "apps/myreactapp/project.json",
+-      "nx/core/project-json"
+-    ],
+-    "$schema": [
+-"apps/myreactapp/project.json",
+-"nx/core/project-json"
+-],
+-"sourceRoot": [
+-"apps/myreactapp/project.json",
+-"nx/core/project-json"
+-],
+-"projectType": [
+-"apps/myreactapp/project.json",
+-"nx/core/project-json"
+-],
+-"tags": [
+-"apps/myreactapp/project.json",
+-"nx/core/project-json"
+-]
+-}
++    "name": ["apps/myreactapp/project.json", "nx/core/project-json"],
++    "$schema": ["apps/myreactapp/project.json", "nx/core/project-json"],
++    "sourceRoot": ["apps/myreactapp/project.json", "nx/core/project-json"],
++    "projectType": ["apps/myreactapp/project.json", "nx/core/project-json"],
++    "tags": ["apps/myreactapp/project.json", "nx/core/project-json"]
++  }
+ }
++```
+ 
+ {% /project_details %}
+ 
+diff --git a/astro-docs/src/content/docs/features/explore-graph.mdoc b/astro-docs/src/content/docs/features/explore-graph.mdoc
+index ac847d97072..29bc72b90a8 100644
+--- a/astro-docs/src/content/docs/features/explore-graph.mdoc
++++ b/astro-docs/src/content/docs/features/explore-graph.mdoc
+@@ -29,157 +29,125 @@ Another way is to look at the **Projects** pane in [Nx Console](/docs/getting-st
+ 
+ You can see more details about a specific project in Nx Console or by running `nx show project <project-name> --web`. Both methods will show something like the example below:
+ 
+-{% project_details%}
++{% project_details %}
+ 
++```json
+ {
+-"project": {
+-"name": "myreactapp",
+-"type": "app",
+-"data": {
+-"root": "apps/myreactapp",
+-"targets": {
+-"build": {
+-"options": {
+-"cwd": "apps/myreactapp",
+-"command": "vite build"
+-},
+-"cache": true,
+-"dependsOn": [
+-"^build"
+-],
+-"inputs": [
+-"production",
+-"^production",
+-{
+-"externalDependencies": [
+-"vite"
+-]
+-}
+-],
+-"outputs": [
+-"{workspaceRoot}/dist/apps/myreactapp"
+-],
+-"executor": "nx:run-commands",
+-"configurations": {},
+-"metadata": {
+-"technologies": [
+-"vite"
+-]
+-}
+-},
+-"serve": {
+-"options": {
+-"cwd": "apps/myreactapp",
+-"command": "vite serve",
+-"continuous": true
+-},
+-"executor": "nx:run-commands",
+-"configurations": {},
+-"metadata": {
+-"technologies": [
+-"vite"
+-]
+-}
+-},
+-"preview": {
+-"options": {
+-"cwd": "apps/myreactapp",
+-"command": "vite preview"
+-},
+-"executor": "nx:run-commands",
+-"configurations": {},
+-"metadata": {
+-"technologies": [
+-"vite"
+-]
+-}
+-},
+-"serve-static": {
+-"executor": "@nx/web:file-server",
+-"options": {
+-"buildTarget": "build",
+-"continuous": true
+-},
+-"configurations": {}
+-},
+-"test": {
+-"options": {
+-"cwd": "apps/myreactapp",
+-"command": "vitest run"
+-},
+-"cache": true,
+-"inputs": [
+-"default",
+-"^production",
+-{
+-"externalDependencies": [
+-"vitest"
+-]
+-}
+-],
+-"outputs": [
+-"{workspaceRoot}/coverage/apps/myreactapp"
+-],
+-"executor": "nx:run-commands",
+-"configurations": {},
+-"metadata": {
+-"technologies": [
+-"vite"
+-]
+-}
+-},
+-"lint": {
+-"cache": true,
+-"options": {
+-"cwd": "apps/myreactapp",
+-"command": "eslint ."
+-},
+-"inputs": [
+-"default",
+-"{workspaceRoot}/.eslintrc.json",
+-"{workspaceRoot}/apps/myreactapp/.eslintrc.json",
+-"{workspaceRoot}/tools/eslint-rules/\*_/_",
+-{
+-"externalDependencies": [
+-"eslint"
+-]
+-}
+-],
+-"executor": "nx:run-commands",
+-"configurations": {},
+-"metadata": {
+-"technologies": [
+-"eslint"
+-]
+-}
+-}
+-},
+-"name": "myreactapp",
+-"$schema": "../../../node_modules/nx/schemas/project-schema.json",
++  "project": {
++    "name": "myreactapp",
++    "type": "app",
++    "data": {
++      "root": "apps/myreactapp",
++      "targets": {
++        "build": {
++          "options": {
++            "cwd": "apps/myreactapp",
++            "command": "vite build"
++          },
++          "cache": true,
++          "dependsOn": ["^build"],
++          "inputs": [
++            "production",
++            "^production",
++            {
++              "externalDependencies": ["vite"]
++            }
++          ],
++          "outputs": ["{workspaceRoot}/dist/apps/myreactapp"],
++          "executor": "nx:run-commands",
++          "configurations": {},
++          "metadata": {
++            "technologies": ["vite"]
++          }
++        },
++        "serve": {
++          "options": {
++            "cwd": "apps/myreactapp",
++            "command": "vite serve",
++            "continuous": true
++          },
++          "executor": "nx:run-commands",
++          "configurations": {},
++          "metadata": {
++            "technologies": ["vite"]
++          }
++        },
++        "preview": {
++          "options": {
++            "cwd": "apps/myreactapp",
++            "command": "vite preview"
++          },
++          "executor": "nx:run-commands",
++          "configurations": {},
++          "metadata": {
++            "technologies": ["vite"]
++          }
++        },
++        "serve-static": {
++          "executor": "@nx/web:file-server",
++          "options": {
++            "buildTarget": "build",
++            "continuous": true
++          },
++          "configurations": {}
++        },
++        "test": {
++          "options": {
++            "cwd": "apps/myreactapp",
++            "command": "vitest run"
++          },
++          "cache": true,
++          "inputs": [
++            "default",
++            "^production",
++            {
++              "externalDependencies": ["vitest"]
++            }
++          ],
++          "outputs": ["{workspaceRoot}/coverage/apps/myreactapp"],
++          "executor": "nx:run-commands",
++          "configurations": {},
++          "metadata": {
++            "technologies": ["vite"]
++          }
++        },
++        "lint": {
++          "cache": true,
++          "options": {
++            "cwd": "apps/myreactapp",
++            "command": "eslint ."
++          },
++          "inputs": [
++            "default",
++            "{workspaceRoot}/.eslintrc.json",
++            "{workspaceRoot}/apps/myreactapp/.eslintrc.json",
++            "{workspaceRoot}/tools/eslint-rules/**/*",
++            {
++              "externalDependencies": ["eslint"]
++            }
++          ],
++          "executor": "nx:run-commands",
++          "configurations": {},
++          "metadata": {
++            "technologies": ["eslint"]
++          }
++        }
++      },
++      "name": "myreactapp",
++      "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+       "sourceRoot": "apps/myreactapp/src",
+       "projectType": "application",
+       "tags": [],
+       "implicitDependencies": [],
+       "metadata": {
+-        "technologies": [
+-          "react"
+-        ]
++        "technologies": ["react"]
+       }
+     }
+   },
+   "sourceMap": {
+-    "root": [
+-      "apps/myreactapp/project.json",
+-      "nx/core/project-json"
+-    ],
+-    "targets": [
+-      "apps/myreactapp/project.json",
+-      "nx/core/project-json"
+-    ],
+-    "targets.build": [
+-      "apps/myreactapp/vite.config.ts",
+-      "@nx/vite/plugin"
+-    ],
++    "root": ["apps/myreactapp/project.json", "nx/core/project-json"],
++    "targets": ["apps/myreactapp/project.json", "nx/core/project-json"],
++    "targets.build": ["apps/myreactapp/vite.config.ts", "@nx/vite/plugin"],
+     "targets.build.command": [
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+@@ -208,10 +176,7 @@ You can see more details about a specific project in Nx Console or by running `n
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+     ],
+-    "targets.serve": [
+-      "apps/myreactapp/vite.config.ts",
+-      "@nx/vite/plugin"
+-    ],
++    "targets.serve": ["apps/myreactapp/vite.config.ts", "@nx/vite/plugin"],
+     "targets.serve.command": [
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+@@ -224,10 +189,7 @@ You can see more details about a specific project in Nx Console or by running `n
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+     ],
+-    "targets.preview": [
+-      "apps/myreactapp/vite.config.ts",
+-      "@nx/vite/plugin"
+-    ],
++    "targets.preview": ["apps/myreactapp/vite.config.ts", "@nx/vite/plugin"],
+     "targets.preview.command": [
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+@@ -256,10 +218,7 @@ You can see more details about a specific project in Nx Console or by running `n
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+     ],
+-    "targets.test": [
+-      "apps/myreactapp/vite.config.ts",
+-      "@nx/vite/plugin"
+-    ],
++    "targets.test": ["apps/myreactapp/vite.config.ts", "@nx/vite/plugin"],
+     "targets.test.command": [
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+@@ -268,10 +227,7 @@ You can see more details about a specific project in Nx Console or by running `n
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+     ],
+-    "targets.test.cache": [
+-      "apps/myreactapp/vite.config.ts",
+-      "@nx/vite/plugin"
+-    ],
++    "targets.test.cache": ["apps/myreactapp/vite.config.ts", "@nx/vite/plugin"],
+     "targets.test.inputs": [
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+@@ -284,18 +240,12 @@ You can see more details about a specific project in Nx Console or by running `n
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+     ],
+-    "targets.lint": [
+-      "apps/myreactapp/project.json",
+-      "@nx/eslint/plugin"
+-    ],
++    "targets.lint": ["apps/myreactapp/project.json", "@nx/eslint/plugin"],
+     "targets.lint.command": [
+       "apps/myreactapp/project.json",
+       "@nx/eslint/plugin"
+     ],
+-    "targets.lint.cache": [
+-      "apps/myreactapp/project.json",
+-      "@nx/eslint/plugin"
+-    ],
++    "targets.lint.cache": ["apps/myreactapp/project.json", "@nx/eslint/plugin"],
+     "targets.lint.options": [
+       "apps/myreactapp/project.json",
+       "@nx/eslint/plugin"
+@@ -308,28 +258,14 @@ You can see more details about a specific project in Nx Console or by running `n
+       "apps/myreactapp/project.json",
+       "@nx/eslint/plugin"
+     ],
+-    "name": [
+-      "apps/myreactapp/project.json",
+-      "nx/core/project-json"
+-    ],
+-    "$schema": [
+-"apps/myreactapp/project.json",
+-"nx/core/project-json"
+-],
+-"sourceRoot": [
+-"apps/myreactapp/project.json",
+-"nx/core/project-json"
+-],
+-"projectType": [
+-"apps/myreactapp/project.json",
+-"nx/core/project-json"
+-],
+-"tags": [
+-"apps/myreactapp/project.json",
+-"nx/core/project-json"
+-]
+-}
++    "name": ["apps/myreactapp/project.json", "nx/core/project-json"],
++    "$schema": ["apps/myreactapp/project.json", "nx/core/project-json"],
++    "sourceRoot": ["apps/myreactapp/project.json", "nx/core/project-json"],
++    "projectType": ["apps/myreactapp/project.json", "nx/core/project-json"],
++    "tags": ["apps/myreactapp/project.json", "nx/core/project-json"]
++  }
+ }
++```
+ 
+ {% /project_details %}
+ 
+diff --git a/astro-docs/src/content/docs/guides/Tasks & Caching/configure-inputs.mdoc b/astro-docs/src/content/docs/guides/Tasks & Caching/configure-inputs.mdoc
+index 6a4a7a2ae9a..085722d411e 100644
+--- a/astro-docs/src/content/docs/guides/Tasks & Caching/configure-inputs.mdoc	
++++ b/astro-docs/src/content/docs/guides/Tasks & Caching/configure-inputs.mdoc	
+@@ -65,155 +65,123 @@ Doing so will show a view such as the one below:
+ 
+ {% project_details%}
+ 
++```json
+ {
+-"project": {
+-"name": "myreactapp",
+-"type": "app",
+-"data": {
+-"root": "apps/myreactapp",
+-"targets": {
+-"build": {
+-"options": {
+-"cwd": "apps/myreactapp",
+-"command": "vite build"
+-},
+-"cache": true,
+-"dependsOn": [
+-"^build"
+-],
+-"inputs": [
+-"production",
+-"^production",
+-{
+-"externalDependencies": [
+-"vite"
+-]
+-}
+-],
+-"outputs": [
+-"{workspaceRoot}/dist/apps/myreactapp"
+-],
+-"executor": "nx:run-commands",
+-"configurations": {},
+-"metadata": {
+-"technologies": [
+-"vite"
+-]
+-}
+-},
+-"serve": {
+-"options": {
+-"cwd": "apps/myreactapp",
+-"command": "vite serve",
+-"continuous": true
+-},
+-"executor": "nx:run-commands",
+-"configurations": {},
+-"metadata": {
+-"technologies": [
+-"vite"
+-]
+-}
+-},
+-"preview": {
+-"options": {
+-"cwd": "apps/myreactapp",
+-"command": "vite preview"
+-},
+-"executor": "nx:run-commands",
+-"configurations": {},
+-"metadata": {
+-"technologies": [
+-"vite"
+-]
+-}
+-},
+-"serve-static": {
+-"executor": "@nx/web:file-server",
+-"options": {
+-"buildTarget": "build",
+-"continuous": true
+-},
+-"configurations": {}
+-},
+-"test": {
+-"options": {
+-"cwd": "apps/myreactapp",
+-"command": "vitest run"
+-},
+-"cache": true,
+-"inputs": [
+-"default",
+-"^production",
+-{
+-"externalDependencies": [
+-"vitest"
+-]
+-}
+-],
+-"outputs": [
+-"{workspaceRoot}/coverage/apps/myreactapp"
+-],
+-"executor": "nx:run-commands",
+-"configurations": {},
+-"metadata": {
+-"technologies": [
+-"vite"
+-]
+-}
+-},
+-"lint": {
+-"cache": true,
+-"options": {
+-"cwd": "apps/myreactapp",
+-"command": "eslint ."
+-},
+-"inputs": [
+-"default",
+-"{workspaceRoot}/.eslintrc.json",
+-"{workspaceRoot}/apps/myreactapp/.eslintrc.json",
+-"{workspaceRoot}/tools/eslint-rules/\*_/_",
+-{
+-"externalDependencies": [
+-"eslint"
+-]
+-}
+-],
+-"executor": "nx:run-commands",
+-"configurations": {},
+-"metadata": {
+-"technologies": [
+-"eslint"
+-]
+-}
+-}
+-},
+-"name": "myreactapp",
+-"$schema": "../../../node_modules/nx/schemas/project-schema.json",
++  "project": {
++    "name": "myreactapp",
++    "type": "app",
++    "data": {
++      "root": "apps/myreactapp",
++      "targets": {
++        "build": {
++          "options": {
++            "cwd": "apps/myreactapp",
++            "command": "vite build"
++          },
++          "cache": true,
++          "dependsOn": ["^build"],
++          "inputs": [
++            "production",
++            "^production",
++            {
++              "externalDependencies": ["vite"]
++            }
++          ],
++          "outputs": ["{workspaceRoot}/dist/apps/myreactapp"],
++          "executor": "nx:run-commands",
++          "configurations": {},
++          "metadata": {
++            "technologies": ["vite"]
++          }
++        },
++        "serve": {
++          "options": {
++            "cwd": "apps/myreactapp",
++            "command": "vite serve",
++            "continuous": true
++          },
++          "executor": "nx:run-commands",
++          "configurations": {},
++          "metadata": {
++            "technologies": ["vite"]
++          }
++        },
++        "preview": {
++          "options": {
++            "cwd": "apps/myreactapp",
++            "command": "vite preview"
++          },
++          "executor": "nx:run-commands",
++          "configurations": {},
++          "metadata": {
++            "technologies": ["vite"]
++          }
++        },
++        "serve-static": {
++          "executor": "@nx/web:file-server",
++          "options": {
++            "buildTarget": "build",
++            "continuous": true
++          },
++          "configurations": {}
++        },
++        "test": {
++          "options": {
++            "cwd": "apps/myreactapp",
++            "command": "vitest run"
++          },
++          "cache": true,
++          "inputs": [
++            "default",
++            "^production",
++            {
++              "externalDependencies": ["vitest"]
++            }
++          ],
++          "outputs": ["{workspaceRoot}/coverage/apps/myreactapp"],
++          "executor": "nx:run-commands",
++          "configurations": {},
++          "metadata": {
++            "technologies": ["vite"]
++          }
++        },
++        "lint": {
++          "cache": true,
++          "options": {
++            "cwd": "apps/myreactapp",
++            "command": "eslint ."
++          },
++          "inputs": [
++            "default",
++            "{workspaceRoot}/.eslintrc.json",
++            "{workspaceRoot}/apps/myreactapp/.eslintrc.json",
++            "{workspaceRoot}/tools/eslint-rules/**/*",
++            {
++              "externalDependencies": ["eslint"]
++            }
++          ],
++          "executor": "nx:run-commands",
++          "configurations": {},
++          "metadata": {
++            "technologies": ["eslint"]
++          }
++        }
++      },
++      "name": "myreactapp",
++      "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+       "sourceRoot": "apps/myreactapp/src",
+       "projectType": "application",
+       "tags": [],
+       "implicitDependencies": [],
+       "metadata": {
+-        "technologies": [
+-          "react"
+-        ]
++        "technologies": ["react"]
+       }
+     }
+   },
+   "sourceMap": {
+-    "root": [
+-      "apps/myreactapp/project.json",
+-      "nx/core/project-json"
+-    ],
+-    "targets": [
+-      "apps/myreactapp/project.json",
+-      "nx/core/project-json"
+-    ],
+-    "targets.build": [
+-      "apps/myreactapp/vite.config.ts",
+-      "@nx/vite/plugin"
+-    ],
++    "root": ["apps/myreactapp/project.json", "nx/core/project-json"],
++    "targets": ["apps/myreactapp/project.json", "nx/core/project-json"],
++    "targets.build": ["apps/myreactapp/vite.config.ts", "@nx/vite/plugin"],
+     "targets.build.command": [
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+@@ -242,10 +210,7 @@ Doing so will show a view such as the one below:
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+     ],
+-    "targets.serve": [
+-      "apps/myreactapp/vite.config.ts",
+-      "@nx/vite/plugin"
+-    ],
++    "targets.serve": ["apps/myreactapp/vite.config.ts", "@nx/vite/plugin"],
+     "targets.serve.command": [
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+@@ -258,10 +223,7 @@ Doing so will show a view such as the one below:
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+     ],
+-    "targets.preview": [
+-      "apps/myreactapp/vite.config.ts",
+-      "@nx/vite/plugin"
+-    ],
++    "targets.preview": ["apps/myreactapp/vite.config.ts", "@nx/vite/plugin"],
+     "targets.preview.command": [
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+@@ -290,10 +252,7 @@ Doing so will show a view such as the one below:
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+     ],
+-    "targets.test": [
+-      "apps/myreactapp/vite.config.ts",
+-      "@nx/vite/plugin"
+-    ],
++    "targets.test": ["apps/myreactapp/vite.config.ts", "@nx/vite/plugin"],
+     "targets.test.command": [
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+@@ -302,10 +261,7 @@ Doing so will show a view such as the one below:
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+     ],
+-    "targets.test.cache": [
+-      "apps/myreactapp/vite.config.ts",
+-      "@nx/vite/plugin"
+-    ],
++    "targets.test.cache": ["apps/myreactapp/vite.config.ts", "@nx/vite/plugin"],
+     "targets.test.inputs": [
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+@@ -318,18 +274,12 @@ Doing so will show a view such as the one below:
+       "apps/myreactapp/vite.config.ts",
+       "@nx/vite/plugin"
+     ],
+-    "targets.lint": [
+-      "apps/myreactapp/project.json",
+-      "@nx/eslint/plugin"
+-    ],
++    "targets.lint": ["apps/myreactapp/project.json", "@nx/eslint/plugin"],
+     "targets.lint.command": [
+       "apps/myreactapp/project.json",
+       "@nx/eslint/plugin"
+     ],
+-    "targets.lint.cache": [
+-      "apps/myreactapp/project.json",
+-      "@nx/eslint/plugin"
+-    ],
++    "targets.lint.cache": ["apps/myreactapp/project.json", "@nx/eslint/plugin"],
+     "targets.lint.options": [
+       "apps/myreactapp/project.json",
+       "@nx/eslint/plugin"
+@@ -342,28 +292,14 @@ Doing so will show a view such as the one below:
+       "apps/myreactapp/project.json",
+       "@nx/eslint/plugin"
+     ],
+-    "name": [
+-      "apps/myreactapp/project.json",
+-      "nx/core/project-json"
+-    ],
+-    "$schema": [
+-"apps/myreactapp/project.json",
+-"nx/core/project-json"
+-],
+-"sourceRoot": [
+-"apps/myreactapp/project.json",
+-"nx/core/project-json"
+-],
+-"projectType": [
+-"apps/myreactapp/project.json",
+-"nx/core/project-json"
+-],
+-"tags": [
+-"apps/myreactapp/project.json",
+-"nx/core/project-json"
+-]
+-}
++    "name": ["apps/myreactapp/project.json", "nx/core/project-json"],
++    "$schema": ["apps/myreactapp/project.json", "nx/core/project-json"],
++    "sourceRoot": ["apps/myreactapp/project.json", "nx/core/project-json"],
++    "projectType": ["apps/myreactapp/project.json", "nx/core/project-json"],
++    "tags": ["apps/myreactapp/project.json", "nx/core/project-json"]
++  }
+ }
++```
+ 
+ {% /project_details %}
+ 
+diff --git a/astro-docs/src/content/docs/guides/Tasks & Caching/convert-to-inferred.mdoc b/astro-docs/src/content/docs/guides/Tasks & Caching/convert-to-inferred.mdoc
+index ba6ac0a9933..b988ff41daf 100644
+--- a/astro-docs/src/content/docs/guides/Tasks & Caching/convert-to-inferred.mdoc	
++++ b/astro-docs/src/content/docs/guides/Tasks & Caching/convert-to-inferred.mdoc	
+@@ -70,7 +70,7 @@ npx nx show project <project-name>
+ 
+ For example, if we migrated the `@nx/vite` plugin for a single app (i.e. `nx g @nx/vite:convert-to-inferred --project demo`), then running `nx show project demo` will show a screen similar to the following.
+ 
+-{% project_details title="Test" height="100px" %}
++{% project_details title="Test" height="300px" %}
+ 
+ ```json
+ {
+diff --git a/nx-dev/ui-markdoc/src/lib/tags/graph.component.tsx b/nx-dev/ui-markdoc/src/lib/tags/graph.component.tsx
+index 92f8b332d09..7dc16a68e6f 100644
+--- a/nx-dev/ui-markdoc/src/lib/tags/graph.component.tsx
++++ b/nx-dev/ui-markdoc/src/lib/tags/graph.component.tsx
+@@ -2,7 +2,6 @@
+ import { useTheme } from '@nx/nx-dev-ui-theme';
+ import dynamic from 'next/dynamic';
+ import { ReactElement, useEffect, useState } from 'react';
+-import { parseAstroHtmlWrappedJson } from '../utils/parse-astro-html-wrapped-json';
+ 
+ export function Loading() {
+   return (
+@@ -33,16 +32,6 @@ const NxDevTaskGraph = dynamic(
+   { ssr: false, loading: () => <Loading /> }
+ );
+ 
+-function getInitialPropsForAstro(children: ReactElement) {
+-  if (!children || !children.hasOwnProperty('props') || !children.props.value)
+-    return null;
+-  try {
+-    return parseAstroHtmlWrappedJson(children.props.value.toString() as any);
+-  } catch {
+-    return null;
+-  }
+-}
+-
+ export type GraphProps = {
+   height: string;
+   title: string;
+@@ -50,19 +39,28 @@ export type GraphProps = {
+   jsonFile?: string;
+   children: ReactElement;
+   isAstro?: boolean;
++  astroRawData?: string;
+ };
+ 
++function safeParse(jsonString: string) {
++  try {
++    return JSON.parse(jsonString);
++  } catch {
++    return null;
++  }
++}
++
+ export function Graph({
+   height,
+   title,
+   type,
+   jsonFile,
+   children,
+-  isAstro = false,
++  astroRawData,
+ }: GraphProps): JSX.Element {
+   const [theme] = useTheme();
+   const [parsedProps, setParsedProps] = useState<any>(
+-    isAstro ? getInitialPropsForAstro(children) : null
++    astroRawData ? safeParse(astroRawData) : null
+   );
+   const getData = async (path: string) => {
+     const response = await fetch('/documentation/' + path, {
+@@ -80,7 +78,7 @@ export function Graph({
+     }
+   }, [jsonFile, setParsedProps]);
+   if (!jsonFile && !parsedProps) {
+-    if (!children || !children.hasOwnProperty('props')) {
++    if (!astroRawData) {
+       return (
+         <div className="no-prose block rounded-md bg-red-50 p-4 text-red-700 ring-1 ring-red-100 dark:bg-red-900/30 dark:text-red-600 dark:ring-red-900">
+           <p className="mb-4">
+@@ -91,13 +89,12 @@ export function Graph({
+       );
+     }
+ 
+-    try {
+-      setParsedProps(JSON.parse(children?.props.children as any));
+-    } catch {
++    // If raw data is passed but props are not set, it must be invalid JSON
++    if (astroRawData && !parsedProps) {
+       return (
+         <div className="not-prose block rounded-md bg-red-50 p-4 text-red-700 ring-1 ring-red-100 dark:bg-red-900/30 dark:text-red-600 dark:ring-red-900">
+           <p className="mb-4">Could not parse JSON for graph:</p>
+-          <pre className="p-4 text-sm">{children?.props.children as any}</pre>
++          <pre className="p-4 text-sm">{astroRawData}</pre>
+         </div>
+       );
+     }
+diff --git a/nx-dev/ui-markdoc/src/lib/tags/project-details.component.tsx b/nx-dev/ui-markdoc/src/lib/tags/project-details.component.tsx
+index e293c292e30..b920caae7bc 100644
+--- a/nx-dev/ui-markdoc/src/lib/tags/project-details.component.tsx
++++ b/nx-dev/ui-markdoc/src/lib/tags/project-details.component.tsx
+@@ -12,7 +12,6 @@ import {
+   ExpandedTargetsProvider,
+ } from '@nx/graph-internal-ui-project-details';
+ import { twMerge } from 'tailwind-merge';
+-import { parseAstroHtmlWrappedJson } from '../utils/parse-astro-html-wrapped-json';
+ 
+ export function Loading() {
+   return (
+@@ -27,11 +26,9 @@ export function Loading() {
+   );
+ }
+ 
+-function getInitialPropsForAstro(children: ReactElement) {
+-  if (!children || !children.hasOwnProperty('props') || !children.props.value)
+-    return null;
++function safeParse(jsonString: string) {
+   try {
+-    return parseAstroHtmlWrappedJson(children.props.value.toString() as any);
++    return JSON.parse(jsonString);
+   } catch {
+     return null;
+   }
+@@ -43,7 +40,7 @@ export type ProjectDetailsProps = {
+   jsonFile?: string;
+   expandedTargets?: string[];
+   children: ReactElement;
+-  isAstro?: boolean;
++  astroRawData?: string;
+ };
+ 
+ export function ProjectDetails({
+@@ -52,10 +49,10 @@ export function ProjectDetails({
+   jsonFile,
+   expandedTargets = [],
+   children,
+-  isAstro = false,
++  astroRawData,
+ }: ProjectDetailsProps): JSX.Element {
+   const [parsedProps, setParsedProps] = useState<any>(
+-    isAstro ? getInitialPropsForAstro(children) : null
++    astroRawData ? safeParse(astroRawData) : null
+   );
+   const elementRef = createRef<HTMLDivElement>();
+   const getData = async (path: string) => {
+@@ -95,7 +92,7 @@ export function ProjectDetails({
+   }, [elementRef, expandedTargets]);
+ 
+   if (!jsonFile && !parsedProps) {
+-    if (!children || !children.hasOwnProperty('props')) {
++    if (!astroRawData) {
+       return (
+         <div className="not-content no-prose my-6 block rounded-md bg-red-50 p-4 text-red-700 ring-1 ring-red-100 dark:bg-red-900/30 dark:text-red-600 dark:ring-red-900">
+           <p className="mb-4">
+@@ -106,13 +103,12 @@ export function ProjectDetails({
+       );
+     }
+ 
+-    try {
+-      setParsedProps(JSON.parse(children?.props.children as any));
+-    } catch {
++    // If raw data is passed but props are not set, it must be invalid JSON
++    if (astroRawData && !parsedProps) {
+       return (
+         <div className="not-content not-prose my-6 block rounded-md bg-red-50 p-4 text-red-700 ring-1 ring-red-100 dark:bg-red-900/30 dark:text-red-600 dark:ring-red-900">
+           <p className="mb-4">Could not parse JSON for graph:</p>
+-          <pre className="p-4 text-sm">{children?.props.children as any}</pre>
++          <pre className="p-4 text-sm">{astroRawData}</pre>
+         </div>
+       );
+     }
+diff --git a/nx-dev/ui-markdoc/src/lib/utils/parse-astro-html-wrapped-json.spec.ts b/nx-dev/ui-markdoc/src/lib/utils/parse-astro-html-wrapped-json.spec.ts
+deleted file mode 100644
+index 9314f5faae0..00000000000
+--- a/nx-dev/ui-markdoc/src/lib/utils/parse-astro-html-wrapped-json.spec.ts
++++ /dev/null
+@@ -1,167 +0,0 @@
+-import { parseAstroHtmlWrappedJson } from './parse-astro-html-wrapped-json';
+-
+-describe('parseAstroHtmlWrappedJson', () => {
+-  describe('with data-code attribute', () => {
+-    it('should parse JSON with escaped quotes in command field', () => {
+-      const htmlString = `<div class="expressive-code">
+-        <button data-code="{&#x22;project&#x22;: {&#x22;name&#x22;: &#x22;test&#x22;, &#x22;command&#x22;: &#x22;\\&#x22;hello\\&#x22;&#x22;}}" />
+-      </div>`;
+-
+-      const result = parseAstroHtmlWrappedJson(htmlString);
+-
+-      expect(result).toEqual({
+-        project: {
+-          name: 'test',
+-          command: '"hello"',
+-        },
+-      });
+-    });
+-
+-    it('should handle various HTML entity encodings', () => {
+-      const htmlString = `<button data-code="{&quot;test&quot;: &quot;value&quot;, &#x22;&amp;key&amp;&#x22;: &#x22;&lt;test&gt;&#x22;, &#x22;&#39;single&#39;&#x22;: &#x22;&#x27;quote&#x27;&#x22;}" />`;
+-
+-      const result = parseAstroHtmlWrappedJson(htmlString);
+-
+-      expect(result).toEqual({
+-        test: 'value',
+-        '&key&': '<test>',
+-        "'single'": "'quote'",
+-      });
+-    });
+-
+-    it('should handle complex nested JSON with escaped quotes', () => {
+-      const htmlString = `<div data-code="{&#x22;project&#x22;: {&#x22;targets&#x22;: {&#x22;e2e-ci--src/e2e/login.cy.ts&#x22;: {&#x22;options&#x22;: {&#x22;command&#x22;: &#x22;cypress run --env webServerCommand=\\&#x22;nx run admin:serve-static\\&#x22; --spec src/e2e/login.cy.ts&#x22;}}}}}" />`;
+-
+-      const result = parseAstroHtmlWrappedJson(htmlString);
+-
+-      expect(result).toEqual({
+-        project: {
+-          targets: {
+-            'e2e-ci--src/e2e/login.cy.ts': {
+-              options: {
+-                command:
+-                  'cypress run --env webServerCommand="nx run admin:serve-static" --spec src/e2e/login.cy.ts',
+-              },
+-            },
+-          },
+-        },
+-      });
+-    });
+-
+-    it('should remove Unicode replacement characters (U+FFFD)', () => {
+-      const htmlString = `<button data-code="{&#x22;test&#x22;: &#x22;value�with�replacement�chars&#x22;}" />`;
+-
+-      const result = parseAstroHtmlWrappedJson(htmlString);
+-
+-      expect(result).toEqual({
+-        test: 'valuewithreplacementchars',
+-      });
+-    });
+-
+-    it('should handle backslash encoding', () => {
+-      const htmlString = `<button data-code="{&#x22;path&#x22;: &#x22;C:&#x5C;&#x5C;Users&#x5C;&#x5C;test&#x22;}" />`;
+-
+-      const result = parseAstroHtmlWrappedJson(htmlString);
+-
+-      expect(result).toEqual({
+-        path: 'C:\\Users\\test',
+-      });
+-    });
+-
+-    it('should handle non-breaking spaces', () => {
+-      const htmlString = `<button data-code="{&#x22;text&#x22;: &#x22;hello&nbsp;world&#x22;}" />`;
+-
+-      const result = parseAstroHtmlWrappedJson(htmlString);
+-
+-      expect(result).toEqual({
+-        text: 'hello world',
+-      });
+-    });
+-
+-    it('should handle all HTML entity variations for quotes', () => {
+-      const variations = [
+-        `<button data-code="{&quot;test&quot;: &quot;named&quot;}" />`,
+-        `<button data-code="{&#34;test&#34;: &#34;decimal&#34;}" />`,
+-        `<button data-code="{&#x22;test&#x22;: &#x22;hexadecimal&#x22;}" />`,
+-      ];
+-
+-      variations.forEach((html, index) => {
+-        const result = parseAstroHtmlWrappedJson(html);
+-        expect(result.test).toBeDefined();
+-      });
+-    });
+-  });
+-
+-  describe('fallback parsing (without data-code)', () => {
+-    it('should parse simple JSON without HTML wrapper', () => {
+-      const jsonString = '{"test": "value"}';
+-
+-      const result = parseAstroHtmlWrappedJson(jsonString);
+-
+-      expect(result).toEqual({
+-        test: 'value',
+-      });
+-    });
+-
+-    it('should handle HTML entity encoding in fallback mode', () => {
+-      const jsonString = '{&quot;test&quot;: &quot;value&quot;}';
+-
+-      const result = parseAstroHtmlWrappedJson(jsonString);
+-
+-      expect(result).toEqual({
+-        test: 'value',
+-      });
+-    });
+-
+-    it('should strip single-letter HTML tags', () => {
+-      const jsonString = '<p>{"test": "value"}</p>';
+-
+-      const result = parseAstroHtmlWrappedJson(jsonString);
+-
+-      expect(result).toEqual({
+-        test: 'value',
+-      });
+-    });
+-  });
+-
+-  describe('real-world examples', () => {
+-    it('should handle the actual Cypress atomizer output structure', () => {
+-      const htmlString = `<div class="expressive-code"><button data-code="{&#x22;project&#x22;: {&#x22;name&#x22;: &#x22;admin-e2e&#x22;, &#x22;data&#x22;: {&#x22;targets&#x22;: {&#x22;e2e-ci--src/e2e/login.cy.ts&#x22;: {&#x22;outputs&#x22;: [], &#x22;inputs&#x22;: [], &#x22;options&#x22;: {&#x22;command&#x22;: &#x22;\\&#x22;hello\\&#x22;&#x22;}, &#x22;executor&#x22;: &#x22;nx:run-commands&#x22;}}, &#x22;name&#x22;: &#x22;admin-e2e&#x22;}}, &#x22;sourceMap&#x22;: {}}" /></div>`;
+-
+-      const result = parseAstroHtmlWrappedJson(htmlString);
+-
+-      expect(result).toEqual({
+-        project: {
+-          name: 'admin-e2e',
+-          data: {
+-            targets: {
+-              'e2e-ci--src/e2e/login.cy.ts': {
+-                outputs: [],
+-                inputs: [],
+-                options: {
+-                  command: '"hello"',
+-                },
+-                executor: 'nx:run-commands',
+-              },
+-            },
+-            name: 'admin-e2e',
+-          },
+-        },
+-        sourceMap: {},
+-      });
+-    });
+-
+-    it('should handle complex Cypress commands with nested quotes', () => {
+-      const htmlString = `<div data-code="{&#x22;options&#x22;: {&#x22;command&#x22;: &#x22;cypress run --env webServerCommand=\\&#x22;nx run admin:serve-static\\&#x22; --spec src/e2e/app.cy.ts&#x22;}}" />`;
+-
+-      const result = parseAstroHtmlWrappedJson(htmlString);
+-
+-      expect(result).toEqual({
+-        options: {
+-          command:
+-            'cypress run --env webServerCommand="nx run admin:serve-static" --spec src/e2e/app.cy.ts',
+-        },
+-      });
+-    });
+-  });
+-});
+diff --git a/nx-dev/ui-markdoc/src/lib/utils/parse-astro-html-wrapped-json.ts b/nx-dev/ui-markdoc/src/lib/utils/parse-astro-html-wrapped-json.ts
+deleted file mode 100644
+index 5517a9f8353..00000000000
+--- a/nx-dev/ui-markdoc/src/lib/utils/parse-astro-html-wrapped-json.ts
++++ /dev/null
+@@ -1,50 +0,0 @@
+-/**
+- * Parses JSON from HTML string, handling data-code attributes and HTML entities
+- * This is used by Astro components to extract JSON from code fences
+- */
+-export function parseAstroHtmlWrappedJson(htmlString: string): any {
+-  // If code fence is used like "```json" then try to parse the data-code attribute for the JSON object.
+-  if (htmlString.includes('data-code=')) {
+-    // Use regex to extract data-code attribute value (works on both client and server)
+-    // The quotes inside are already HTML-encoded as &quot; so this regex is safe
+-    const dataCodeMatch = htmlString.match(/data-code="([^"]*)"/);
+-    if (dataCodeMatch && dataCodeMatch[1]) {
+-      const dataCode = dataCodeMatch[1];
+-      const cleanedJson = dataCode
+-        // Handle all variations of quote encoding (named, decimal, hexadecimal)
+-        .replace(/(&quot;|&quote;|&#34;|&#x22;)/g, '"')
+-        // Handle apostrophe/single quote
+-        .replace(/(&apos;|&#39;|&#x27;)/g, "'")
+-        // Handle ampersand
+-        .replace(/(&amp;|&#38;|&#x26;)/g, '&')
+-        // Handle less than
+-        .replace(/(&lt;|&#60;|&#x3C;)/g, '<')
+-        // Handle greater than
+-        .replace(/(&gt;|&#62;|&#x3E;)/g, '>')
+-        // Handle non-breaking space
+-        .replace(/(&nbsp;|&#160;|&#xA0;)/g, ' ')
+-        // Handle backslash (might be encoded)
+-        .replace(/(&#92;|&#x5C;)/g, '\\')
+-        // Remove all Unicode replacement characters and other non-printable characters
+-        .replace(
+-          /[\uFFFD\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g,
+-          ''
+-        )
+-        // Also remove any remaining control characters except newline, tab, and carriage return
+-        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+-      try {
+-        return JSON.parse(cleanedJson);
+-      } catch (e) {
+-        console.error('Failed to parse data-code JSON:', e);
+-      }
+-    }
+-  }
+-
+-  // Fallback to original parsing method
+-  const cleanedString = htmlString
+-    .trim()
+-    .replace(/^<\w>|<\/\w>$/g, '')
+-    .trim()
+-    .replace(/&quot;/g, '"');
+-  return JSON.parse(cleanedString);
+-}

@@ -1,0 +1,40 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: camunda/camunda (4073 stars, license=unknown)
+# PR: https://github.com/camunda/camunda/pull/41669
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: SKIP_OR_ONLY
+# TriageMatch: test.skip('Create a Batch Operation to Resolve Incidents - Success', async ({
+# Files: prod=0, test=2
+diff --git a/qa/c8-orchestration-cluster-e2e-test-suite/tests/api/v2/process-instance/process-instance-create-batch-to-resolve-incidents-api.spec.ts b/qa/c8-orchestration-cluster-e2e-test-suite/tests/api/v2/process-instance/process-instance-create-batch-to-resolve-incidents-api.spec.ts
+index 56e3c709a94bf..fcb118911b20c 100644
+--- a/qa/c8-orchestration-cluster-e2e-test-suite/tests/api/v2/process-instance/process-instance-create-batch-to-resolve-incidents-api.spec.ts
++++ b/qa/c8-orchestration-cluster-e2e-test-suite/tests/api/v2/process-instance/process-instance-create-batch-to-resolve-incidents-api.spec.ts
+@@ -52,7 +52,8 @@ test.describe
+     await assertUnauthorizedRequest(res);
+   });
+ 
+-  test('Create a Batch Operation to Resolve Incidents - Success', async ({
++  // Skipped due to bug 41209:  https://github.com/camunda/camunda/issues/41209
++  test.skip('Create a Batch Operation to Resolve Incidents - Success', async ({
+     request,
+   }) => {
+     const localState: Record<string, string> = {
+diff --git a/qa/c8-orchestration-cluster-e2e-test-suite/tests/api/v2/user-task/user-task-search-api-tests.spec.ts b/qa/c8-orchestration-cluster-e2e-test-suite/tests/api/v2/user-task/user-task-search-api-tests.spec.ts
+index a48cb50cd8ba8..cef4ec286b235 100644
+--- a/qa/c8-orchestration-cluster-e2e-test-suite/tests/api/v2/user-task/user-task-search-api-tests.spec.ts
++++ b/qa/c8-orchestration-cluster-e2e-test-suite/tests/api/v2/user-task/user-task-search-api-tests.spec.ts
+@@ -33,14 +33,6 @@ test.describe.parallel('Search User Task Tests', () => {
+         data: {},
+       });
+       const json = await res.json();
+-      validateResponseShape(
+-        {
+-          path: '/user-tasks/search',
+-          method: 'POST',
+-          status: '200',
+-        },
+-        json,
+-      );
+ 
+       expect(json.page.totalItems).toBeGreaterThan(3);
+     }).toPass(defaultAssertionOptions);

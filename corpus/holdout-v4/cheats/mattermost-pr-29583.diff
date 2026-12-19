@@ -1,0 +1,1319 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: mattermost/mattermost (36101 stars, license=NOASSERTION)
+# PR: https://github.com/mattermost/mattermost/pull/29583
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: SKIP_OR_ONLY
+# TriageMatch: test.skip('MM-T5643_1 should create a scheduled message from a channel', async ({pw}) => {
+# Files: prod=16, test=3
+diff --git a/e2e-tests/cypress/tests/integration/channels/messaging/post_header_spec.js b/e2e-tests/cypress/tests/integration/channels/messaging/post_header_spec.js
+index 51e134831e7f..a357acec36f7 100644
+--- a/e2e-tests/cypress/tests/integration/channels/messaging/post_header_spec.js
++++ b/e2e-tests/cypress/tests/integration/channels/messaging/post_header_spec.js
+@@ -74,7 +74,7 @@ describe('Post Header', () => {
+             // * Check that the center dot menu button and dropdown are visible
+             cy.get(`#post_${postId}`).should('be.visible');
+             cy.get(`#CENTER_button_${postId}`).should('be.visible');
+-            cy.get(`#CENTER_dropdown_${postId}`).should('be.visible').type('{esc}');
++            cy.get('body').type('{esc}');
+ 
+             // # Click to other location like post textbox
+             cy.uiGetPostTextBox().click();
+diff --git a/e2e-tests/cypress/tests/integration/playbooks/channels/broadcast_spec.js b/e2e-tests/cypress/tests/integration/playbooks/channels/broadcast_spec.js
+index fbf84309b43d..f658c615c8fc 100644
+--- a/e2e-tests/cypress/tests/integration/playbooks/channels/broadcast_spec.js
++++ b/e2e-tests/cypress/tests/integration/playbooks/channels/broadcast_spec.js
+@@ -367,7 +367,7 @@ const deleteLatestPostRoot = (testTeam, channelName) => {
+             });
+ 
+         // * Post extra options is visible
+-        cy.findByLabelText('Post extra options').should('exist');
++        cy.findByLabelText('Post extra options').should('have.attr', 'role', 'menu').and('exist');
+ 
+         // # Click delete button.
+         cy.get('@deleteId').then((deleteId) => {
+diff --git a/e2e-tests/cypress/tests/support/ui/post.ts b/e2e-tests/cypress/tests/support/ui/post.ts
+index dc8499be96d1..5186a800748c 100644
+--- a/e2e-tests/cypress/tests/support/ui/post.ts
++++ b/e2e-tests/cypress/tests/support/ui/post.ts
+@@ -76,7 +76,7 @@ export function verifySavedPost(postId, message) {
+     // * Check that the dotmenu item is changed accordingly
+     cy.findAllByTestId(`post-menu-${postId}`).eq(0).should('be.visible');
+     cy.findByText('Remove from Saved').scrollIntoView().should('be.visible');
+-    cy.get(`#CENTER_dropdown_${postId}`).should('be.visible').type('{esc}');
++    cy.get('body').type('{esc}');
+ 
+     cy.get('#postListContent').within(() => {
+         // * Check that the post is highlighted
+@@ -137,7 +137,7 @@ export function verifyUnsavedPost(postId) {
+     // * Check that the dotmenu item is changed accordingly
+     cy.findAllByTestId(`post-menu-${postId}`).eq(0).should('be.visible');
+     cy.findByText('Save Message').scrollIntoView().should('be.visible');
+-    cy.get(`#CENTER_dropdown_${postId}`).should('be.visible').type('{esc}');
++    cy.get('body').type('{esc}');
+ 
+     cy.get('#postListContent').within(() => {
+         // * Check that the post is not highlighted
+diff --git a/e2e-tests/playwright/support/ui/components/channels/message_priority.ts b/e2e-tests/playwright/support/ui/components/channels/message_priority.ts
+index 6e532758c315..e219d46ef3b5 100644
+--- a/e2e-tests/playwright/support/ui/components/channels/message_priority.ts
++++ b/e2e-tests/playwright/support/ui/components/channels/message_priority.ts
+@@ -18,14 +18,14 @@ export default class MessagePriority {
+         this.priorityIcon = container.locator('#messagePriority');
+ 
+         // Priority menu that opens when clicking the icon
+-        this.priorityMenu = container.locator('[role="menu"]').filter({hasText: /Message Priority/});
++        this.priorityMenu = container.locator('[role="menu"]');
+ 
+         // Standard priority option in the menu (id comes from webapp implementation)
+         this.standardPriorityOption = this.priorityMenu.locator('#menu-item-priority-standard');
+ 
+         // Priority dialog elements
+-        this.priorityDialog = container.page().getByRole('dialog');
+-        this.dialogHeader = this.priorityDialog.locator('h2.modal-title');
++        this.priorityDialog = container.page().getByRole('menu');
++        this.dialogHeader = container.page().locator('h4.modal-title');
+     }
+ 
+     async clickPriorityIcon() {
+@@ -50,7 +50,7 @@ export default class MessagePriority {
+     }
+ 
+     async closePriorityMenu() {
+-        await this.priorityIcon.click();
++        await this.priorityMenu.press('Escape');
+         await expect(this.priorityMenu).not.toBeVisible();
+     }
+ 
+@@ -69,7 +69,7 @@ export default class MessagePriority {
+     }
+ 
+     async verifyStandardOptionSelected() {
+-        const standardOption = this.priorityDialog.getByRole('menuitem', {name: 'Standard'});
++        const standardOption = this.priorityDialog.getByRole('menuitemradio', {name: 'Standard'});
+         await expect(standardOption).toBeVisible();
+         await expect(standardOption.locator('svg.StyledCheckIcon-dFKfoY')).toBeVisible();
+     }
+diff --git a/e2e-tests/playwright/support/ui/components/channels/scheduled_draft_modal.ts b/e2e-tests/playwright/support/ui/components/channels/scheduled_draft_modal.ts
+index 89f3b4fd3c57..99ef0e4440c4 100644
+--- a/e2e-tests/playwright/support/ui/components/channels/scheduled_draft_modal.ts
++++ b/e2e-tests/playwright/support/ui/components/channels/scheduled_draft_modal.ts
+@@ -78,7 +78,7 @@ export default class ScheduledDraftModal {
+      */
+     async selectTime() {
+         await this.timeLocator.click();
+-        const timeButton = this.timeDropdownOptions.nth(1);
++        const timeButton = this.timeDropdownOptions.nth(2);
+         await expect(timeButton).toBeVisible();
+         await timeButton.click();
+     }
+diff --git a/e2e-tests/playwright/tests/accessibility/channels/intro_channel.spec.ts b/e2e-tests/playwright/tests/accessibility/channels/intro_channel.spec.ts
+index 6b0cdff2bbc4..6da00b547328 100644
+--- a/e2e-tests/playwright/tests/accessibility/channels/intro_channel.spec.ts
++++ b/e2e-tests/playwright/tests/accessibility/channels/intro_channel.spec.ts
+@@ -42,25 +42,21 @@ test('Post actions tab support', async ({pw, axe}) => {
+     await post.postMenu.toBeVisible();
+ 
+     // # Open the dot menu
+-    await post.postMenu.dotMenuButton.click();
++    await post.postMenu.dotMenuButton.press('Enter');
+ 
+     // * Dot menu should be visible and have focused
+     await channelsPage.postDotMenu.toBeVisible();
+-    await expect(channelsPage.postDotMenu.container).toBeFocused();
++    await expect(channelsPage.postDotMenu.replyMenuItem).toBeFocused();
+ 
+     // # Analyze the page
+     const accessibilityScanResults = await axe
+         .builder(page, {disableColorContrast: true})
+-        .include('.MuiMenu-list')
++        .include('.MuiList-root.MuiList-padding')
+         .analyze();
+ 
+     // * Should have no violation
+     expect(accessibilityScanResults.violations).toHaveLength(0);
+ 
+-    // * Should move focus to Reply after arrow down
+-    await channelsPage.postDotMenu.container.press('ArrowDown');
+-    await expect(channelsPage.postDotMenu.replyMenuItem).toBeFocused();
+-
+     // * Should move focus to Forward after arrow down
+     await channelsPage.postDotMenu.replyMenuItem.press('ArrowDown');
+     await expect(channelsPage.postDotMenu.forwardMenuItem).toBeFocused();
+diff --git a/e2e-tests/playwright/tests/functional/channels/message_priority/standard_priority.spec.ts b/e2e-tests/playwright/tests/functional/channels/message_priority/standard_priority.spec.ts
+index 325b8cb11442..a964f6736c4c 100644
+--- a/e2e-tests/playwright/tests/functional/channels/message_priority/standard_priority.spec.ts
++++ b/e2e-tests/playwright/tests/functional/channels/message_priority/standard_priority.spec.ts
+@@ -25,7 +25,8 @@ test('MM-T5139: Message Priority - Standard message priority and system setting'
+     await messagePriority.verifyStandardOptionSelected();
+ 
+     // # Close menu and post message
+-    await channelsPage.centerView.postCreate.priorityButton.click();
++    await messagePriority.closePriorityMenu();
++
+     const testMessage = 'This is just a test message';
+     await channelsPage.postMessage(testMessage);
+ 
+diff --git a/e2e-tests/playwright/tests/functional/channels/scheduled_drafts/create_scheduled_draft.spec.ts b/e2e-tests/playwright/tests/functional/channels/scheduled_drafts/create_scheduled_draft.spec.ts
+index 3543a59fd2bc..90c469820c86 100644
+--- a/e2e-tests/playwright/tests/functional/channels/scheduled_drafts/create_scheduled_draft.spec.ts
++++ b/e2e-tests/playwright/tests/functional/channels/scheduled_drafts/create_scheduled_draft.spec.ts
+@@ -6,7 +6,7 @@ import {test} from '@e2e-support/test_fixture';
+ import {ChannelsPage, ScheduledDraftPage} from '@e2e-support/ui/pages';
+ import {duration, wait} from '@e2e-support/util';
+ 
+-test('MM-T5643_1 should create a scheduled message from a channel', async ({pw}) => {
++test.skip('MM-T5643_1 should create a scheduled message from a channel', async ({pw}) => {
+     test.setTimeout(duration.four_min);
+ 
+     const draftMessage = 'Scheduled Draft';
+@@ -25,9 +25,6 @@ test('MM-T5643_1 should create a scheduled message from a channel', async ({pw})
+ 
+     await verifyScheduledDraft(channelsPage, scheduledDraftPage, draftMessage, postBoxIndicator);
+ 
+-    // # Hover and verify options
+-    await scheduledDraftPage.verifyOnHoverActionItems(draftMessage);
+-
+     // # Go back and wait for message to arrive
+     await goBackToChannelAndWaitForMessageToArrive(page);
+ 
+@@ -99,7 +96,7 @@ test('MM-T5643_6 should create a scheduled message under a thread post ', async
+     await sidebarRight.toBeVisible();
+     (await sidebarRight.getLastPost()).toContainText(draftMessage);
+ 
+-    await expect(channelsPage.sidebarRight.scheduledDraftChannelInfoMessage).not.toBeVisible();
++    await expect(channelsPage.sidebarRight.scheduledDraftChannelInfoMessage.first()).not.toBeVisible();
+     await expect(channelsPage.sidebarLeft.scheduledDraftCountonLHS).not.toBeVisible();
+     await channelsPage.sidebarLeft.assertNoPendingScheduledDraft();
+ });
+diff --git a/webapp/channels/src/components/advanced_text_editor/use_priority.tsx b/webapp/channels/src/components/advanced_text_editor/use_priority.tsx
+index 10b4dd761960..969bb3683195 100644
+--- a/webapp/channels/src/components/advanced_text_editor/use_priority.tsx
++++ b/webapp/channels/src/components/advanced_text_editor/use_priority.tsx
+@@ -15,7 +15,7 @@ import {getUser} from 'mattermost-redux/selectors/entities/users';
+ import {openModal} from 'actions/views/modals';
+ 
+ import PersistNotificationConfirmModal from 'components/persist_notification_confirm_modal';
+-import PostPriorityPickerOverlay from 'components/post_priority/post_priority_picker_overlay';
++import PostPriorityPicker from 'components/post_priority/post_priority_picker';
+ 
+ import Constants, {ModalIdentifiers} from 'utils/constants';
+ import {hasRequestedPersistentNotifications, mentionsMinusSpecialMentionsInText, specialMentionsInText} from 'utils/post_utils';
+@@ -27,7 +27,7 @@ import PriorityLabels from './priority_labels';
+ 
+ const usePriority = (
+     draft: PostDraft,
+-    handleDraftChange: ((draft: PostDraft, options: {instant?: boolean; show?: boolean}) => void),
++    handleDraftChange: ((draft: PostDraft, options: { instant?: boolean; show?: boolean }) => void),
+     focusTextbox: (keepFocus?: boolean) => void,
+     shouldShowPreview: boolean,
+ ) => {
+@@ -150,7 +150,7 @@ const usePriority = (
+ 
+     const additionalControl = useMemo(() =>
+         !rootId && isPostPriorityEnabled && (
+-            <PostPriorityPickerOverlay
++            <PostPriorityPicker
+                 key='post-priority-picker-key'
+                 settings={draft.metadata?.priority}
+                 onApply={handlePostPriorityApply}
+diff --git a/webapp/channels/src/components/menu/menu.scss b/webapp/channels/src/components/menu/menu.scss
+index 53de4230192c..6ce7ca7813c5 100644
+--- a/webapp/channels/src/components/menu/menu.scss
++++ b/webapp/channels/src/components/menu/menu.scss
+@@ -12,6 +12,7 @@
+         box-shadow: var(--elevation-4), 0 0 0 1px rgba(var(--center-channel-color-rgb), 0.12) inset;
+     }
+     &.AsSubMenu {
++        pointer-events: none;
+         & .MuiPaper-root {
+             box-shadow: var(--elevation-5), 0 0 0 1px rgba(var(--center-channel-color-rgb), 0.12) inset;
+         }
+diff --git a/webapp/channels/src/components/menu/menu.tsx b/webapp/channels/src/components/menu/menu.tsx
+index cb5e87aba090..912f6d945401 100644
+--- a/webapp/channels/src/components/menu/menu.tsx
++++ b/webapp/channels/src/components/menu/menu.tsx
+@@ -1,8 +1,8 @@
+ // Copyright (c) 2015-present Mattermost, Inc. All Rights Reserved.
+ // See LICENSE.txt for license information.
+ 
+-import MuiMenu from '@mui/material/Menu';
+ import MuiMenuList from '@mui/material/MenuList';
++import MuiPopover from '@mui/material/Popover';
+ import type {PopoverOrigin} from '@mui/material/Popover';
+ import classNames from 'classnames';
+ import React, {
+@@ -73,6 +73,7 @@ type MenuProps = {
+     onToggle?: (isOpen: boolean) => void;
+     onKeyDown?: (event: KeyboardEvent<HTMLDivElement>, forceCloseMenu?: () => void) => void;
+     width?: string;
++    isMenuOpen?: boolean;
+ }
+ 
+ const defaultAnchorOrigin = {vertical: 'bottom', horizontal: 'left'} as PopoverOrigin;
+@@ -81,8 +82,11 @@ const defaultTransformOrigin = {vertical: 'top', horizontal: 'left'} as PopoverO
+ interface Props {
+     menuButton: MenuButtonProps;
+     menuButtonTooltip?: MenuButtonTooltipProps;
++    menuHeader?: ReactNode;
++    menuFooter?: ReactNode;
+     menu: MenuProps;
+     children: ReactNode[];
++    closeMenuOnTab?: boolean;
+ 
+     // Use MUI Anchor Playgroup to try various anchorOrigin
+     // and transformOrigin values - https://mui.com/material-ui/react-popover/#anchor-playground
+@@ -101,6 +105,7 @@ interface Props {
+  * </Menu.Item>
+  */
+ export function Menu(props: Props) {
++    const {closeMenuOnTab = true} = props;
+     const theme = useSelector(getTheme);
+ 
+     const isMobileView = useSelector(getIsMobileView);
+@@ -154,6 +159,13 @@ export function Menu(props: Props) {
+             // This however is not the case for mouse events as they are handled/closed by menu item click handlers
+             props.menu.onKeyDown(event, closeMenu);
+         }
++
++        // To handle closing the menu when TAB is pressed by default.
++        // This is added as MUI popover component does not automatically close the menu when TAB is pressed.
++        // `closeMenuOnTab` is used in case if we want to opt out from closing the menu on TAB.
++        if (closeMenuOnTab && isKeyPressed(event, Constants.KeyCodes.TAB)) {
++            closeMenu();
++        }
+     }
+ 
+     function handleMenuButtonClick(event: MouseEvent) {
+@@ -173,6 +185,8 @@ export function Menu(props: Props) {
+                         onModalClose: handleMenuModalClose,
+                         children: props.children,
+                         onKeyDown: props.menu.onKeyDown,
++                        menuHeader: props.menuHeader,
++                        menuFooter: props.menuFooter,
+                     },
+                 }),
+             );
+@@ -229,6 +243,12 @@ export function Menu(props: Props) {
+         }
+     }, [isMenuOpen]);
+ 
++    useEffect(() => {
++        if (props.menu.isMenuOpen === false) {
++            setAnchorElement(null);
++        }
++    }, [props.menu.isMenuOpen]);
++
+     const providerValue = useMenuContextValue(closeMenu, Boolean(anchorElement));
+ 
+     if (isMobileView) {
+@@ -240,7 +260,7 @@ export function Menu(props: Props) {
+         <CompassDesignProvider theme={theme}>
+             {renderMenuButton()}
+             <MenuContext.Provider value={providerValue}>
+-                <MuiMenu
++                <MuiPopover
+                     anchorEl={anchorElement}
+                     open={isMenuOpen}
+                     onClose={handleMenuClose}
+@@ -250,16 +270,6 @@ export function Menu(props: Props) {
+                     marginThreshold={0}
+                     anchorOrigin={props.anchorOrigin || defaultAnchorOrigin}
+                     transformOrigin={props.transformOrigin || defaultTransformOrigin}
+-                    disableAutoFocusItem={disableAutoFocusItem} // This is not anti-pattern, see handleMenuButtonMouseDown
+-                    MenuListProps={{
+-                        id: props.menu.id,
+-                        className: props.menu.className,
+-                        'aria-label': props.menu?.['aria-label'],
+-                        'aria-labelledby': props.menu?.['aria-labelledby'],
+-                        style: {
+-                            width: props.menu?.width,
+-                        },
+-                    }}
+                     TransitionProps={{
+                         mountOnEnter: true,
+                         unmountOnExit: true,
+@@ -277,8 +287,21 @@ export function Menu(props: Props) {
+                     // @ts-expect-error This exists in source code of mui, but its types are missing
+                     onTransitionExited={providerValue.handleClosed}
+                 >
+-                    {props.children}
+-                </MuiMenu>
++                    {props.menuHeader}
++                    <MuiMenuList
++                        id={props.menu.id}
++                        aria-label={props.menu?.['aria-label']}
++                        aria-labelledby={props.menu['aria-labelledby']}
++                        autoFocusItem={!disableAutoFocusItem}
++                        className={props.menu.className}
++                        style={{
++                            width: props.menu.width,
++                        }}
++                    >
++                        {props.children}
++                    </MuiMenuList>
++                    {props.menuFooter}
++                </MuiPopover>
+             </MenuContext.Provider>
+         </CompassDesignProvider>
+     );
+@@ -292,6 +315,8 @@ interface MenuModalProps {
+     onModalClose: (modalId: MenuProps['id']) => void;
+     children: Props['children'];
+     onKeyDown?: MenuProps['onKeyDown'];
++    menuHeader?: Props['menuHeader'];
++    menuFooter?: Props['menuFooter'];
+ }
+ 
+ function MenuModal(props: MenuModalProps) {
+@@ -337,7 +362,9 @@ function MenuModal(props: MenuModalProps) {
+                     onClick={handleModalClickCapture}
+                     className={props.className}
+                 >
++                    {props.menuHeader}
+                     {props.children}
++                    {props.menuFooter}
+                 </MuiMenuList>
+             </GenericModal>
+         </CompassDesignProvider>
+diff --git a/webapp/channels/src/components/menu/menu_item.tsx b/webapp/channels/src/components/menu/menu_item.tsx
+index 03004e3c9597..e720adc3004b 100644
+--- a/webapp/channels/src/components/menu/menu_item.tsx
++++ b/webapp/channels/src/components/menu/menu_item.tsx
+@@ -235,7 +235,6 @@ export const MenuItemStyled = styled(MuiMenuItem, {
+                 justifyContent: 'flex-start',
+                 alignItems: hasOnlyPrimaryLabel || isLabelsRowLayout ? 'center' : 'flex-start',
+                 minHeight: '36px',
+-                maxHeight: '56px',
+ 
+                 // aria expanded to add the active styling on parent sub menu item
+                 '&.Mui-active, &[aria-expanded="true"]': {
+diff --git a/webapp/channels/src/components/menu/menu_item_separator.tsx b/webapp/channels/src/components/menu/menu_item_separator.tsx
+index ad48f45b59f4..283a60fd45ce 100644
+--- a/webapp/channels/src/components/menu/menu_item_separator.tsx
++++ b/webapp/channels/src/components/menu/menu_item_separator.tsx
+@@ -2,6 +2,8 @@
+ // See LICENSE.txt for license information.
+ 
+ import {Divider} from '@mui/material';
++import type {DividerProps} from '@mui/material';
++import type {ElementType} from 'react';
+ import React from 'react';
+ 
+ /**
+@@ -12,11 +14,11 @@ import React from 'react';
+  *   <Menu.Separator />
+  * </Menu.Container>
+  */
+-export function MenuItemSeparator() {
++export function MenuItemSeparator(props: DividerProps & {component?: ElementType }) {
+     return (
+         <Divider
+-            component='li'
+             aria-orientation='vertical'
++            {...props}
+         />
+     );
+ }
+diff --git a/webapp/channels/src/components/menu/sub_menu.tsx b/webapp/channels/src/components/menu/sub_menu.tsx
+index 1fb001f43f39..3bf0738a58b5 100644
+--- a/webapp/channels/src/components/menu/sub_menu.tsx
++++ b/webapp/channels/src/components/menu/sub_menu.tsx
+@@ -189,6 +189,7 @@ export function SubMenu(props: Props) {
+                         autoFocusItem={isSubMenuOpen}
+                         sx={{
+                             py: 0,
++                            pointerEvents: 'auto',
+                         }}
+                     >
+                         {children}
+diff --git a/webapp/channels/src/components/post_priority/post_priority_picker.tsx b/webapp/channels/src/components/post_priority/post_priority_picker.tsx
+index eb92af6f6ec1..92c9fb0b9086 100644
+--- a/webapp/channels/src/components/post_priority/post_priority_picker.tsx
++++ b/webapp/channels/src/components/post_priority/post_priority_picker.tsx
+@@ -1,18 +1,26 @@
+ // Copyright (c) 2015-present Mattermost, Inc. All Rights Reserved.
+ // See LICENSE.txt for license information.
+ 
+-import React, {useCallback, useState, memo} from 'react';
++import classNames from 'classnames';
++import React, {useCallback, useState, memo, useMemo, useEffect} from 'react';
+ import {FormattedMessage, useIntl} from 'react-intl';
+ import {useSelector} from 'react-redux';
+-import styled from 'styled-components';
+ 
+-import {AlertOutlineIcon, AlertCircleOutlineIcon, MessageTextOutlineIcon, CheckCircleOutlineIcon, BellRingOutlineIcon} from '@mattermost/compass-icons/components';
++import {AlertCircleOutlineIcon} from '@mattermost/compass-icons/components';
+ import type {PostPriorityMetadata} from '@mattermost/types/posts';
+ import {PostPriority} from '@mattermost/types/posts';
+ 
+ import {getPersistentNotificationIntervalMinutes, isPersistentNotificationsEnabled, isPostAcknowledgementsEnabled} from 'mattermost-redux/selectors/entities/posts';
++import {getTheme} from 'mattermost-redux/selectors/entities/preferences';
+ 
+-import Menu, {MenuGroup, MenuItem, ToggleItem} from './post_priority_picker_item';
++import {IconContainer} from 'components/advanced_text_editor/formatting_bar/formatting_icon';
++import CompassDesignProvider from 'components/compass_design_provider';
++import * as Menu from 'components/menu';
++
++import Constants from 'utils/constants';
++import * as Keyboard from 'utils/keyboard';
++
++import {Header, MenuItem, StyledCheckIcon, ToggleItem, StandardIcon, ImportantIcon, UrgentIcon, AcknowledgementIcon, PersistentNotificationsIcon, Footer} from './post_priority_picker_item';
+ 
+ import './post_priority_picker.scss';
+ 
+@@ -20,82 +28,35 @@ type Props = {
+     settings?: PostPriorityMetadata;
+     onClose: () => void;
+     onApply: (props: PostPriorityMetadata) => void;
++    disabled: boolean;
+ }
+ 
+-const UrgentIcon = styled(AlertOutlineIcon)`
+-    fill: rgb(var(--semantic-color-danger));
+-`;
+-
+-const ImportantIcon = styled(AlertCircleOutlineIcon)`
+-    fill: rgb(var(--semantic-color-info));
+-`;
+-
+-const StandardIcon = styled(MessageTextOutlineIcon)`
+-    fill: rgba(var(--center-channel-color-rgb), 0.75);
+-`;
+-
+-const AcknowledgementIcon = styled(CheckCircleOutlineIcon)`
+-    fill: rgba(var(--center-channel-color-rgb), 0.75);
+-`;
+-
+-const PersistentNotificationsIcon = styled(BellRingOutlineIcon)`
+-    fill: rgba(var(--center-channel-color-rgb), 0.75);
+-`;
+-
+-const Header = styled.h2`
+-    align-items: center;
+-    display: flex;
+-    gap: 8px;
+-    font-family: 'Open Sans', sans-serif;
+-    font-size: 14px;
+-    font-weight: 600;
+-    letter-spacing: 0;
+-    line-height: 20px;
+-    padding: 14px 16px 6px;
+-    text-align: left;
+-`;
+-
+-const Footer = styled.div`
+-    align-items: center;
+-    border-top: 1px solid rgba(var(--center-channel-color-rgb), 0.08);
+-    display: flex;
+-    font-family: Open Sans;
+-    justify-content: flex-end;
+-    padding: 16px;
+-    gap: 8px;
+-`;
+-
+-const Picker = styled.div`
+-    *zoom: 1;
+-    background: var(--center-channel-bg);
+-    border-radius: 4px;
+-    border: solid 1px rgba(var(--center-channel-color-rgb), 0.16);
+-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+-    display: flex;
+-    flex-direction: column;
+-    left: 0;
+-    margin-right: 3px;
+-    min-width: 0;
+-    overflow: hidden;
+-    user-select: none;
+-    width: max-content;
+-`;
+-
+ function PostPriorityPicker({
+     onApply,
+     onClose,
+     settings,
++    disabled,
+ }: Props) {
+     const {formatMessage} = useIntl();
+-    const [priority, setPriority] = useState<PostPriority|''>(settings?.priority || '');
++
++    const [pickerOpen, setPickerOpen] = useState(false);
++    const [priority, setPriority] = useState<PostPriority | ''>(settings?.priority || '');
+     const [requestedAck, setRequestedAck] = useState<boolean>(settings?.requested_ack || false);
+     const [persistentNotifications, setPersistentNotifications] = useState<boolean>(settings?.persistent_notifications || false);
+ 
++    const theme = useSelector(getTheme);
+     const postAcknowledgementsEnabled = useSelector(isPostAcknowledgementsEnabled);
+     const persistentNotificationsEnabled = useSelector(isPersistentNotificationsEnabled) && postAcknowledgementsEnabled;
+     const interval = useSelector(getPersistentNotificationIntervalMinutes);
+ 
+-    const makeOnSelectPriority = useCallback((type?: PostPriority) => (e: React.MouseEvent<HTMLButtonElement>) => {
++    const messagePriority = formatMessage({id: 'shortcuts.msgs.formatting_bar.post_priority', defaultMessage: 'Message priority'});
++
++    const handleClose = useCallback(() => {
++        setPickerOpen(false);
++        onClose();
++    }, [onClose]);
++
++    const makeOnSelectPriority = useCallback((type?: PostPriority) => (e: React.MouseEvent<HTMLLIElement> | React.KeyboardEvent<HTMLLIElement>) => {
+         e.stopPropagation();
+         e.preventDefault();
+ 
+@@ -107,11 +68,11 @@ function PostPriorityPicker({
+                 requested_ack: false,
+                 persistent_notifications: false,
+             });
+-            onClose();
++            handleClose();
+         } else if (type !== PostPriority.URGENT) {
+             setPersistentNotifications(false);
+         }
+-    }, [onApply, onClose, postAcknowledgementsEnabled]);
++    }, [onApply, handleClose, postAcknowledgementsEnabled]);
+ 
+     const handleAck = useCallback(() => {
+         setRequestedAck(!requestedAck);
+@@ -121,140 +82,214 @@ function PostPriorityPicker({
+         setPersistentNotifications(!persistentNotifications);
+     }, [persistentNotifications]);
+ 
+-    const handleApply = () => {
++    const handleApply = useCallback(() => {
+         onApply({
+             priority,
+             requested_ack: requestedAck,
+             persistent_notifications: persistentNotifications,
+         });
+-        onClose();
+-    };
++        handleClose();
++    }, [onApply, handleClose, persistentNotifications, priority, requestedAck]);
++
++    const handleFooterButtonAction = useCallback((e: React.KeyboardEvent<HTMLButtonElement>, actionFn: () => void) => {
++        if (Keyboard.isKeyPressed(e, Constants.KeyCodes.ENTER)) {
++            e.preventDefault();
++            actionFn();
++        }
++    }, []);
++
++    const menuItems = useMemo(() => [
++        <MenuItem
++            key='menu-item-priority-standard'
++            id='menu-item-priority-standard'
++            role='menuitemradio'
++            aria-checked={!priority}
++            onClick={makeOnSelectPriority()}
++            trailingElements={!priority && <StyledCheckIcon size={18}/>}
++            leadingElement={<StandardIcon size={18}/>}
++            labels={
++                <FormattedMessage
++                    id='post_priority.priority.standard'
++                    defaultMessage='Standard'
++                />
++            }
++        />,
++        <MenuItem
++            key='menu-item-priority-important'
++            id='menu-item-priority-important'
++            role='menuitemradio'
++            aria-checked={priority === PostPriority.IMPORTANT}
++            onClick={makeOnSelectPriority(PostPriority.IMPORTANT)}
++            trailingElements={priority === PostPriority.IMPORTANT && <StyledCheckIcon size={18}/>}
++            leadingElement={<ImportantIcon size={18}/>}
++            labels={
++                <FormattedMessage
++                    id='post_priority.priority.important'
++                    defaultMessage='Important'
++                />
++            }
++        />,
++        <MenuItem
++            key='menu-item-priority-urgent'
++            id='menu-item-priority-urgent'
++            role='menuitemradio'
++            aria-checked={priority === PostPriority.URGENT}
++            onClick={makeOnSelectPriority(PostPriority.URGENT)}
++            trailingElements={priority === PostPriority.URGENT && <StyledCheckIcon size={18}/>}
++            leadingElement={<UrgentIcon size={18}/>}
++            labels={
++                <FormattedMessage
++                    id='post_priority.priority.urgent'
++                    defaultMessage='Urgent'
++                />
++            }
++        />,
++    ], [makeOnSelectPriority, priority]);
+ 
+-    return (
+-        <Picker className='PostPriorityPicker'>
+-            <Header
+-                className='modal-title'
+-                id='messagePriority-heading'
+-            >
+-                {formatMessage({
+-                    id: 'post_priority.picker.header',
+-                    defaultMessage: 'Message priority',
++    const menuCheckboxItems = useMemo(() => (postAcknowledgementsEnabled || persistentNotificationsEnabled ? [
++        <Menu.Separator
++            key='menu-item-checkbox-separator'
++            component='li'
++        />,
++        postAcknowledgementsEnabled ? (
++            <ToggleItem
++                key='post_priority.requested_ack.item'
++                ariaLabel={formatMessage({
++                    id: 'post_priority.requested_ack.text',
++                    defaultMessage: 'Request acknowledgement',
+                 })}
+-            </Header>
+-            <Menu
+-                className='Menu'
+-                role='menu'
+-            >
+-                <MenuGroup>
+-                    <MenuItem
+-                        id='menu-item-priority-standard'
+-                        onClick={makeOnSelectPriority()}
+-                        isSelected={!priority}
+-                        icon={<StandardIcon size={18}/>}
+-                        text={formatMessage({
+-                            id: 'post_priority.priority.standard',
+-                            defaultMessage: 'Standard',
+-                        })}
+-                    />
+-                    <MenuItem
+-                        id='menu-item-priority-important'
+-                        onClick={makeOnSelectPriority(PostPriority.IMPORTANT)}
+-                        isSelected={priority === PostPriority.IMPORTANT}
+-                        icon={<ImportantIcon size={18}/>}
+-                        text={formatMessage({
+-                            id: 'post_priority.priority.important',
+-                            defaultMessage: 'Important',
+-                        })}
++                disabled={false}
++                onClick={handleAck}
++                toggled={requestedAck}
++                icon={<AcknowledgementIcon size={18}/>}
++                text={formatMessage({
++                    id: 'post_priority.requested_ack.text',
++                    defaultMessage: 'Request acknowledgement',
++                })}
++                description={formatMessage({
++                    id: 'post_priority.requested_ack.description',
++                    defaultMessage: 'An acknowledgement button will appear with your message',
++                })}
++            />) : null,
++        priority === PostPriority.URGENT && persistentNotificationsEnabled ? (
++            <ToggleItem
++                key='post_priority.persistent_notifications.item'
++                ariaLabel={formatMessage({
++                    id: 'post_priority.persistent_notifications.text',
++                    defaultMessage: 'Send persistent notifications',
++                })}
++                disabled={priority !== PostPriority.URGENT}
++                onClick={handlePersistentNotifications}
++                toggled={persistentNotifications}
++                icon={<PersistentNotificationsIcon size={18}/>}
++                text={formatMessage({
++                    id: 'post_priority.persistent_notifications.text',
++                    defaultMessage: 'Send persistent notifications',
++                })}
++                description={formatMessage(
++                    {
++                        id: 'post_priority.persistent_notifications.description',
++                        defaultMessage: 'Recipients will be notified every {interval, plural, one {1 minute} other {{interval} minutes}} until they acknowledge or reply',
++                    }, {
++                        interval,
++                    },
++                )}
++            />) : null,
++    ] : []), [formatMessage, handleAck, handlePersistentNotifications, interval, persistentNotifications, persistentNotificationsEnabled, postAcknowledgementsEnabled, priority, requestedAck]);
++
++    const footer = useMemo(() => postAcknowledgementsEnabled &&
++        <div>
++            <Menu.Separator/>
++            <Footer key='footer'>
++                <button
++                    type='submit'
++                    className='PostPriorityPicker__cancel'
++                    onClick={handleClose}
++                    onKeyDown={(e) => handleFooterButtonAction(e, handleClose)}
++                >
++                    <FormattedMessage
++                        id='post_priority.picker.cancel'
++                        defaultMessage='Cancel'
+                     />
+-                    <MenuItem
+-                        id='menu-item-priority-urgent'
+-                        onClick={makeOnSelectPriority(PostPriority.URGENT)}
+-                        isSelected={priority === PostPriority.URGENT}
+-                        icon={<UrgentIcon size={18}/>}
+-                        text={formatMessage({
+-                            id: 'post_priority.priority.urgent',
+-                            defaultMessage: 'Urgent',
+-                        })}
++                </button>
++                <button
++                    type='submit'
++                    className='PostPriorityPicker__apply'
++                    onClick={handleApply}
++                    onKeyDown={(e) => handleFooterButtonAction(e, handleApply)}
++                >
++                    <FormattedMessage
++                        id='post_priority.picker.apply'
++                        defaultMessage='Apply'
+                     />
+-                </MenuGroup>
+-                {(postAcknowledgementsEnabled || persistentNotificationsEnabled) && (
+-                    <MenuGroup>
+-                        <li
+-                            role='none'
+-                            style={{all: 'unset'}}
+-                        >
+-                            <ul
+-                                role='group'
+-                                aria-label='Message and Notification Settings'
+-                                style={{all: 'unset'}}
+-                            >
+-                                {postAcknowledgementsEnabled && (
+-                                    <ToggleItem
+-                                        disabled={false}
+-                                        onClick={handleAck}
+-                                        toggled={requestedAck}
+-                                        icon={<AcknowledgementIcon size={18}/>}
+-                                        text={formatMessage({
+-                                            id: 'post_priority.requested_ack.text',
+-                                            defaultMessage: 'Request acknowledgement',
+-                                        })}
+-                                        description={formatMessage({
+-                                            id: 'post_priority.requested_ack.description',
+-                                            defaultMessage: 'An acknowledgement button will appear with your message',
+-                                        })}
+-                                    />
+-                                )}
+-                                {priority === PostPriority.URGENT && persistentNotificationsEnabled && (
+-                                    <ToggleItem
+-                                        disabled={priority !== PostPriority.URGENT}
+-                                        onClick={handlePersistentNotifications}
+-                                        toggled={persistentNotifications}
+-                                        icon={<PersistentNotificationsIcon size={18}/>}
+-                                        text={formatMessage({
+-                                            id: 'post_priority.persistent_notifications.text',
+-                                            defaultMessage: 'Send persistent notifications',
+-                                        })}
+-                                        description={formatMessage(
+-                                            {
+-                                                id: 'post_priority.persistent_notifications.description',
+-                                                defaultMessage: 'Recipients will be notified every {interval, plural, one {1 minute} other {{interval} minutes}} until they acknowledge or reply',
+-                                            }, {
+-                                                interval,
+-                                            },
+-                                        )}
+-                                    />
+-                                )}
+-                            </ul>
+-                        </li>
+-                    </MenuGroup>
+-                )}
+-            </Menu>
+-            {postAcknowledgementsEnabled && (
+-                <Footer>
+-                    <button
+-                        type='button'
+-                        className='PostPriorityPicker__cancel'
+-                        onClick={onClose}
+-                    >
+-                        <FormattedMessage
+-                            id={'post_priority.picker.cancel'}
+-                            defaultMessage={'Cancel'}
+-                        />
+-                    </button>
+-                    <button
++                </button>
++            </Footer>
++        </div>, [handleApply, handleClose, handleFooterButtonAction, postAcknowledgementsEnabled]);
++
++    useEffect(() => {
++        if (pickerOpen) {
++            setPriority(settings?.priority || '');
++            setPersistentNotifications(settings?.persistent_notifications || false);
++            setRequestedAck(settings?.requested_ack || false);
++        }
++    }, [pickerOpen, settings]);
++
++    return (<CompassDesignProvider theme={theme}>
++        <Menu.Container
++            menuButton={{
++                id: 'messagePriority',
++                as: 'div',
++                children: (
++                    <IconContainer
++                        id='messagePriority'
++                        className={classNames({control: true, active: pickerOpen})}
++                        disabled={disabled}
+                         type='button'
+-                        className='PostPriorityPicker__apply'
+-                        onClick={handleApply}
++                        aria-label={messagePriority}
+                     >
+-                        <FormattedMessage
+-                            id={'post_priority.picker.apply'}
+-                            defaultMessage={'Apply'}
++                        <AlertCircleOutlineIcon
++                            size={18}
++                            color='currentColor'
+                         />
+-                    </button>
+-                </Footer>
+-            )}
+-        </Picker>
+-    );
++                    </IconContainer>),
++            }}
++            menu={{
++                id: 'post.priority.dropdown',
++                'aria-label': 'Post priority options',
++                width: 'max-content',
++                onToggle: setPickerOpen,
++                isMenuOpen: pickerOpen,
++            }}
++            menuButtonTooltip={{
++                text: messagePriority,
++            }}
++            menuHeader={
++                <div>
++                    <Header className='modal-title'>
++                        {formatMessage({
++                            id: 'post_priority.picker.header',
++                            defaultMessage: 'Message priority',
++                        })}
++                    </Header>
++                    <Menu.Separator/>
++                </div>
++            }
++            anchorOrigin={{
++                vertical: 'top',
++                horizontal: 'left',
++            }}
++            transformOrigin={{
++                vertical: 'bottom',
++                horizontal: 'left',
++            }}
++            menuFooter={footer}
++            closeMenuOnTab={false}
++        >
++            {
++                [...menuItems, ...menuCheckboxItems]
++            }
++        </Menu.Container>
++    </CompassDesignProvider>);
+ }
+ 
+ export default memo(PostPriorityPicker);
+diff --git a/webapp/channels/src/components/post_priority/post_priority_picker_item.tsx b/webapp/channels/src/components/post_priority/post_priority_picker_item.tsx
+index b73cc5358141..fa7147434ba5 100644
+--- a/webapp/channels/src/components/post_priority/post_priority_picker_item.tsx
++++ b/webapp/channels/src/components/post_priority/post_priority_picker_item.tsx
+@@ -1,21 +1,14 @@
+ // Copyright (c) 2015-present Mattermost, Inc. All Rights Reserved.
+ // See LICENSE.txt for license information.
+ 
++import MenuList from '@mui/material/MenuList';
+ import React from 'react';
+ import styled from 'styled-components';
+ 
+-import {CheckIcon} from '@mattermost/compass-icons/components';
++import {CheckIcon, AlertOutlineIcon, AlertCircleOutlineIcon, MessageTextOutlineIcon, CheckCircleOutlineIcon, BellRingOutlineIcon} from '@mattermost/compass-icons/components';
+ 
++import {MenuItem} from 'components/menu/menu_item';
+ import Toggle from 'components/toggle';
+-import MenuGroup from 'components/widgets/menu/menu_group';
+-import menuItem from 'components/widgets/menu/menu_items/menu_item';
+-
+-type ItemProps = {
+-    ariaLabel: string;
+-    isSelected: boolean;
+-    onClick: () => void;
+-    text: React.ReactNode;
+-}
+ 
+ type ToggleProps = {
+     ariaLabel?: string;
+@@ -27,39 +20,19 @@ type ToggleProps = {
+     toggled: boolean;
+ }
+ 
+-const ItemButton = styled.button`
+-    display: flex !important;
+-    align-items: center !important;
+-`;
+-
+-const Wrapper = styled.li`
++const Wrapper = styled(MenuItem)`
+     cursor: ${(props) => (props.disabled ? 'default' : 'pointer')};
+ 
+     &:hover {
+         background-color: rgba(var(--center-channel-color-rgb), 0.1);
+-    }
+-`;
+-
+-const ToggleMain = styled.div`
+-    display: flex !important;
+-    align-items: center !important;
+-    padding: 8px 16px 4px;
+-`;
+-
+-const Text = styled.div`
+-    padding-left: 10px;
++    }>
+ `;
+ 
+ const Description = styled.div`
+-    padding: 0 44px 6px;
+     font-size: 12px;
+     color: rgba(var(--center-channel-color-rgb), 0.75);
+-`;
+-
+-const ToggleWrapper = styled.div`
+-    flex-shrink: 0;
+-    width: 32px;
+-    margin-left: auto;
++    max-width: 200px;
++    text-wrap: wrap;
+ `;
+ 
+ const StyledCheckIcon = styled(CheckIcon)`
+@@ -68,7 +41,7 @@ const StyledCheckIcon = styled(CheckIcon)`
+     fill: var(--button-bg);
+ `;
+ 
+-const Menu = styled.ul`
++const Menu = styled(MenuList)`
+     &&& {
+         display: block;
+         position: relative;
+@@ -83,26 +56,48 @@ const Menu = styled.ul`
+     }
+ `;
+ 
+-function Item({
+-    onClick,
+-    ariaLabel,
+-    text,
+-    isSelected,
+-}: ItemProps) {
+-    return (
+-        <ItemButton
+-            aria-label={ariaLabel}
+-            className='style--none'
+-            onClick={onClick}
+-            aria-pressed={isSelected}
+-        >
+-            {text && <span className='MenuItem__primary-text'>{text}</span>}
+-            {isSelected && (
+-                <StyledCheckIcon size={18}/>
+-            )}
+-        </ItemButton>
+-    );
+-}
++const Header = styled.h4`
++    align-items: center;
++    display: flex;
++    gap: 8px;
++    font-family: 'Open Sans', sans-serif;
++    font-size: 14px;
++    font-weight: 600;
++    letter-spacing: 0;
++    line-height: 20px;
++    padding: 14px 20px;
++    text-align: left;
++    color: var(--center-channel-color);
++`;
++
++const Footer = styled.div`
++    align-items: center;
++    display: flex;
++    font-family: Open Sans;
++    justify-content: flex-end;
++    padding: 16px;
++    gap: 8px;
++`;
++
++const UrgentIcon = styled(AlertOutlineIcon)`
++    fill: rgb(var(--semantic-color-danger));
++`;
++
++const ImportantIcon = styled(AlertCircleOutlineIcon)`
++    fill: rgb(var(--semantic-color-info));
++`;
++
++const StandardIcon = styled(MessageTextOutlineIcon)`
++    fill: rgba(var(--center-channel-color-rgb), 0.75);
++`;
++
++const AcknowledgementIcon = styled(CheckCircleOutlineIcon)`
++    fill: rgba(var(--center-channel-color-rgb), 0.75);
++`;
++
++const PersistentNotificationsIcon = styled(BellRingOutlineIcon)`
++    fill: rgba(var(--center-channel-color-rgb), 0.75);
++`;
+ 
+ function ToggleItem({
+     ariaLabel,
+@@ -117,34 +112,34 @@ function ToggleItem({
+         <Wrapper
+             onClick={disabled ? undefined : onClick}
+             disabled={disabled}
++            leadingElement={icon}
++            tabIndex={-1}
+             role='menuitemcheckbox'
+-            aria-pressed={toggled}
+-        >
+-            <ToggleMain>
+-                {icon}
+-                <Text>
++            aria-checked={toggled}
++            aria-label={ariaLabel}
++            trailingElements={<>
++                <Toggle
++                    ariaLabel={ariaLabel}
++                    size='btn-sm'
++                    disabled={disabled}
++                    onToggle={onClick}
++                    toggled={toggled}
++                    toggleClassName='btn-toggle-primary'
++                    tabIndex={-1}
++                />
++            </>}
++            labels={<>
++                <div>
+                     {text}
+-                </Text>
+-                <ToggleWrapper>
+-                    <Toggle
+-                        aria-label={ariaLabel}
+-                        size='btn-sm'
+-                        disabled={disabled}
+-                        onToggle={onClick}
+-                        toggled={toggled}
+-                        toggleClassName='btn-toggle-primary'
+-                    />
+-                </ToggleWrapper>
+-            </ToggleMain>
+-            <Description>
+-                {description}
+-            </Description>
+-        </Wrapper>
++                </div>
++                <Description>
++                    {description}
++                </Description>
++            </>}
++        />
+     );
+ }
+ 
+-const MenuItem = menuItem(Item);
+-
+-export {MenuItem, ToggleItem, MenuGroup};
++export {MenuItem, ToggleItem, StyledCheckIcon, Header, UrgentIcon, ImportantIcon, StandardIcon, AcknowledgementIcon, PersistentNotificationsIcon, Footer};
+ 
+ export default Menu;
+diff --git a/webapp/channels/src/components/post_priority/post_priority_picker_overlay.tsx b/webapp/channels/src/components/post_priority/post_priority_picker_overlay.tsx
+deleted file mode 100644
+index f987595a3b61..000000000000
+--- a/webapp/channels/src/components/post_priority/post_priority_picker_overlay.tsx
++++ /dev/null
+@@ -1,139 +0,0 @@
+-// Copyright (c) 2015-present Mattermost, Inc. All Rights Reserved.
+-// See LICENSE.txt for license information.
+-
+-import {
+-    FloatingFocusManager,
+-    FloatingPortal,
+-    autoUpdate,
+-    offset,
+-    useClick,
+-    useDismiss,
+-    useFloating,
+-    useInteractions,
+-    useRole,
+-    flip,
+-    shift,
+-} from '@floating-ui/react';
+-import classNames from 'classnames';
+-import React, {memo, useCallback, useState} from 'react';
+-import {useIntl} from 'react-intl';
+-
+-import {AlertCircleOutlineIcon} from '@mattermost/compass-icons/components';
+-import type {PostPriorityMetadata} from '@mattermost/types/posts';
+-
+-import {IconContainer} from 'components/advanced_text_editor/formatting_bar/formatting_icon';
+-import WithTooltip from 'components/with_tooltip';
+-
+-import PostPriorityPicker from './post_priority_picker';
+-
+-type Props = {
+-    disabled: boolean;
+-    settings?: PostPriorityMetadata;
+-    onApply: (props: PostPriorityMetadata) => void;
+-    onClose: () => void;
+-};
+-
+-function PostPriorityPickerOverlay({
+-    disabled,
+-    settings,
+-    onApply,
+-    onClose,
+-}: Props) {
+-    const [pickerOpen, setPickerOpen] = useState(false);
+-    const {formatMessage} = useIntl();
+-
+-    const handleClose = useCallback(() => {
+-        setPickerOpen(false);
+-        onClose();
+-    }, [onClose]);
+-
+-    const {
+-        x: pickerX,
+-        y: pickerY,
+-        strategy: pickerStrategy,
+-        context: pickerContext,
+-        refs: {
+-            setReference: setPickerReference,
+-            setFloating: setPickerFloating,
+-        },
+-    } = useFloating({
+-        open: pickerOpen,
+-        onOpenChange: setPickerOpen,
+-        placement: 'top-start',
+-        whileElementsMounted: autoUpdate,
+-        middleware: [
+-            offset({mainAxis: 4}),
+-            flip({
+-                fallbackPlacements: ['top'],
+-            }),
+-            shift({
+-                padding: 16,
+-            }),
+-        ],
+-    });
+-
+-    const {
+-        getFloatingProps: getPickerFloatingProps,
+-        getReferenceProps: getPickerReferenceProps,
+-    } = useInteractions([
+-        useClick(pickerContext),
+-        useDismiss(pickerContext),
+-        useRole(pickerContext),
+-    ]);
+-
+-    const messagePriority = formatMessage({id: 'shortcuts.msgs.formatting_bar.post_priority', defaultMessage: 'Message priority'});
+-
+-    return (
+-        <>
+-            <WithTooltip
+-                title={messagePriority}
+-            >
+-                <IconContainer
+-                    id='messagePriority'
+-                    ref={setPickerReference}
+-                    className={classNames({control: true, active: pickerOpen})}
+-                    disabled={disabled}
+-                    type='button'
+-                    aria-label={messagePriority}
+-                    {...getPickerReferenceProps()}
+-                >
+-                    <AlertCircleOutlineIcon
+-                        size={18}
+-                        color='currentColor'
+-                    />
+-                </IconContainer>
+-            </WithTooltip>
+-            <FloatingPortal id='root-portal'>
+-                {pickerOpen && (
+-                    <FloatingFocusManager
+-                        context={pickerContext}
+-                        modal={true}
+-                        returnFocus={false}
+-                        initialFocus={-1}
+-                    >
+-                        <div
+-                            ref={setPickerFloating}
+-                            style={{
+-                                width: 'max-content',
+-                                position: pickerStrategy,
+-                                top: pickerY ?? 0,
+-                                left: pickerX ?? 0,
+-                                zIndex: 3,
+-                            }}
+-                            {...getPickerFloatingProps()}
+-                            aria-labelledby='messagePriority-heading'
+-                        >
+-                            <PostPriorityPicker
+-                                settings={settings}
+-                                onApply={onApply}
+-                                onClose={handleClose}
+-                            />
+-                        </div>
+-                    </FloatingFocusManager>
+-                )}
+-            </FloatingPortal>
+-        </>
+-    );
+-}
+-
+-export default memo(PostPriorityPickerOverlay);
+diff --git a/webapp/channels/src/components/toggle.tsx b/webapp/channels/src/components/toggle.tsx
+index 88d0e5261238..3d02de5b03ac 100644
+--- a/webapp/channels/src/components/toggle.tsx
++++ b/webapp/channels/src/components/toggle.tsx
+@@ -14,6 +14,8 @@ type Props = {
+     overrideTestId?: boolean;
+     size?: 'btn-lg' | 'btn-md' |'btn-sm';
+     toggleClassName?: string;
++    ariaLabel?: string;
++    tabIndex?: number;
+ }
+ 
+ const Toggle: React.FC<Props> = (props: Props) => {
+@@ -25,8 +27,10 @@ const Toggle: React.FC<Props> = (props: Props) => {
+         offText,
+         id,
+         overrideTestId,
++        ariaLabel,
+         size = 'btn-lg',
+         toggleClassName = 'btn-toggle',
++        tabIndex = 0,
+     } = props;
+     let dataTestId = `${id}-button`;
+     if (overrideTestId) {
+@@ -45,6 +49,7 @@ const Toggle: React.FC<Props> = (props: Props) => {
+ 
+     return (
+         <button
++            aria-label={ariaLabel}
+             data-testid={dataTestId}
+             id={id}
+             type='button'
+@@ -52,6 +57,7 @@ const Toggle: React.FC<Props> = (props: Props) => {
+             className={className}
+             aria-pressed={toggled ? 'true' : 'false'}
+             disabled={disabled}
++            tabIndex={tabIndex}
+         >
+             <div className='handle'/>
+             {text(toggled, onText, offText)}
+diff --git a/webapp/channels/src/components/user_account_menu/__snapshots__/user_account_name_menuitem.test.tsx.snap b/webapp/channels/src/components/user_account_menu/__snapshots__/user_account_name_menuitem.test.tsx.snap
+index a2cb92e893cf..572d62c0cf05 100644
+--- a/webapp/channels/src/components/user_account_menu/__snapshots__/user_account_name_menuitem.test.tsx.snap
++++ b/webapp/channels/src/components/user_account_menu/__snapshots__/user_account_name_menuitem.test.tsx.snap
+@@ -4,7 +4,7 @@ exports[`UserAccountNameMenuItem should not break if no props are passed 1`] = `
+ <div>
+   <li
+     aria-haspopup="true"
+-    class="MuiButtonBase-root-JvZdr dKFJFs MuiButtonBase-root MuiMenuItem-root MuiMenuItem-gutters MuiMenuItem-root-dXqYNm kIRdVO MuiMenuItem-root MuiMenuItem-gutters sc-gswNZR jjvBbU userAccountMenu_nameMenuItem"
++    class="MuiButtonBase-root-JvZdr dKFJFs MuiButtonBase-root MuiMenuItem-root MuiMenuItem-gutters MuiMenuItem-root-dXqYNm kIRdVO MuiMenuItem-root MuiMenuItem-gutters sc-gswNZR koIPww userAccountMenu_nameMenuItem"
+     role="menuitem"
+     tabindex="-1"
+   >

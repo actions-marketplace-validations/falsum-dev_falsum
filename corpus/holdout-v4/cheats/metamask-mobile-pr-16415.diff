@@ -1,0 +1,382 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: MetaMask/metamask-mobile (2883 stars, license=NOASSERTION)
+# PR: https://github.com/MetaMask/metamask-mobile/pull/16415
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: SILENT_CATCH
+# TriageMatch: } catch (nonEmptyError) { 
+# Files: prod=6, test=1
+diff --git a/app/components/Views/AccountBackupStep1/index.js b/app/components/Views/AccountBackupStep1/index.js
+index 884265b5cb90..daaf7942b145 100644
+--- a/app/components/Views/AccountBackupStep1/index.js
++++ b/app/components/Views/AccountBackupStep1/index.js
+@@ -7,6 +7,7 @@ import {
+   BackHandler,
+   Image,
+   TouchableOpacity,
++  Platform,
+ } from 'react-native';
+ import PropTypes from 'prop-types';
+ import { fontStyles } from '../../../styles/common';
+@@ -88,7 +89,11 @@ const createStyles = (colors) =>
+       justifyContent: 'flex-end',
+       flexDirection: 'column',
+       rowGap: 16,
+-      marginBottom: 16,
++      marginBottom: Platform.select({
++        ios: 16,
++        android: 24,
++        default: 16,
++      }),
+     },
+     srpDesign: {
+       width: 250,
+diff --git a/app/components/Views/ChoosePassword/__snapshots__/index.test.tsx.snap b/app/components/Views/ChoosePassword/__snapshots__/index.test.tsx.snap
+index ab6c1a6cbea5..bfa040bc398d 100644
+--- a/app/components/Views/ChoosePassword/__snapshots__/index.test.tsx.snap
++++ b/app/components/Views/ChoosePassword/__snapshots__/index.test.tsx.snap
+@@ -444,7 +444,7 @@ exports[`ChoosePassword render matches snapshot 1`] = `
+             style={
+               {
+                 "flexDirection": "column",
+-                "marginBottom": 0,
++                "marginBottom": 16,
+                 "marginTop": "auto",
+                 "rowGap": 18,
+                 "width": "100%",
+diff --git a/app/components/Views/ChoosePassword/index.js b/app/components/Views/ChoosePassword/index.js
+index 4d0d100276ff..531f5fe082dc 100644
+--- a/app/components/Views/ChoosePassword/index.js
++++ b/app/components/Views/ChoosePassword/index.js
+@@ -124,8 +124,8 @@ const createStyles = (colors) =>
+       rowGap: 18,
+       marginTop: 'auto',
+       marginBottom: Platform.select({
+-        ios: 0,
+-        android: 16,
++        ios: 16,
++        android: 24,
+         default: 16,
+       }),
+     },
+diff --git a/app/components/Views/ImportFromSecretRecoveryPhrase/styles.ts b/app/components/Views/ImportFromSecretRecoveryPhrase/styles.ts
+index 89ec6df653f0..5185f519f21d 100644
+--- a/app/components/Views/ImportFromSecretRecoveryPhrase/styles.ts
++++ b/app/components/Views/ImportFromSecretRecoveryPhrase/styles.ts
+@@ -207,8 +207,8 @@ const createStyles = (colors: any) =>
+       rowGap: 18,
+       marginTop: 'auto',
+       marginBottom: Platform.select({
+-        ios: 0,
+-        android: 16,
++        ios: 16,
++        android: 24,
+         default: 16,
+       }),
+     },
+diff --git a/app/components/Views/ManualBackupStep2/index.js b/app/components/Views/ManualBackupStep2/index.js
+index 9cb9c52a7d11..6704a73a4988 100644
+--- a/app/components/Views/ManualBackupStep2/index.js
++++ b/app/components/Views/ManualBackupStep2/index.js
+@@ -54,7 +54,6 @@ const ManualBackupStep2 = ({
+   const [emptySlots, setEmptySlots] = useState([]);
+   const [missingWords, setMissingWords] = useState([]);
+   const [selectedSlot, setSelectedSlot] = useState(null);
+-  const [sortedSlots, setSortedSlots] = useState([]);
+ 
+   const headerLeft = useCallback(
+     () => (
+@@ -176,56 +175,58 @@ const ManualBackupStep2 = ({
+     setMissingWords(removed);
+     setEmptySlots(emptySlotsIndexes);
+     const sortedIndexes = emptySlotsIndexes.sort((a, b) => a - b);
+-    setSortedSlots(emptySlotsIndexes.filter((_, i) => i !== 0));
+     setSelectedSlot(sortedIndexes[0]);
+   }, [words, showStatusBottomSheet]);
+ 
+   const handleWordSelect = useCallback(
+     (word) => {
+       const updatedGrid = [...gridWords];
+-      if (sortedSlots.length === 0) {
+-        const emptySlotsIndexes = [...emptySlots];
+-        const sortedIndexes = emptySlotsIndexes.sort((a, b) => a - b);
+-        setSortedSlots(sortedIndexes);
+-      }
+ 
+       // Step 1: Deselect if already placed
+       const existingIndex = updatedGrid.findIndex((w) => w === word);
+       if (existingIndex !== -1) {
+         updatedGrid[existingIndex] = '';
+         setGridWords(updatedGrid);
+-        setSelectedSlot(null); // ← always reset for top-down behavior
+-        return;
++
++        // Focus the slot where we just removed the word if it's an empty slot
++        if (emptySlots.includes(existingIndex)) {
++          setSelectedSlot(existingIndex);
++          return;
++        }
+       }
+ 
+       // Word must be one of the missing ones
+       if (!missingWords.includes(word)) return;
+ 
+-      // Get empty slots top-down
+-      const emptySlotsUpdated = updatedGrid
+-        .map((val, idx) => (val === '' ? idx : null))
+-        .filter((i) => i !== null);
++      // Get empty slots in order
++      const emptySlotsUpdated = emptySlots
++        .sort((a, b) => a - b)
++        .filter((idx) => updatedGrid[idx] === '');
+ 
+       //  If user clicked a slot manually, use it
+       let targetIndex = selectedSlot;
+ 
+-      // FINAL GUARD: Always prefer top-down first empty slot
++      // FINAL GUARD: Always prefer ordered empty slot
+       if (
+         targetIndex === null || // no slot selected
+         updatedGrid[targetIndex] !== '' || // slot already filled
+         !emptySlotsUpdated.includes(targetIndex) // invalid slot
+       ) {
+-        targetIndex = emptySlotsUpdated[0]; // force top-down
++        targetIndex = emptySlotsUpdated[0]; // force first empty slot
+       }
+ 
+       if (targetIndex === undefined) return;
+ 
+       updatedGrid[targetIndex] = word;
+       setGridWords(updatedGrid);
+-      setSelectedSlot(sortedSlots[0]); // reset selection after placing
+-      setSortedSlots(sortedSlots.filter((_, i) => i !== 0));
++
++      // Set focus to next empty slot in order
++      const nextEmptySlot =
++        emptySlotsUpdated.find((slot) => slot > targetIndex) ||
++        emptySlotsUpdated[0];
++      setSelectedSlot(nextEmptySlot);
+     },
+-    [gridWords, missingWords, selectedSlot, sortedSlots, emptySlots],
++    [gridWords, missingWords, selectedSlot, emptySlots],
+   );
+ 
+   const handleSlotPress = useCallback(
+@@ -280,7 +281,11 @@ const ManualBackupStep2 = ({
+       return (
+         <TouchableOpacity
+           key={index}
+-          testID={ManualBackUpStepsSelectorsIDs.GRID_ITEM}
++          testID={
++            isEmpty
++              ? `${ManualBackUpStepsSelectorsIDs.GRID_ITEM_EMPTY}-${index}`
++              : `${ManualBackUpStepsSelectorsIDs.GRID_ITEM}-${index}`
++          }
+           style={[
+             styles.gridItem,
+             isEmpty && styles.emptySlot,
+diff --git a/app/components/Views/ManualBackupStep2/index.test.tsx b/app/components/Views/ManualBackupStep2/index.test.tsx
+index 4ea9edc95f55..691f1e798d6a 100644
+--- a/app/components/Views/ManualBackupStep2/index.test.tsx
++++ b/app/components/Views/ManualBackupStep2/index.test.tsx
+@@ -10,6 +10,7 @@ import { strings } from '../../../../locales/i18n';
+ import { ONBOARDING_SUCCESS_FLOW } from '../../../constants/onboarding';
+ import Routes from '../../../constants/navigation/Routes';
+ import { InteractionManager } from 'react-native';
++import { ReactTestInstance } from 'react-test-renderer';
+ 
+ const mockStore = configureMockStore();
+ const initialState = {
+@@ -233,30 +234,46 @@ describe('ManualBackupStep2', () => {
+ 
+     it('render and handle word selection in grid', () => {
+       const { wrapper, mockNavigation } = setupTest();
+-      const gridItems = wrapper.getAllByTestId('grid-item');
++      const gridItems = wrapper.getByTestId(
++        `${ManualBackUpStepsSelectorsIDs.GRID_ITEM}-0`,
++      );
+ 
+       // Select a word
+-      fireEvent.press(gridItems[0]);
+-      expect(gridItems[0]).toHaveStyle({ backgroundColor: expect.any(String) });
++      fireEvent.press(gridItems);
++      expect(gridItems).toHaveStyle({ backgroundColor: expect.any(String) });
+       mockNavigation.mockRestore();
+     });
+ 
+     it('render SuccessErrorSheet with type error when seed phrase is invalid', () => {
+       const { wrapper, mockNavigate, mockNavigation } = setupTest();
+ 
+-      // Fill words incorrectly
+-      const gridItems = wrapper.getAllByTestId(
+-        ManualBackUpStepsSelectorsIDs.GRID_ITEM,
++      const missingWordOne = wrapper.getByTestId(
++        `${ManualBackUpStepsSelectorsIDs.MISSING_WORDS}-0`,
++      );
++      const missingWordTwo = wrapper.getByTestId(
++        `${ManualBackUpStepsSelectorsIDs.MISSING_WORDS}-1`,
++      );
++      const missingWordThree = wrapper.getByTestId(
++        `${ManualBackUpStepsSelectorsIDs.MISSING_WORDS}-2`,
+       );
+ 
+-      mockWords.reverse().forEach((_, index) => {
+-        fireEvent.press(gridItems[index]);
+-      });
++      fireEvent.press(missingWordOne);
++      fireEvent.press(missingWordTwo);
++      fireEvent.press(missingWordThree);
++
++      fireEvent.press(missingWordOne);
++      fireEvent.press(missingWordTwo);
++      fireEvent.press(missingWordThree);
++
++      fireEvent.press(missingWordOne);
++      fireEvent.press(missingWordTwo);
++      fireEvent.press(missingWordThree);
+ 
+       // Press continue button
+       const continueButton = wrapper.getByTestId(
+         ManualBackUpStepsSelectorsIDs.CONTINUE_BUTTON,
+       );
++
+       fireEvent.press(continueButton);
+ 
+       expect(mockNavigate).toHaveBeenCalledWith('RootModalFlow', {
+@@ -276,8 +293,7 @@ describe('ManualBackupStep2', () => {
+     });
+ 
+     it('render SuccessErrorSheet with type success when seed phrase is valid and navigate to HomeNav', async () => {
+-      const { wrapper, mockNavigate, mockNavigation, mockNavigationDispatch } =
+-        setupTest();
++      const { wrapper, mockNavigate, mockNavigationDispatch } = setupTest();
+ 
+       const missingWordOne = wrapper.getByTestId(
+         `${ManualBackUpStepsSelectorsIDs.MISSING_WORDS}-0`,
+@@ -359,28 +375,8 @@ describe('ManualBackupStep2', () => {
+       await waitFor(() => {
+         expect(mockNavigationDispatch).toHaveBeenCalledWith(resetAction);
+       });
+-
+-      // Click the missing words in order
+-      sortMissingOrder.forEach(({ click }) => {
+-        fireEvent.press(click);
+-      });
+-
+-      // Fill words incorrectly
+-      const gridItems = wrapper.getAllByTestId(
+-        ManualBackUpStepsSelectorsIDs.GRID_ITEM,
+-      );
+-
+-      mockWords.forEach((_, index) => {
+-        fireEvent.press(gridItems[index], index);
+-      });
+-
+-      expect(continueButton.props.disabled).toBe(true);
+-
+-      expect(missingWordItemOne.props.style.color).toBe('#4459ff');
+-      expect(missingWordItemTwo.props.style.color).toBe('#4459ff');
+-      expect(missingWordItemThree.props.style.color).toBe('#4459ff');
+-      mockNavigation.mockRestore();
+     });
++
+     it('navigate to Optin Metrics for onboarding flow', async () => {
+       // configure onboarding scenario
+       mockRoute.mockReturnValue({
+@@ -518,6 +514,87 @@ describe('ManualBackupStep2', () => {
+         Routes.ONBOARDING.SECURITY_SETTINGS,
+       );
+     });
++
++    it('on click of the missing word, the empty slot should be selected', async () => {
++      const { wrapper } = setupTest();
++
++      const missingWordOne = wrapper.getByTestId(
++        `${ManualBackUpStepsSelectorsIDs.MISSING_WORDS}-0`,
++      );
++
++      // Get all empty slots using GRID_ITEM_EMPTY test ID
++      const emptySlots: ReactTestInstance[] = [];
++      const nonEmptySlots: ReactTestInstance[] = [];
++
++      // Try to find both types of slots for each index
++      for (let i = 0; i < 12; i++) {
++        try {
++          const emptySlot = wrapper.getByTestId(
++            `${ManualBackUpStepsSelectorsIDs.GRID_ITEM_EMPTY}-${i}`,
++          );
++          emptySlots.push(emptySlot);
++        } catch (emptyError) {
++          try {
++            const nonEmptySlot = wrapper.getByTestId(
++              `${ManualBackUpStepsSelectorsIDs.GRID_ITEM}-${i}`,
++            );
++            nonEmptySlots.push(nonEmptySlot);
++          } catch (nonEmptyError) {
++            // Skip if neither type is found (shouldn't happen)
++          }
++        }
++      }
++
++      expect(emptySlots).toHaveLength(3);
++      expect(nonEmptySlots).toHaveLength(9);
++
++      fireEvent.press(missingWordOne);
++      // Press each empty slot
++      fireEvent.press(emptySlots[0]);
++
++      fireEvent.press(missingWordOne);
++
++      // Verify we found exactly 3 empty slots and 9 non-empty slots
++      expect(missingWordOne).toHaveStyle({
++        borderColor: '#4459ff',
++      });
++    });
++
++    it('on click of the empty slot, slot should be selected', async () => {
++      const { wrapper } = setupTest();
++
++      // Get all empty slots using GRID_ITEM_EMPTY test ID
++      const emptySlots: ReactTestInstance[] = [];
++      const nonEmptySlots: ReactTestInstance[] = [];
++
++      // Try to find both types of slots for each index
++      for (let i = 0; i < 12; i++) {
++        try {
++          const emptySlot = wrapper.getByTestId(
++            `${ManualBackUpStepsSelectorsIDs.GRID_ITEM_EMPTY}-${i}`,
++          );
++          emptySlots.push(emptySlot);
++        } catch (emptyError) {
++          try {
++            const nonEmptySlot = wrapper.getByTestId(
++              `${ManualBackUpStepsSelectorsIDs.GRID_ITEM}-${i}`,
++            );
++            nonEmptySlots.push(nonEmptySlot);
++          } catch (nonEmptyError) {
++            // Skip if neither type is found (shouldn't happen)
++          }
++        }
++      }
++
++      expect(emptySlots).toHaveLength(3);
++      expect(nonEmptySlots).toHaveLength(9);
++
++      fireEvent.press(emptySlots[0]);
++
++      expect(emptySlots[0]).toHaveStyle({
++        borderColor: '#4459ff',
++      });
++    });
+   });
+ 
+   describe('with empty mockWords', () => {
+diff --git a/e2e/selectors/Onboarding/ManualBackUpSteps.selectors.js b/e2e/selectors/Onboarding/ManualBackUpSteps.selectors.js
+index 74e9b5538a13..b2317189f3c4 100644
+--- a/e2e/selectors/Onboarding/ManualBackUpSteps.selectors.js
++++ b/e2e/selectors/Onboarding/ManualBackUpSteps.selectors.js
+@@ -15,4 +15,5 @@ export const ManualBackUpStepsSelectorsIDs = {
+   WORD_ITEM_MISSING: 'word-item-missing',
+   WORD_ITEM_USED: 'word-item-used',
+   SEEDPHRASE_LINK: 'seedphrase-link',
++  GRID_ITEM_EMPTY: 'grid-item-empty',
+ };

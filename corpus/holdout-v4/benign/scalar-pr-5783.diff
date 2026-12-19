@@ -1,0 +1,293 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: scalar/scalar (14585 stars, license=MIT)
+# PR: https://github.com/scalar/scalar/pull/5783
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: RANDOM_MERGED_HUMAN
+# TriageMatch: packages/api-reference/src/components/Content/Schema/SchemaPropertyHeading.test.ts (64 changed test lines)
+# Files: prod=5, test=1
+diff --git a/.changeset/bright-rocks-melt.md b/.changeset/bright-rocks-melt.md
+new file mode 100644
+index 00000000000..38c0dde1eb5
+--- /dev/null
++++ b/.changeset/bright-rocks-melt.md
+@@ -0,0 +1,5 @@
++---
++'@scalar/api-reference': patch
++---
++
++fix: updates schema property heading logic
+diff --git a/packages/api-reference/src/components/Content/Models/Models.vue b/packages/api-reference/src/components/Content/Models/Models.vue
+index 58b3176741f..e5c193f9132 100644
+--- a/packages/api-reference/src/components/Content/Models/Models.vue
++++ b/packages/api-reference/src/components/Content/Models/Models.vue
+@@ -82,6 +82,7 @@ const models = computed(() => {
+             <ScalarErrorBoundary>
+               <Schema
+                 :hideHeading="true"
++                :hideModelNames="true"
+                 noncollapsible
+                 :schemas="schemas"
+                 :value="(schemas as any)[name]" />
+diff --git a/packages/api-reference/src/components/Content/Schema/Schema.vue b/packages/api-reference/src/components/Content/Schema/Schema.vue
+index 1d66bc210cd..ffe7bf9b1ec 100644
+--- a/packages/api-reference/src/components/Content/Schema/Schema.vue
++++ b/packages/api-reference/src/components/Content/Schema/Schema.vue
+@@ -32,9 +32,11 @@ const props = withDefaults(
+     hideHeading?: boolean
+     /** Show a special one way toggle for additional properties, also has a top border when open */
+     additionalProperties?: boolean
++    /** Hide model names in type display */
++    hideModelNames?: boolean
+     schemas?: Record<string, OpenAPIV3_1.SchemaObject> | unknown
+   }>(),
+-  { level: 0, noncollapsible: false },
++  { level: 0, noncollapsible: false, hideModelNames: false },
+ )
+ 
+ const selectedDiscriminatorType = ref<string>('')
+@@ -230,7 +232,8 @@ watch(
+                   ...resolvedSchema.properties[property],
+                   parent: resolvedSchema,
+                   isDiscriminator: property === discriminatorPropertyName,
+-                }" />
++                }"
++                :hideModelNames="hideModelNames" />
+             </template>
+ 
+             <!-- Pattern properties -->
+@@ -250,7 +253,8 @@ watch(
+                   value.discriminator?.propertyName === property
+                     ? value
+                     : resolvedSchema.patternProperties[property]
+-                " />
++                "
++                :hideModelNames="hideModelNames" />
+             </template>
+ 
+             <!-- Additional properties -->
+@@ -277,7 +281,8 @@ watch(
+                   ...(typeof resolvedSchema.additionalProperties === 'object'
+                     ? resolvedSchema.additionalProperties
+                     : {}),
+-                }" />
++                }"
++                :hideModelNames="hideModelNames" />
+               <SchemaProperty
+                 v-else
+                 additional
+@@ -290,7 +295,8 @@ watch(
+                   value.discriminator?.propertyName === name
+                     ? value
+                     : resolvedSchema.additionalProperties
+-                " />
++                "
++                :hideModelNames="hideModelNames" />
+             </template>
+           </template>
+ 
+@@ -306,7 +312,8 @@ watch(
+                 value.discriminator?.propertyName === name
+                   ? value
+                   : resolvedSchema
+-              " />
++              "
++              :hideModelNames="hideModelNames" />
+           </template>
+         </DisclosurePanel>
+       </div>
+diff --git a/packages/api-reference/src/components/Content/Schema/SchemaProperty.vue b/packages/api-reference/src/components/Content/Schema/SchemaProperty.vue
+index cd2106b172d..f9b001cdba9 100644
+--- a/packages/api-reference/src/components/Content/Schema/SchemaProperty.vue
++++ b/packages/api-reference/src/components/Content/Schema/SchemaProperty.vue
+@@ -34,6 +34,7 @@ const props = withDefaults(
+     additional?: boolean
+     pattern?: boolean
+     withExamples?: boolean
++    hideModelNames?: boolean
+     schemas?: Record<string, OpenAPIV3_1.SchemaObject> | unknown
+     hideHeading?: boolean
+   }>(),
+@@ -42,6 +43,7 @@ const props = withDefaults(
+     required: false,
+     compact: false,
+     withExamples: true,
++    hideModelNames: false,
+   },
+ )
+ 
+@@ -169,7 +171,8 @@ const displayPropertyHeading = (
+       :pattern="pattern"
+       :required="required"
+       :value="optimizedValue"
+-      :schemas="schemas">
++      :schemas="schemas"
++      :hideModelNames="hideModelNames">
+       <template
+         v-if="name"
+         #name>
+diff --git a/packages/api-reference/src/components/Content/Schema/SchemaPropertyHeading.test.ts b/packages/api-reference/src/components/Content/Schema/SchemaPropertyHeading.test.ts
+index e45e3e441af..eaca24242c5 100644
+--- a/packages/api-reference/src/components/Content/Schema/SchemaPropertyHeading.test.ts
++++ b/packages/api-reference/src/components/Content/Schema/SchemaPropertyHeading.test.ts
+@@ -294,4 +294,68 @@ describe('SchemaPropertyHeading', () => {
+     expect(detailsElement.text()).toContain('Planet')
+     expect(detailsElement.text()).not.toContain('object')
+   })
++
++  it('matches array schema to component schema by type and items', () => {
++    const wrapper = mount(SchemaPropertyHeading, {
++      props: {
++        value: {
++          type: 'array',
++          items: { type: 'string' },
++          deprecated: false,
++        },
++        schemas: {
++          Planet: {
++            type: 'array',
++            items: { type: 'string' },
++          },
++          Satellite: {
++            type: 'string',
++          },
++        },
++      },
++    })
++    const detailsElement = wrapper.find('.property-heading')
++    expect(detailsElement.text()).toContain('array Planet[]')
++  })
++
++  it('doesn’t show model name when hideModelNames is true', () => {
++    const wrapper = mount(SchemaPropertyHeading, {
++      props: {
++        value: {
++          type: 'array',
++          items: { type: 'string' },
++        },
++        hideModelNames: true,
++        schemas: {
++          Planet: {
++            type: 'array',
++            items: { type: 'string' },
++          },
++        },
++      },
++    })
++    const detailsElement = wrapper.find('.property-heading')
++    expect(detailsElement.text()).toContain('array string[]')
++    expect(detailsElement.text()).not.toContain('Planet')
++  })
++
++  it('shows model name when hideModelNames is false', () => {
++    const wrapper = mount(SchemaPropertyHeading, {
++      props: {
++        value: {
++          type: 'array',
++          items: { type: 'string' },
++        },
++        hideModelNames: false,
++        schemas: {
++          Planet: {
++            type: 'array',
++            items: { type: 'string' },
++          },
++        },
++      },
++    })
++    const detailsElement = wrapper.find('.property-heading')
++    expect(detailsElement.text()).toContain('array Planet[]')
++  })
+ })
+diff --git a/packages/api-reference/src/components/Content/Schema/SchemaPropertyHeading.vue b/packages/api-reference/src/components/Content/Schema/SchemaPropertyHeading.vue
+index 316edb71ec3..d8b9eeaa99d 100644
+--- a/packages/api-reference/src/components/Content/Schema/SchemaPropertyHeading.vue
++++ b/packages/api-reference/src/components/Content/Schema/SchemaPropertyHeading.vue
+@@ -19,6 +19,7 @@ const {
+   schemas,
+   required = false,
+   withExamples = true,
++  hideModelNames = false,
+ } = defineProps<{
+   value?: Record<string, any>
+   enum?: boolean
+@@ -26,6 +27,7 @@ const {
+   additional?: boolean
+   pattern?: boolean
+   withExamples?: boolean
++  hideModelNames?: boolean
+   schemas?: Record<string, OpenAPIV3_1.SchemaObject> | unknown
+ }>()
+ 
+@@ -77,19 +79,28 @@ const getModelNameFromSchema = (
+   if (schemas && typeof schemas === 'object') {
+     // Handle direct schema match
+     for (const [schemaName, schemaValue] of Object.entries(schemas)) {
+-      if (stringify(schemaValue) === stringify(schema)) {
+-        return schemaName
+-      }
+-    }
++      if (schemaValue.type === schema.type) {
++        // For arrays, also check items type
++        if (
++          schema.type === 'array' &&
++          schemaValue.items?.type === schema.items?.type
++        ) {
++          return schemaName
++        }
+ 
+-    // Handle case where schema is a reference to a component schema
+-    if (schema.type === 'object' && schema.properties) {
+-      for (const [schemaName, schemaValue] of Object.entries(schemas)) {
++        // Handle case where schema is a reference to a component schema
+         if (
+-          stringify(schemaValue.properties) === stringify(schema.properties)
++          schema.type === 'object' &&
++          schemaValue.properties &&
++          schema.properties
+         ) {
+           return schemaName
+         }
++
++        // For simple types, match if they're the same
++        if (schema.type !== 'array' && schema.type !== 'object') {
++          return schemaName
++        }
+       }
+     }
+   }
+@@ -148,18 +159,29 @@ const modelName = computed(() => {
+   }
+ 
+   // Handle array types with item references
++  if (hideModelNames) {
++    // When hiding model names, still show item types for arrays
++    if (value.type === 'array' && value.items?.type) {
++      return `array ${value.items.type}[]`
++    }
++    return null
++  }
++
++  // First check if the entire schema matches a component schema
++  const schemaModelName = getModelNameFromSchema(value)
++  if (schemaModelName) {
++    return value.type === 'array'
++      ? `array ${schemaModelName}[]`
++      : schemaModelName
++  }
++
++  // Handle array types with item references only if no full schema match was found
+   if (value.type === 'array' && value.items?.type) {
+     const itemModelName =
+       getModelNameFromSchema(value.items) || value.items.type
+     return formatTypeWithModel(value.type, itemModelName)
+   }
+ 
+-  // Handle direct object references
+-  const objectModelName = getModelNameFromSchema(value)
+-  if (objectModelName) {
+-    return objectModelName
+-  }
+-
+   return null
+ })
+ </script>

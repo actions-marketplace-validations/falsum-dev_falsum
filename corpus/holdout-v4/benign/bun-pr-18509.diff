@@ -1,0 +1,586 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: oven-sh/bun (88977 stars, license=NOASSERTION)
+# PR: https://github.com/oven-sh/bun/pull/18509
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TAUTOLOGY
+# TriageMatch: "index.test.ts": "test('foo', () => expect(1).toBe(1))",
+# Files: prod=3, test=1
+diff --git a/src/cli/pack_command.zig b/src/cli/pack_command.zig
+index fc15583bcb8d..8cff638488b6 100644
+--- a/src/cli/pack_command.zig
++++ b/src/cli/pack_command.zig
+@@ -36,6 +36,7 @@ const LogLevel = PackageManager.Options.LogLevel;
+ const FileDescriptor = bun.FileDescriptor;
+ const Publish = bun.CLI.PublishCommand;
+ const Dependency = Install.Dependency;
++const CowString = bun.ptr.CowString;
+ 
+ pub const PackCommand = struct {
+     pub const Context = struct {
+@@ -267,9 +268,16 @@ pub const PackCommand = struct {
+     fn iterateIncludedProjectTree(
+         allocator: std.mem.Allocator,
+         includes: []const Pattern,
++        excludes: []const Pattern,
+         root_dir: std.fs.Dir,
+         log_level: LogLevel,
+     ) OOM!PackQueue {
++        if (comptime Environment.isDebug) {
++            for (excludes) |exclude| {
++                bun.assertf(exclude.flags.negated, "Illegal exclusion pattern '{s}'. Exclusion patterns are always negated.", .{exclude.glob});
++            }
++        }
++
+         var pack_queue = PackQueue.init(allocator, {});
+ 
+         var ignores: std.ArrayListUnmanaged(IgnorePatterns) = .{};
+@@ -303,43 +311,52 @@ pub const PackCommand = struct {
+                 const entry_subpath = try entrySubpath(allocator, dir_subpath, entry_name);
+ 
+                 var included = false;
++                var is_unconditionally_included = false;
+ 
+                 if (dir_depth == 1) {
+                     if (strings.eqlComptime(entry_name, "package.json")) continue;
+                     if (strings.eqlComptime(entry_name, "node_modules")) continue;
+ 
+-                    // TODO: should this be case insensitive on all platforms?
+-                    const eql = if (comptime Environment.isLinux)
+-                        strings.eqlComptime
+-                    else
+-                        strings.eqlCaseInsensitiveASCIIICheckLength;
+-
+-                    if (entry.kind == .file and
+-                        (eql(entry_name, "package.json") or
+-                            eql(entry_name, "LICENSE") or
+-                            eql(entry_name, "LICENCE") or
+-                            eql(entry_name, "README") or
+-                            entry_name.len > "README.".len and eql(entry_name[0.."README.".len], "README.")))
++                    if (entry.kind == .file and isUnconditionallyIncludedFile(entry_name)) {
+                         included = true;
++                        is_unconditionally_included = true;
++                    }
+                 }
+ 
+                 if (!included) {
+                     for (includes) |include| {
+-                        if (include.dirs_only and entry.kind != .directory) continue;
++                        if (include.flags.dirs_only and entry.kind != .directory) continue;
+ 
+                         // include patters are not recursive unless they start with `**/`
+                         // normally the behavior of `index.js` and `**/index.js` are the same,
+                         // but includes require `**/`
+-                        const match_path = if (include.@"leading **/") entry_name else entry_subpath;
+-                        switch (glob.walk.matchImpl(allocator, include.glob, match_path)) {
++                        const match_path = if (include.flags.@"leading **/") entry_name else entry_subpath;
++                        switch (glob.walk.matchImpl(allocator, include.glob.slice(), match_path)) {
+                             .match => included = true,
+-                            .negate_no_match => included = false,
++                            .negate_no_match, .negate_match => unreachable,
++                            else => {},
++                        }
++                    }
++                }
++
++                // There may be a "narrowing" exclusion that excludes a subset
++                // of files within an included directory/pattern.
++                if (included and !is_unconditionally_included and excludes.len > 0) {
++                    for (excludes) |exclude| {
++                        if (exclude.flags.dirs_only and entry.kind != .directory) continue;
+ 
++                        const match_path = if (exclude.flags.@"leading **/") entry_name else entry_subpath;
++                        // NOTE: These patterns have `!` so `.match` logic is
++                        // inverted here
++                        switch (glob.walk.matchImpl(allocator, exclude.glob.slice(), match_path)) {
++                            .negate_no_match => included = false,
+                             else => {},
+                         }
+                     }
+                 }
+ 
++                // TODO: do not traverse directories that match patterns
++                // excluding all files within them (e.g. `!test/**`)
+                 if (!included) {
+                     if (entry.kind == .directory) {
+                         const subdir = openSubdir(dir, entry_name, entry_subpath);
+@@ -368,7 +385,14 @@ pub const PackCommand = struct {
+ 
+         // for each included dir, traverse it's entries, exclude any with `negate_no_match`.
+         for (included_dirs.items) |included_dir_info| {
+-            try addEntireTree(allocator, included_dir_info, &pack_queue, &subpath_dedupe, log_level);
++            try addEntireTree(
++                allocator,
++                excludes,
++                included_dir_info,
++                &pack_queue,
++                &subpath_dedupe,
++                log_level,
++            );
+         }
+ 
+         return pack_queue;
+@@ -377,6 +401,7 @@ pub const PackCommand = struct {
+     /// Adds all files in a directory tree to `pack_list` (default ignores still apply)
+     fn addEntireTree(
+         allocator: std.mem.Allocator,
++        excludes: []const Pattern,
+         root_dir_info: DirInfo,
+         pack_queue: *PackQueue,
+         maybe_dedupe: ?*bun.StringHashMap(void),
+@@ -390,6 +415,24 @@ pub const PackCommand = struct {
+         var ignores: std.ArrayListUnmanaged(IgnorePatterns) = .{};
+         defer ignores.deinit(allocator);
+ 
++        var negated_excludes: std.ArrayListUnmanaged(Pattern) = .{};
++        defer negated_excludes.deinit(allocator);
++
++        if (excludes.len > 0) {
++            try negated_excludes.ensureTotalCapacityPrecise(allocator, excludes.len);
++            for (excludes) |exclude| {
++                try negated_excludes.append(allocator, exclude.asPositive());
++            }
++            try ignores.append(allocator, IgnorePatterns{
++                .list = negated_excludes.items,
++                .kind = .@"package.json",
++                .depth = 1,
++                // always assume no relative path b/c matching is done from the
++                // root directory
++                .has_rel_path = false,
++            });
++        }
++
+         while (dirs.pop()) |dir_info| {
+             var dir, const dir_subpath, const dir_depth = dir_info;
+             defer dir.close();
+@@ -1021,23 +1064,11 @@ pub const PackCommand = struct {
+         const entry_name = entry.name.slice();
+ 
+         if (dir_depth == 1) {
+-
+-            // TODO: should this be case insensitive on all platforms?
+-            const eql = if (comptime Environment.isLinux)
+-                strings.eqlComptime
+-            else
+-                strings.eqlCaseInsensitiveASCIIICheckLength;
+-
+-            // first, check files that can never be ignored. project root directory only
+-            if (entry.kind == .file and
+-                (eql(entry_name, "package.json") or
+-                    eql(entry_name, "LICENSE") or
+-                    eql(entry_name, "LICENCE") or
+-                    eql(entry_name, "README") or
+-                    entry_name.len > "README.".len and eql(entry_name[0.."README.".len], "README.") or
+-                    eql(entry_name, "CHANGELOG") or
+-                    entry_name.len > "CHANGELOG.".len and eql(entry_name[0.."CHANGELOG.".len], "CHANGELOG.")))
++            // first, check files that can never be ignored. project root
++            // directory only
++            if (isUnconditionallyIncludedFile(entry_name) or isSpecialFileOrVariant(entry_name, "CHANGELOG")) {
+                 return null;
++            }
+ 
+             // check default ignores that only apply to the root project directory
+             for (root_default_ignore_patterns) |pattern| {
+@@ -1107,13 +1138,13 @@ pub const PackCommand = struct {
+                 }
+             }
+             for (ignore.list) |pattern| {
+-                if (pattern.dirs_only and entry.kind != .directory) continue;
++                if (pattern.flags.dirs_only and entry.kind != .directory) continue;
+ 
+-                const match_path = if (pattern.rel_path) rel else entry_name;
+-                switch (glob.walk.matchImpl(bun.default_allocator, pattern.glob, match_path)) {
++                const match_path = if (pattern.flags.rel_path) rel else entry_name;
++                switch (glob.walk.matchImpl(bun.default_allocator, pattern.glob.slice(), match_path)) {
+                     .match => {
+                         ignored = true;
+-                        ignore_pattern = pattern.glob;
++                        ignore_pattern = pattern.glob.slice();
+                         ignore_kind = ignore.kind;
+                     },
+                     .negate_no_match => ignored = false,
+@@ -1350,7 +1381,11 @@ pub const PackCommand = struct {
+                 files_error: {
+                     if (files.asArray()) |_files_array| {
+                         var includes: std.ArrayListUnmanaged(Pattern) = .{};
+-                        defer includes.deinit(ctx.allocator);
++                        var excludes: std.ArrayListUnmanaged(Pattern) = .{};
++                        defer {
++                            includes.deinit(ctx.allocator);
++                            excludes.deinit(ctx.allocator);
++                        }
+ 
+                         var path_buf: PathBuffer = undefined;
+                         var files_array = _files_array;
+@@ -1358,7 +1393,13 @@ pub const PackCommand = struct {
+                             if (files_entry.asString(ctx.allocator)) |file_entry_str| {
+                                 const normalized = bun.path.normalizeBuf(file_entry_str, &path_buf, .posix);
+                                 const parsed = try Pattern.fromUTF8(ctx.allocator, normalized) orelse continue;
+-                                try includes.append(ctx.allocator, parsed);
++                                if (parsed.flags.negated) {
++                                    @branchHint(.unlikely); // most "files" entries are not exclusions.
++                                    try excludes.append(ctx.allocator, parsed);
++                                } else {
++                                    try includes.append(ctx.allocator, parsed);
++                                }
++
+                                 continue;
+                             }
+ 
+@@ -1368,6 +1409,7 @@ pub const PackCommand = struct {
+                         break :pack_queue try iterateIncludedProjectTree(
+                             ctx.allocator,
+                             includes.items,
++                            excludes.items,
+                             root_dir,
+                             log_level,
+                         );
+@@ -2123,18 +2165,22 @@ pub const PackCommand = struct {
+         return package_json_writer.ctx.writtenWithoutTrailingZero();
+     }
+ 
+-    /// A pattern used to ignore or include
+-    /// files in the project tree. Might come
+-    /// from .npmignore, .gitignore, or `files`
+-    /// in package.json
++    /// A glob pattern used to ignore or include files in the project tree.
++    /// Might come from .npmignore, .gitignore, or `files` in package.json
+     const Pattern = struct {
+-        glob: []const u8,
+-        /// beginning or middle slash (leading slash was trimmed)
+-        rel_path: bool,
+-        // can only match directories (had an ending slash, also trimmed)
+-        dirs_only: bool,
+-
+-        @"leading **/": bool,
++        glob: CowString,
++        flags: Flags,
++
++        const Flags = packed struct {
++            /// beginning or middle slash (leading slash was trimmed)
++            rel_path: bool,
++            // can only match directories (had an ending slash, also trimmed)
++            dirs_only: bool,
++
++            @"leading **/": bool,
++            /// true if the pattern starts with `!`
++            negated: bool,
++        };
+ 
+         pub fn fromUTF8(allocator: std.mem.Allocator, pattern: string) OOM!?Pattern {
+             var remain = pattern;
+@@ -2188,15 +2234,32 @@ pub const PackCommand = struct {
+             }
+ 
+             return .{
+-                .glob = buf[0..end],
+-                .rel_path = has_leading_or_middle_slash,
+-                .@"leading **/" = @"has leading **/, (could start with '!')",
+-                .dirs_only = has_trailing_slash,
++                .glob = CowString.initOwned(buf[0..end], allocator),
++                .flags = .{
++                    .rel_path = has_leading_or_middle_slash,
++                    .@"leading **/" = @"has leading **/, (could start with '!')",
++                    .dirs_only = has_trailing_slash,
++                    .negated = add_negate,
++                },
++            };
++        }
++
++        /// Invert a negated pattern to a positive pattern
++        pub fn asPositive(this: *const Pattern) Pattern {
++            bun.assertWithLocation(this.flags.negated and this.glob.length() > 0, @src());
++            return Pattern{
++                .glob = this.glob.borrowSubslice(1, null), // remove the leading `!`
++                .flags = .{
++                    .rel_path = this.flags.rel_path,
++                    .dirs_only = this.flags.dirs_only,
++                    .@"leading **/" = this.flags.@"leading **/",
++                    .negated = false,
++                },
+             };
+         }
+ 
+         pub fn deinit(this: Pattern, allocator: std.mem.Allocator) void {
+-            allocator.free(this.glob);
++            this.glob.deinit(allocator);
+         }
+     };
+ 
+@@ -2214,6 +2277,8 @@ pub const PackCommand = struct {
+             default,
+             @".npmignore",
+             @".gitignore",
++            /// Exlusion pattern in "files" field within `package.json`
++            @"package.json",
+         };
+ 
+         pub const List = std.ArrayListUnmanaged(IgnorePatterns);
+@@ -2294,7 +2359,7 @@ pub const PackCommand = struct {
+                 const parsed = try Pattern.fromUTF8(allocator, trimmed) orelse continue;
+                 try patterns.append(allocator, parsed);
+ 
+-                has_rel_path = has_rel_path or parsed.rel_path;
++                has_rel_path = has_rel_path or parsed.flags.rel_path;
+             }
+ 
+             if (patterns.items.len == 0) return null;
+@@ -2309,7 +2374,7 @@ pub const PackCommand = struct {
+ 
+         pub fn deinit(this: *const IgnorePatterns, allocator: std.mem.Allocator) void {
+             for (this.list) |pattern_info| {
+-                allocator.free(pattern_info.glob);
++                pattern_info.glob.deinit(allocator);
+             }
+             allocator.free(this.list);
+         }
+@@ -2380,6 +2445,33 @@ pub const PackCommand = struct {
+ 
+         Output.flush();
+     }
++
++    /// Some files are always packed, even if they are explicitly ignored or not
++    /// included in package.json "files".
++    fn isUnconditionallyIncludedFile(filename: []const u8) bool {
++        return filename.len > 5 and (stringsEql(filename, "package.json") or
++            isSpecialFileOrVariant(filename, "LICENSE") or
++            isSpecialFileOrVariant(filename, "LICENCE") or // THIS IS SPELLED DIFFERENTLY
++            isSpecialFileOrVariant(filename, "README"));
++    }
++
++    // TODO: should this be case insensitive on all platforms?
++    const stringsEql = if (Environment.isLinux)
++        strings.eqlComptime
++    else
++        strings.eqlCaseInsensitiveASCIIICheckLength;
++
++    fn isSpecialFileOrVariant(filename: []const u8, comptime name: []const u8) callconv(bun.callconv_inline) bool {
++        return switch (filename.len) {
++            inline 0...name.len - 1 => false,
++            inline name.len => stringsEql(filename, name),
++            inline name.len + 1 => false,
++            else => blk: {
++                bun.unsafeAssert(filename.len > name.len + 1);
++                break :blk filename[name.len] == '.' and stringsEql(filename[0..name.len], name);
++            },
++        };
++    }
+ };
+ 
+ pub const bindings = struct {
+@@ -2392,14 +2484,6 @@ pub const bindings = struct {
+     const JSArray = JSC.JSArray;
+     const JSObject = JSC.JSObject;
+ 
+-    // pub fn generate(global: *JSGlobalObject) JSValue {
+-    //     const obj = JSValue.createEmptyObject(global, 1);
+-
+-    //     const readTarEntries = ZigString.static("readTarEntries");
+-    //     obj.put(global, readTarEntries, JSC.createCallback(global, readTarEntries, 1, jsReadTarEntries));
+-    //     return obj;
+-    // }
+-
+     pub fn jsReadTarball(global: *JSGlobalObject, callFrame: *CallFrame) bun.JSError!JSValue {
+         const args = callFrame.arguments_old(1).slice();
+         if (args.len < 1 or !args[0].isString()) {
+diff --git a/src/glob/match.zig b/src/glob/match.zig
+index 250eb69ff9b2..27f14ee960ca 100644
+--- a/src/glob/match.zig
++++ b/src/glob/match.zig
+@@ -139,6 +139,7 @@ pub fn match(_: Allocator, glob: []const u8, path: []const u8) MatchResult {
+     // TODO: consider just returning a bool
+     // return matched != negated;
+     if (negated) {
++        // FIXME(@DonIsaac): This looks backwards to me
+         return if (matched) .negate_no_match else .negate_match;
+     } else {
+         return if (matched) .match else .no_match;
+diff --git a/src/ptr/CowSlice.zig b/src/ptr/CowSlice.zig
+index f7a22e338213..409363e69dd2 100644
+--- a/src/ptr/CowSlice.zig
++++ b/src/ptr/CowSlice.zig
+@@ -153,7 +153,7 @@ pub fn CowSliceZ(T: type, comptime sentinel: ?T) type {
+         /// Returns a new string that borrows this string's data.
+         ///
+         /// The borrowed string should be deinitialized so that debug assertions
+-        /// that perform.
++        /// that perform `borrows` checks are performed.
+         pub fn borrow(str: Self) Self {
+             if (comptime cow_str_assertions) if (str.debug) |debug| {
+                 debug.mutex.lock();
+@@ -167,6 +167,31 @@ pub fn CowSliceZ(T: type, comptime sentinel: ?T) type {
+             };
+         }
+ 
++        /// Returns a new string that borrows a subslice of this string.
++        ///
++        /// This is the Cow-equivalent of
++        /// ```zig
++        /// var str2 = str[start..end];
++        /// ```
++        ///
++        /// When `end` `null`, the subslice will end at the end of the string.
++        /// `end` must be less than or equal to `str.len`, and greater than or
++        /// equal to `start`.  The borrowed string should be deinitialized so
++        /// that debug assertions get performed.
++        pub fn borrowSubslice(str: Self, start: usize, end: ?usize) Self {
++            const end_ = end orelse str.flags.len;
++            const subrange: Slice = if (comptime sentinel) |s|
++                str.ptr[start..end_ :s]
++            else
++                str.ptr[start..end_];
++
++            var result = str.borrow();
++            // SAFETY: const semantics are enforced by is_owned flag
++            result.ptr = @constCast(subrange.ptr);
++            result.flags.len = @intCast(end_ - start);
++            return result;
++        }
++
+         /// Make this Cow `owned` by duplicating its borrowed data. Does nothing
+         /// if the Cow is already owned.
+         pub fn toOwned(self: *Self, allocator: Allocator) Allocator.Error!void {
+diff --git a/test/cli/install/bun-pack.test.ts b/test/cli/install/bun-pack.test.ts
+index 4d353f83bf49..30f32b38d7f3 100644
+--- a/test/cli/install/bun-pack.test.ts
++++ b/test/cli/install/bun-pack.test.ts
+@@ -2,7 +2,7 @@ import { file, spawn, write } from "bun";
+ import { readTarball } from "bun:internal-for-testing";
+ import { beforeEach, describe, expect, test } from "bun:test";
+ import { exists, mkdir, rm } from "fs/promises";
+-import { bunEnv, bunExe, runBunInstall, tmpdirSync, pack } from "harness";
++import { bunEnv, bunExe, runBunInstall, tmpdirSync, pack, tempDirWithFiles } from "harness";
+ import { join } from "path";
+ import fs from "node:fs/promises";
+ 
+@@ -292,7 +292,7 @@ describe("flags", () => {
+     },
+     {
+       filename: "no-extension",
+-      error: false
++      error: false,
+     },
+     {
+       filename: "no-extension.tar",
+@@ -300,13 +300,13 @@ describe("flags", () => {
+     },
+     {
+       filename: "out/foo.tgz",
+-      error: true
++      error: true,
+     },
+     {
+       filename: "out/foo.tar",
+       mkdir: "out",
+-      error: false
+-    }
++      error: false,
++    },
+   ];
+ 
+   for (const { filename, error, mkdir } of filenameTests) {
+@@ -930,7 +930,32 @@ describe("files", () => {
+       { "pathname": "package/lib/index.js" },
+     ]);
+   });
+-  test("cannot exclude LICENSE", async () => {
++
++  test(".npmignore cannot exclude CHANGELOG", async () => {
++    await Promise.all([
++      write(
++        join(packageDir, "package.json"),
++        JSON.stringify({
++          name: "pack-files-changelog",
++          version: "1.1.2",
++        }),
++      ),
++      write(join(packageDir, ".npmignore"), "CHANGELOG\nCHANGELOG.*"),
++      write(join(packageDir, "CHANGELOG"), "hello"),
++      write(join(packageDir, "CHANGELOG.md"), "hello"),
++      write(join(packageDir, "CHANGELOG.txt"), "hello"),
++    ]);
++    await pack(packageDir, bunEnv);
++    const tarball = readTarball(join(packageDir, "pack-files-changelog-1.1.2.tgz"));
++    expect(tarball.entries).toMatchObject([
++      { "pathname": "package/package.json" },
++      { "pathname": "package/CHANGELOG" },
++      { "pathname": "package/CHANGELOG.md" },
++      { "pathname": "package/CHANGELOG.txt" },
++    ]);
++  });
++
++  test("'files' field cannot exclude LICENSE", async () => {
+     await Promise.all([
+       write(
+         join(packageDir, "package.json"),
+@@ -952,6 +977,24 @@ describe("files", () => {
+       { "pathname": "package/lib/index.js" },
+     ]);
+   });
++
++  test(".npmignore cannot exclude LICENSE", async () => {
++    await Promise.all([
++      write(
++        join(packageDir, "package.json"),
++        JSON.stringify({
++          name: "pack-files-license",
++          version: "1.1.2",
++        }),
++      ),
++      write(join(packageDir, ".npmignore"), "LICENSE"),
++      write(join(packageDir, "LICENSE"), "hello"),
++    ]);
++    await pack(packageDir, bunEnv);
++    const tarball = readTarball(join(packageDir, "pack-files-license-1.1.2.tgz"));
++    expect(tarball.entries).toMatchObject([{ "pathname": "package/package.json" }, { "pathname": "package/LICENSE" }]);
++  });
++
+   test("can include files and directories", async () => {
+     await Promise.all([
+       write(
+@@ -1035,13 +1078,14 @@ describe("files", () => {
+         JSON.stringify({
+           name: "pack-files-4",
+           version: "1.2.123",
+-          files: ["**/index.js"],
++          files: ["**/index.js", "!**/index.test.ts"],
+         }),
+       ),
+       write(join(packageDir, "root.js"), "console.log('hello ./root.js')"),
+       write(join(packageDir, "subdir", "index.js"), "console.log('hello ./subdir/index.js')"),
+       write(join(packageDir, "subdir", "anotherdir", "index.js"), "console.log('hello ./subdir/anotherdir/index.js')"),
+       write(join(packageDir, "index.js"), "console.log('hello ./index.js')"),
++      write(join(packageDir, "index.test.ts"), "console.log('hello ./index.test.ts')"),
+     ]);
+ 
+     await pack(packageDir, bunEnv);
+@@ -1053,6 +1097,30 @@ describe("files", () => {
+       { "pathname": "package/subdir/index.js" },
+     ]);
+   });
++
++  test("excluded entries within included directories are not included", async () => {
++    const dir = tempDirWithFiles("bun-pack-files-excluded-entries", {
++      "package.json": `
++      {
++        "name": "pack-excluded-entries-from-files",
++        "version": "1.0.0",
++        "files": ["src/**", "!src/**/*.test.ts"]
++      }
++      `,
++      src: {
++        "index.ts": "console.log('hello ./src/index.js')",
++        "index.test.ts": "test('foo', () => expect(1).toBe(1))",
++      },
++    });
++
++    const { out } = await pack(dir, bunEnv);
++    expect(out).toContain("Total files: 2");
++    const tarball = readTarball(join(dir, "pack-excluded-entries-from-files-1.0.0.tgz"));
++    expect(tarball.entries).toMatchObject([
++      { "pathname": "package/package.json" },
++      { "pathname": "package/src/index.ts" },
++    ]);
++  });
+ });
+ 
+ describe(".gitignore/.npmignore", () => {

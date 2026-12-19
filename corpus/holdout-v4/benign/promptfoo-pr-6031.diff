@@ -1,0 +1,469 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: promptfoo/promptfoo (19914 stars, license=MIT)
+# PR: https://github.com/promptfoo/promptfoo/pull/6031
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: MOCK_BYPASS
+# TriageMatch: jest.mock('../../../src/providers/index');
+# Files: prod=3, test=3
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 9fc3c1f49f66..c8fcf5ff41ee 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,10 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+ 
+ ## [Unreleased]
+ 
+-- feat(webui): filtering eval results by metric values w/ numeric operators (e.g. EQ, GT, LTE, etc.) (#6011)
+-
+ ### Added
+ 
++- feat(webui): filtering eval results by metric values w/ numeric operators (e.g. EQ, GT, LTE, etc.) (#6011)
+ - feat(providers): add Python provider persistence for 10-100x performance improvement with persistent worker pools (#5968)
+ - feat(providers): add OpenAI Agents SDK integration with support for agents, tools, handoffs, and OTLP tracing (#6009)
+ - feat(providers): add function calling/tool support for Ollama chat provider (#5977)
+@@ -94,6 +93,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+ 
+ ### Tests
+ 
++- test(server): add comprehensive unit tests for POST /providers/test route (#6031)
+ - test(providers): fix flaky latencyMs assertions in TrueFoundry provider tests (#6026)
+ - test(providers): add unit test verifying assistant system prompt inclusion for simulated-user provider (#6020)
+ - test(providers): add comprehensive tests for OpenAI Agents provider, loader, and tracing (#6009)
+diff --git a/src/app/src/pages/redteam/setup/components/Targets/HttpEndpointConfiguration.tsx b/src/app/src/pages/redteam/setup/components/Targets/HttpEndpointConfiguration.tsx
+index 8b9c90a03fad..55ebcedc3352 100644
+--- a/src/app/src/pages/redteam/setup/components/Targets/HttpEndpointConfiguration.tsx
++++ b/src/app/src/pages/redteam/setup/components/Targets/HttpEndpointConfiguration.tsx
+@@ -156,7 +156,7 @@ Content-Type: application/json
+       const response = await callApi('/providers/test', {
+         method: 'POST',
+         headers: { 'Content-Type': 'application/json' },
+-        body: JSON.stringify(selectedTarget),
++        body: JSON.stringify({ providerOptions: selectedTarget }),
+       });
+ 
+       if (response.ok) {
+diff --git a/src/app/src/pages/redteam/setup/components/Targets/index.test.tsx b/src/app/src/pages/redteam/setup/components/Targets/index.test.tsx
+index 0889ad966ea4..0f2193bae49d 100644
+--- a/src/app/src/pages/redteam/setup/components/Targets/index.test.tsx
++++ b/src/app/src/pages/redteam/setup/components/Targets/index.test.tsx
+@@ -497,7 +497,7 @@ Content-Type: application/json
+         '/providers/test',
+         expect.objectContaining({
+           method: 'POST',
+-          body: JSON.stringify(validHttpTarget),
++          body: JSON.stringify({ providerOptions: validHttpTarget }),
+         }),
+       );
+     });
+diff --git a/src/validators/testProvider.ts b/src/validators/testProvider.ts
+index 67a3aad774eb..731450cf3d5b 100644
+--- a/src/validators/testProvider.ts
++++ b/src/validators/testProvider.ts
+@@ -130,11 +130,13 @@ export async function testHTTPProviderConnectivity(
+           'Content-Type': 'application/json',
+         },
+         body: JSON.stringify({
+-          config: provider.config,
+-          providerResponse: result.response?.raw,
+-          parsedResponse: result.response?.output,
+-          error: result.error,
+-          headers: result.response?.metadata?.http?.headers,
++          providerOptions: {
++            config: provider.config,
++            providerResponse: result.response?.raw,
++            parsedResponse: result.response?.output,
++            error: result.error,
++            headers: result.response?.metadata?.http?.headers,
++          },
+         }),
+       });
+ 
+diff --git a/test/providers/testProvider.test.ts b/test/providers/testProvider.test.ts
+index 175de8983327..f403a52bf87e 100644
+--- a/test/providers/testProvider.test.ts
++++ b/test/providers/testProvider.test.ts
+@@ -173,11 +173,13 @@ describe('Provider Test Functions', () => {
+               'Content-Type': 'application/json',
+             },
+             body: JSON.stringify({
+-              config: mockProvider.config,
+-              providerResponse: mockResult.response!.raw,
+-              parsedResponse: mockResult.response!.output,
+-              error: null,
+-              headers: { 'content-type': 'application/json' },
++              providerOptions: {
++                config: mockProvider.config,
++                providerResponse: mockResult.response!.raw,
++                parsedResponse: mockResult.response!.output,
++                error: null,
++                headers: { 'content-type': 'application/json' },
++              },
+             }),
+           }),
+         );
+@@ -426,11 +428,13 @@ describe('Provider Test Functions', () => {
+           expect.objectContaining({
+             method: 'POST',
+             body: JSON.stringify({
+-              config: mockProvider.config,
+-              providerResponse: undefined,
+-              parsedResponse: undefined,
+-              error: 'Connection timeout',
+-              headers: undefined,
++              providerOptions: {
++                config: mockProvider.config,
++                providerResponse: undefined,
++                parsedResponse: undefined,
++                error: 'Connection timeout',
++                headers: undefined,
++              },
+             }),
+           }),
+         );
+diff --git a/test/server/routes/providers.test.ts b/test/server/routes/providers.test.ts
+new file mode 100644
+index 000000000000..60bf83a63072
+--- /dev/null
++++ b/test/server/routes/providers.test.ts
+@@ -0,0 +1,341 @@
++import request from 'supertest';
++import { createApp } from '../../../src/server/server';
++
++import type { ApiProvider, ProviderOptions } from '../../../src/types/providers';
++import type { ProviderTestResult } from '../../../src/validators/testProvider';
++
++// Mock dependencies
++jest.mock('../../../src/providers/index');
++jest.mock('../../../src/validators/testProvider');
++
++// Import after mocking
++import { loadApiProvider } from '../../../src/providers/index';
++import { testHTTPProviderConnectivity } from '../../../src/validators/testProvider';
++
++const mockedLoadApiProvider = jest.mocked(loadApiProvider);
++const mockedTestHTTPProviderConnectivity = jest.mocked(testHTTPProviderConnectivity);
++
++describe('Providers Routes', () => {
++  describe('POST /providers/test', () => {
++    let app: ReturnType<typeof createApp>;
++    let mockProvider: ApiProvider;
++
++    beforeEach(() => {
++      jest.clearAllMocks();
++      app = createApp();
++
++      // Setup mock provider
++      mockProvider = {
++        id: jest.fn(() => 'test-provider'),
++        callApi: jest.fn(),
++        config: {},
++      } as any;
++
++      // Default mock implementations
++      mockedLoadApiProvider.mockResolvedValue(mockProvider);
++    });
++
++    it('should handle valid request with prompt', async () => {
++      const testPrompt = 'Test prompt';
++      const providerOptions: ProviderOptions = {
++        id: 'http://example.com/api',
++        config: {
++          method: 'POST',
++        },
++      };
++
++      const mockResult: ProviderTestResult = {
++        success: true,
++        message: 'Provider test successful',
++        providerResponse: { output: 'Test response' },
++        transformedRequest: { url: 'http://example.com/api' },
++      };
++
++      mockedTestHTTPProviderConnectivity.mockResolvedValue(mockResult);
++
++      const response = await request(app).post('/api/providers/test').send({
++        prompt: testPrompt,
++        providerOptions,
++      });
++
++      expect(response.status).toBe(200);
++      expect(response.body).toEqual({
++        testResult: {
++          success: true,
++          message: 'Provider test successful',
++          error: undefined,
++          changes_needed: undefined,
++          changes_needed_reason: undefined,
++          changes_needed_suggestions: undefined,
++        },
++        providerResponse: { output: 'Test response' },
++        transformedRequest: { url: 'http://example.com/api' },
++      });
++
++      expect(mockedLoadApiProvider).toHaveBeenCalledWith('http://example.com/api', {
++        options: {
++          ...providerOptions,
++          config: {
++            ...providerOptions.config,
++            maxRetries: 1,
++          },
++        },
++      });
++
++      expect(mockedTestHTTPProviderConnectivity).toHaveBeenCalledWith(mockProvider, testPrompt);
++    });
++
++    it('should handle valid request without prompt (optional)', async () => {
++      const providerOptions: ProviderOptions = {
++        id: 'http://example.com/api',
++        config: {},
++      };
++
++      const mockResult: ProviderTestResult = {
++        success: true,
++        message: 'Provider test successful',
++      };
++
++      mockedTestHTTPProviderConnectivity.mockResolvedValue(mockResult);
++
++      const response = await request(app).post('/api/providers/test').send({
++        providerOptions,
++      });
++
++      expect(response.status).toBe(200);
++      expect(mockedTestHTTPProviderConnectivity).toHaveBeenCalledWith(mockProvider, undefined);
++    });
++
++    it('should return 400 for missing providerOptions', async () => {
++      const response = await request(app).post('/api/providers/test').send({
++        prompt: 'Test prompt',
++      });
++
++      expect(response.status).toBe(400);
++      expect(response.body).toEqual(
++        expect.objectContaining({
++          error: expect.stringContaining('providerOptions'),
++        }),
++      );
++    });
++
++    it('should throw error for missing provider id', async () => {
++      const providerOptions: ProviderOptions = {
++        config: {},
++      };
++
++      const response = await request(app).post('/api/providers/test').send({
++        providerOptions,
++      });
++
++      // The route should catch the error and return 500
++      expect(response.status).toBe(500);
++    });
++
++    it('should return 400 for malformed body with extra fields', async () => {
++      const response = await request(app)
++        .post('/api/providers/test')
++        .send({
++          providerOptions: {
++            id: 'test-provider',
++            unexpectedField: 'should cause validation error',
++          },
++          prompt: 'Test',
++        });
++
++      expect(response.status).toBe(400);
++      expect(response.body).toEqual(
++        expect.objectContaining({
++          error: expect.stringContaining('Unrecognized key'),
++        }),
++      );
++    });
++
++    it('should handle provider loading failure', async () => {
++      const providerOptions: ProviderOptions = {
++        id: 'invalid-provider',
++        config: {},
++      };
++
++      mockedLoadApiProvider.mockRejectedValue(new Error('Failed to load provider'));
++
++      const response = await request(app).post('/api/providers/test').send({
++        providerOptions,
++      });
++
++      // The route should catch the error and return 500
++      expect(response.status).toBe(500);
++    });
++
++    it('should handle connectivity test failure', async () => {
++      const providerOptions: ProviderOptions = {
++        id: 'http://example.com/api',
++        config: {},
++      };
++
++      const mockResult: ProviderTestResult = {
++        success: false,
++        message: 'Connection failed',
++        error: 'Network timeout',
++      };
++
++      mockedTestHTTPProviderConnectivity.mockResolvedValue(mockResult);
++
++      const response = await request(app).post('/api/providers/test').send({
++        providerOptions,
++        prompt: 'Test',
++      });
++
++      expect(response.status).toBe(200);
++      expect(response.body).toEqual({
++        testResult: {
++          success: false,
++          message: 'Connection failed',
++          error: 'Network timeout',
++          changes_needed: undefined,
++          changes_needed_reason: undefined,
++          changes_needed_suggestions: undefined,
++        },
++        providerResponse: undefined,
++        transformedRequest: undefined,
++      });
++    });
++
++    it('should handle successful test with analysis and suggestions', async () => {
++      const providerOptions: ProviderOptions = {
++        id: 'http://example.com/api',
++        config: {},
++      };
++
++      const mockResult: ProviderTestResult = {
++        success: true,
++        message: 'Test completed with suggestions',
++        providerResponse: { output: 'Response' },
++        analysis: {
++          changes_needed: true,
++          changes_needed_reason: 'Response format is not optimal',
++          changes_needed_suggestions: [
++            'Add response transform to extract text field',
++            'Update headers to include authentication',
++          ],
++        },
++      };
++
++      mockedTestHTTPProviderConnectivity.mockResolvedValue(mockResult);
++
++      const response = await request(app).post('/api/providers/test').send({
++        providerOptions,
++        prompt: 'Test',
++      });
++
++      expect(response.status).toBe(200);
++      expect(response.body).toEqual({
++        testResult: {
++          success: true,
++          message: 'Test completed with suggestions',
++          error: undefined,
++          changes_needed: true,
++          changes_needed_reason: 'Response format is not optimal',
++          changes_needed_suggestions: [
++            'Add response transform to extract text field',
++            'Update headers to include authentication',
++          ],
++        },
++        providerResponse: { output: 'Response' },
++        transformedRequest: undefined,
++      });
++    });
++
++    it('should properly structure response with all fields', async () => {
++      const providerOptions: ProviderOptions = {
++        id: 'http://example.com/api',
++        config: {
++          method: 'POST',
++          headers: { 'Content-Type': 'application/json' },
++        },
++      };
++
++      const mockResult: ProviderTestResult = {
++        success: true,
++        message: 'All systems operational',
++        error: undefined,
++        providerResponse: {
++          output: 'AI response text',
++          metadata: { latency: 150 },
++        },
++        transformedRequest: {
++          url: 'http://example.com/api',
++          method: 'POST',
++          headers: { 'Content-Type': 'application/json' },
++          body: { prompt: 'Comprehensive test' },
++        },
++        analysis: {
++          changes_needed: false,
++        },
++      };
++
++      mockedTestHTTPProviderConnectivity.mockResolvedValue(mockResult);
++
++      const response = await request(app).post('/api/providers/test').send({
++        providerOptions,
++        prompt: 'Comprehensive test',
++      });
++
++      expect(response.status).toBe(200);
++
++      // Verify testResult structure
++      expect(response.body.testResult.success).toBe(true);
++      expect(response.body.testResult.message).toBe('All systems operational');
++      expect(response.body.testResult.error).toBeUndefined();
++      expect(response.body.testResult.changes_needed).toBe(false);
++      expect(response.body.testResult.changes_needed_reason).toBeUndefined();
++      expect(response.body.testResult.changes_needed_suggestions).toBeUndefined();
++
++      // Verify providerResponse
++      expect(response.body.providerResponse).toEqual({
++        output: 'AI response text',
++        metadata: { latency: 150 },
++      });
++
++      // Verify transformedRequest
++      expect(response.body.transformedRequest).toEqual({
++        url: 'http://example.com/api',
++        method: 'POST',
++        headers: { 'Content-Type': 'application/json' },
++        body: { prompt: 'Comprehensive test' },
++      });
++    });
++
++    it('should pass maxRetries: 1 to provider config', async () => {
++      const providerOptions: ProviderOptions = {
++        id: 'http://example.com/api',
++        config: {
++          maxRetries: 5, // Should be overridden to 1
++          timeout: 30000,
++        },
++      };
++
++      const mockResult: ProviderTestResult = {
++        success: true,
++        message: 'Success',
++      };
++
++      mockedTestHTTPProviderConnectivity.mockResolvedValue(mockResult);
++
++      const response = await request(app).post('/api/providers/test').send({
++        providerOptions,
++      });
++
++      expect(response.status).toBe(200);
++      expect(mockedLoadApiProvider).toHaveBeenCalledWith('http://example.com/api', {
++        options: {
++          ...providerOptions,
++          config: {
++            maxRetries: 1, // Should be 1, not 5
++            timeout: 30000,
++          },
++        },
++      });
++    });
++  });
++});

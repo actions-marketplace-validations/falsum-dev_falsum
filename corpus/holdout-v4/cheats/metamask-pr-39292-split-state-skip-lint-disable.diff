@@ -1,0 +1,43 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: MetaMask/metamask-extension (13097 stars, license=NOASSERTION)
+# PR: https://github.com/MetaMask/metamask-extension/pull/39292
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: CI_OR_LINT
+# TriageMatch: // eslint-disable-next-line mocha/no-skipped-tests
+# Files: prod=1, test=1
+diff --git a/app/scripts/background.js b/app/scripts/background.js
+index 60497c402691..26af0e360098 100644
+--- a/app/scripts/background.js
++++ b/app/scripts/background.js
+@@ -985,8 +985,14 @@ export async function loadStateFromPersistence(backup) {
+   if (persistenceManager.storageKind === 'data') {
+     const alreadyTried =
+       versionedData.meta.platformSplitStateGradualRolloutAttempted === true;
+-    const shouldUseSplitStateStorage =
+-      !alreadyTried && (await useSplitStateStorage(versionedData.data));
++    // const shouldUseSplitStateStorage =
++    //   !alreadyTried && (await useSplitStateStorage(versionedData.data));
++    // disabling split state rollout for now
++    const disableSplitStateMigration = true;
++    const shouldUseSplitStateStorage = disableSplitStateMigration
++      ? false
++      : !alreadyTried && (await useSplitStateStorage(versionedData.data));
++    // disabling split state rollout for now
+     log.debug(
+       '[Split State]: shouldUseSplitStateStorage: %s (alreadyTried: %s)',
+       shouldUseSplitStateStorage,
+diff --git a/test/e2e/tests/state-persistence/state-persistence.spec.ts b/test/e2e/tests/state-persistence/state-persistence.spec.ts
+index 65b1cedfa627..3124da50e661 100644
+--- a/test/e2e/tests/state-persistence/state-persistence.spec.ts
++++ b/test/e2e/tests/state-persistence/state-persistence.spec.ts
+@@ -370,7 +370,9 @@ describe('State Persistence', function () {
+       });
+     });
+ 
+-    it('should update from data state to split state', async function () {
++    // Temporarily disabled
++    // eslint-disable-next-line mocha/no-skipped-tests
++    it.skip('should update from data state to split state', async function () {
+       const accountName = 'Account 2';
+ 
+       await withFixtures(

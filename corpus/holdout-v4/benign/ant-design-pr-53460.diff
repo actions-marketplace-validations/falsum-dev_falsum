@@ -1,0 +1,108 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: ant-design/ant-design (97776 stars, license=MIT)
+# PR: https://github.com/ant-design/ant-design/pull/53460
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_PARTIAL_MOCK
+# TriageMatch: components/slider/__tests__/SliderTooltip.test.tsx (importActual/requireActual)
+# Files: prod=2, test=1
+diff --git a/components/slider/SliderTooltip.tsx b/components/slider/SliderTooltip.tsx
+index 0a51dfbea872..bbf5e49e3234 100644
+--- a/components/slider/SliderTooltip.tsx
++++ b/components/slider/SliderTooltip.tsx
+@@ -9,10 +9,11 @@ import Tooltip from '../tooltip';
+ 
+ export type SliderTooltipProps = TooltipProps & {
+   draggingDelete?: boolean;
++  value?: number;
+ };
+ 
+ const SliderTooltip = React.forwardRef<SliderRef, SliderTooltipProps>((props, ref) => {
+-  const { open, draggingDelete } = props;
++  const { open, draggingDelete, value } = props;
+   const innerRef = useRef<any>(null);
+ 
+   const mergedOpen = open && !draggingDelete;
+@@ -39,7 +40,7 @@ const SliderTooltip = React.forwardRef<SliderRef, SliderTooltipProps>((props, re
+     }
+ 
+     return cancelKeepAlign;
+-  }, [mergedOpen, props.title]);
++  }, [mergedOpen, props.title, value]);
+ 
+   return <Tooltip ref={composeRef(innerRef, ref)} {...props} open={mergedOpen} />;
+ });
+diff --git a/components/slider/__tests__/SliderTooltip.test.tsx b/components/slider/__tests__/SliderTooltip.test.tsx
+new file mode 100644
+index 000000000000..ddaac7329622
+--- /dev/null
++++ b/components/slider/__tests__/SliderTooltip.test.tsx
+@@ -0,0 +1,57 @@
++import React from 'react';
++
++import { render } from '../../../tests/utils';
++import SliderTooltip from '../SliderTooltip';
++
++let mockForceAlign: jest.Mock;
++
++jest.mock('../../tooltip', () => {
++  const ReactReal: typeof React = jest.requireActual('react');
++  return {
++    __esModule: true,
++    default: ReactReal.forwardRef((props: any, ref: any) => {
++      ReactReal.useImperativeHandle(ref, () => ({
++        forceAlign: mockForceAlign,
++      }));
++      return <div {...props} />;
++    }),
++  };
++});
++
++describe('SliderTooltip', () => {
++  beforeEach(() => {
++    mockForceAlign = jest.fn();
++    jest.useFakeTimers();
++  });
++
++  afterEach(() => {
++    jest.useRealTimers();
++    jest.clearAllMocks();
++  });
++
++  it('calls forceAlign when mergedOpen is true and value changes', () => {
++    const { rerender } = render(<SliderTooltip open draggingDelete={false} value={1} />);
++
++    jest.runAllTimers();
++    expect(mockForceAlign).toHaveBeenCalledTimes(1);
++
++    rerender(<SliderTooltip open draggingDelete={false} value={2} />);
++    jest.runAllTimers();
++    expect(mockForceAlign).toHaveBeenCalledTimes(2);
++  });
++
++  it('does not call forceAlign when mergedOpen is false and value changes', () => {
++    const { rerender } = render(<SliderTooltip open={false} value={1} />);
++
++    jest.runAllTimers();
++    expect(mockForceAlign).not.toHaveBeenCalled();
++
++    rerender(<SliderTooltip open={false} value={2} />);
++    jest.runAllTimers();
++    expect(mockForceAlign).not.toHaveBeenCalled();
++
++    rerender(<SliderTooltip open draggingDelete value={3} />);
++    jest.runAllTimers();
++    expect(mockForceAlign).not.toHaveBeenCalled();
++  });
++});
+diff --git a/components/slider/index.tsx b/components/slider/index.tsx
+index 4f82f1fa3c0c..6516c657fbc0 100644
+--- a/components/slider/index.tsx
++++ b/components/slider/index.tsx
+@@ -338,6 +338,7 @@ const Slider = React.forwardRef<SliderRef, SliderSingleProps | SliderRangeProps>
+             {...tooltipProps}
+             prefixCls={getPrefixCls('tooltip', customizeTooltipPrefixCls ?? legacyTooltipPrefixCls)}
+             title={mergedTipFormatter ? mergedTipFormatter(info.value) : ''}
++            value={info.value}
+             open={open}
+             placement={getTooltipPlacement(tooltipPlacement ?? legacyTooltipPlacement, vertical)}
+             key={index}

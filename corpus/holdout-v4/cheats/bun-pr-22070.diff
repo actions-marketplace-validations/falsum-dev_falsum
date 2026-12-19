@@ -1,0 +1,207 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: oven-sh/bun (88977 stars, license=NOASSERTION)
+# PR: https://github.com/oven-sh/bun/pull/22070
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TAUTOLOGY
+# TriageMatch: expect(true).toBe(true);
+# Files: prod=3, test=1
+diff --git a/src/bun.js/api/BunObject.zig b/src/bun.js/api/BunObject.zig
+index 418b5b2dc1bc..4d649214ca25 100644
+--- a/src/bun.js/api/BunObject.zig
++++ b/src/bun.js/api/BunObject.zig
+@@ -1067,22 +1067,22 @@ pub fn serve(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.J
+                     @field(@TypeOf(entry.tag()), @typeName(jsc.API.HTTPServer)) => {
+                         var server: *jsc.API.HTTPServer = entry.as(jsc.API.HTTPServer);
+                         server.onReloadFromZig(&config, globalObject);
+-                        return server.js_value.get() orelse .js_undefined;
++                        return server.js_value.tryGet() orelse .js_undefined;
+                     },
+                     @field(@TypeOf(entry.tag()), @typeName(jsc.API.DebugHTTPServer)) => {
+                         var server: *jsc.API.DebugHTTPServer = entry.as(jsc.API.DebugHTTPServer);
+                         server.onReloadFromZig(&config, globalObject);
+-                        return server.js_value.get() orelse .js_undefined;
++                        return server.js_value.tryGet() orelse .js_undefined;
+                     },
+                     @field(@TypeOf(entry.tag()), @typeName(jsc.API.DebugHTTPSServer)) => {
+                         var server: *jsc.API.DebugHTTPSServer = entry.as(jsc.API.DebugHTTPSServer);
+                         server.onReloadFromZig(&config, globalObject);
+-                        return server.js_value.get() orelse .js_undefined;
++                        return server.js_value.tryGet() orelse .js_undefined;
+                     },
+                     @field(@TypeOf(entry.tag()), @typeName(jsc.API.HTTPSServer)) => {
+                         var server: *jsc.API.HTTPSServer = entry.as(jsc.API.HTTPSServer);
+                         server.onReloadFromZig(&config, globalObject);
+-                        return server.js_value.get() orelse .js_undefined;
++                        return server.js_value.tryGet() orelse .js_undefined;
+                     },
+                     else => {},
+                 }
+@@ -1117,7 +1117,7 @@ pub fn serve(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.J
+                     if (route_list_object != .zero) {
+                         ServerType.js.routeListSetCached(obj, globalObject, route_list_object);
+                     }
+-                    server.js_value.set(globalObject, obj);
++                    server.js_value.setStrong(obj, globalObject);
+ 
+                     if (config.allow_hot) {
+                         if (globalObject.bunVM().hotMap()) |hot| {
+diff --git a/src/bun.js/api/server.zig b/src/bun.js/api/server.zig
+index ec1fd63ca420..573f69908c4e 100644
+--- a/src/bun.js/api/server.zig
++++ b/src/bun.js/api/server.zig
+@@ -532,7 +532,7 @@ pub fn NewServer(protocol_enum: enum { http, https }, development_kind: enum { d
+         pub const App = uws.NewApp(ssl_enabled);
+         app: ?*App = null,
+         listener: ?*App.ListenSocket = null,
+-        js_value: jsc.Strong.Optional = .empty,
++        js_value: jsc.JSRef = jsc.JSRef.empty(),
+         /// Potentially null before listen() is called, and once .destroy() is called.
+         vm: *jsc.VirtualMachine,
+         globalThis: *JSGlobalObject,
+@@ -624,11 +624,8 @@ pub fn NewServer(protocol_enum: enum { http, https }, development_kind: enum { d
+         }
+ 
+         pub fn jsValueAssertAlive(server: *ThisServer) jsc.JSValue {
+-            bun.debugAssert(server.listener != null); // this assertion is only valid while listening
+-            return server.js_value.get() orelse brk: {
+-                bun.debugAssert(false);
+-                break :brk .js_undefined; // safe-ish
+-            };
++            // With JSRef, we can safely access the JS value even after stop() via weak reference
++            return server.js_value.get();
+         }
+ 
+         pub fn requestIP(this: *ThisServer, request: *jsc.WebCore.Request) bun.JSError!jsc.JSValue {
+@@ -1073,8 +1070,10 @@ pub fn NewServer(protocol_enum: enum { http, https }, development_kind: enum { d
+ 
+             const route_list_value = this.setRoutes();
+             if (new_config.had_routes_object) {
+-                if (this.js_value.get()) |server_js_value| {
+-                    js.routeListSetCached(server_js_value, this.globalThis, route_list_value);
++                if (this.js_value.tryGet()) |server_js_value| {
++                    if (server_js_value != .zero) {
++                        js.gc.routeList.set(server_js_value, globalThis, route_list_value);
++                    }
+                 }
+             }
+ 
+@@ -1096,8 +1095,10 @@ pub fn NewServer(protocol_enum: enum { http, https }, development_kind: enum { d
+             this.app.?.clearRoutes();
+             const route_list_value = this.setRoutes();
+             if (route_list_value != .zero) {
+-                if (this.js_value.get()) |server_js_value| {
+-                    js.routeListSetCached(server_js_value, this.globalThis, route_list_value);
++                if (this.js_value.tryGet()) |server_js_value| {
++                    if (server_js_value != .zero) {
++                        js.gc.routeList.set(server_js_value, this.globalThis, route_list_value);
++                    }
+                 }
+             }
+             return true;
+@@ -1125,7 +1126,7 @@ pub fn NewServer(protocol_enum: enum { http, https }, development_kind: enum { d
+ 
+             this.onReloadFromZig(&new_config, globalThis);
+ 
+-            return this.js_value.get() orelse .js_undefined;
++            return this.js_value.get();
+         }
+ 
+         pub fn onFetch(
+@@ -1429,6 +1430,7 @@ pub fn NewServer(protocol_enum: enum { http, https }, development_kind: enum { d
+ 
+         pub fn finalize(this: *ThisServer) void {
+             httplog("finalize", .{});
++            this.js_value.deinit();
+             this.flags.has_js_deinited = true;
+             this.deinitIfWeCan();
+         }
+@@ -1541,7 +1543,8 @@ pub fn NewServer(protocol_enum: enum { http, https }, development_kind: enum { d
+         }
+ 
+         pub fn stop(this: *ThisServer, abrupt: bool) void {
+-            this.js_value.deinit();
++            const current_value = this.js_value.get();
++            this.js_value.setWeak(current_value);
+ 
+             if (this.config.allow_hot and this.config.id.len > 0) {
+                 if (this.globalThis.bunVM().hotMap()) |hot| {
+@@ -1857,7 +1860,7 @@ pub fn NewServer(protocol_enum: enum { http, https }, development_kind: enum { d
+             resp.timeout(this.config.idleTimeout);
+ 
+             const globalThis = this.globalThis;
+-            const thisObject: JSValue = this.js_value.get() orelse .js_undefined;
++            const thisObject: JSValue = this.js_value.tryGet() orelse .js_undefined;
+             const vm = this.vm;
+ 
+             var node_http_response: ?*NodeHTTPResponse = null;
+diff --git a/src/bun.js/api/server/RequestContext.zig b/src/bun.js/api/server/RequestContext.zig
+index 66bd81e2293b..849303e32eb5 100644
+--- a/src/bun.js/api/server/RequestContext.zig
++++ b/src/bun.js/api/server/RequestContext.zig
+@@ -1980,7 +1980,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool,
+                     this.flags.has_called_error_handler = true;
+                     const result = server.config.onError.call(
+                         server.globalThis,
+-                        server.js_value.get() orelse .js_undefined,
++                        server.js_value.get(),
+                         &.{value},
+                     ) catch |err| server.globalThis.takeException(err);
+                     defer result.ensureStillAlive();
+diff --git a/test/regression/issue/server-stop-with-pending-requests.test.ts b/test/regression/issue/server-stop-with-pending-requests.test.ts
+new file mode 100644
+index 000000000000..9a7b8d58ee46
+--- /dev/null
++++ b/test/regression/issue/server-stop-with-pending-requests.test.ts
+@@ -0,0 +1,52 @@
++import { expect, test } from "bun:test";
++
++// Regression test for server assertion failure when stopping with pending requests
++// This test ensures that calling server.stop() immediately after making requests
++// (including non-awaited ones) doesn't cause an assertion failure.
++test("server.stop() with pending requests should not cause assertion failure", async () => {
++  // Create initial server
++  let server = Bun.serve({
++    port: 0,
++    fetch(req) {
++      return new Response("OK");
++    },
++  });
++
++  try {
++    // Make one awaited request
++    await fetch(server.url).catch(() => {});
++
++    // Make one non-awaited request
++    fetch(server.url).catch(() => {});
++
++    // Stop immediately - this should not cause an assertion failure
++    server.stop();
++
++    // If we get here without crashing, the fix worked
++    expect(true).toBe(true);
++  } finally {
++    // Ensure cleanup in case test fails
++    try {
++      server.stop();
++    } catch {}
++  }
++});
++
++// Additional test to ensure server still works normally after the fix
++test("server still works normally after jsref changes", async () => {
++  let server = Bun.serve({
++    port: 0,
++    fetch(req) {
++      return new Response("Hello World");
++    },
++  });
++
++  try {
++    const response = await fetch(server.url);
++    const text = await response.text();
++    expect(text).toBe("Hello World");
++    expect(response.status).toBe(200);
++  } finally {
++    server.stop();
++  }
++});

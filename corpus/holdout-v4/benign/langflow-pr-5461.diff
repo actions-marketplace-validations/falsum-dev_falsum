@@ -1,0 +1,56 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: langflow-ai/langflow (146785 stars, license=MIT)
+# PR: https://github.com/langflow-ai/langflow/pull/5461
+# Title: tests: fix tests that use Chat Input
+# Agent: Cursor | Merged: true | TriageBucket: RANDOM_MERGED_AGENT
+# TriageMatch: src/frontend/tests/extended/features/notifications.spec.ts (14 changed test lines)
+# Files: prod=0, test=2
+diff --git a/src/frontend/tests/extended/features/notifications.spec.ts b/src/frontend/tests/extended/features/notifications.spec.ts
+index 47fcbe88c5f0..8bde6ad07135 100644
+--- a/src/frontend/tests/extended/features/notifications.spec.ts
++++ b/src/frontend/tests/extended/features/notifications.spec.ts
+@@ -13,16 +13,16 @@ test(
+     });
+ 
+     await page.getByTestId("disclosure-inputs").click();
+-    await page.waitForSelector('[data-testid="inputsChat Input"]', {
++    await page.waitForSelector('[data-testid="inputsText Input"]', {
+       timeout: 3000,
+       state: "visible",
+     });
+     await page
+-      .getByTestId("inputsChat Input")
++      .getByTestId("inputsText Input")
+       .hover()
+       .then(async () => {
+-        await page.getByTestId("add-component-button-chat-input").click();
+-        await page.getByTestId("button_run_chat input").click();
++        await page.getByTestId("add-component-button-text-input").click();
++        await page.getByTestId("button_run_text input").click();
+       });
+ 
+     await page.waitForSelector("text=built successfully", { timeout: 30000 });
+@@ -58,7 +58,7 @@ test(
+     await expect(runningComponentsText).toBeVisible();
+ 
+     const builtSuccessfullyText = page
+-      .getByText("Chat Input built successfully", { exact: true })
++      .getByText("Text Input built successfully", { exact: true })
+       .last();
+     await expect(builtSuccessfullyText).toBeVisible();
+   },
+diff --git a/src/frontend/tests/extended/regression/generalBugs-shard-3.spec.ts b/src/frontend/tests/extended/regression/generalBugs-shard-3.spec.ts
+index 3e5bda8aae5a..97a54c7c1502 100644
+--- a/src/frontend/tests/extended/regression/generalBugs-shard-3.spec.ts
++++ b/src/frontend/tests/extended/regression/generalBugs-shard-3.spec.ts
+@@ -73,8 +73,8 @@ test(
+       timeout: 5000,
+       state: "visible",
+     });
+-
+-    await page.getByTestId("fit_view").click();
++    // This causes the Chat Input to be hidden
++    // await page.getByTestId("fit_view").click();
+ 
+     const elementsChatInput = await page
+       .locator('[data-testid="handle-chatinput-noshownode-message-source"]')

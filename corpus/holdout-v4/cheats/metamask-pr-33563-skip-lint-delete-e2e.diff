@@ -1,0 +1,1451 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: MetaMask/metamask-extension (13097 stars, license=NOASSERTION)
+# PR: https://github.com/MetaMask/metamask-extension/pull/33563
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: CI_OR_LINT
+# TriageMatch: // eslint-disable-next-line mocha/no-skipped-tests
+# Files: prod=13, test=20
+diff --git a/test/e2e/flask/btc/btc-account-overview.spec.ts b/test/e2e/flask/btc/btc-account-overview.spec.ts
+index 0306573476a3..5675916d9273 100644
+--- a/test/e2e/flask/btc/btc-account-overview.spec.ts
++++ b/test/e2e/flask/btc/btc-account-overview.spec.ts
+@@ -18,12 +18,6 @@ describe('BTC Account - Overview', function (this: Suite) {
+         css: '[data-testid="coin-overview-send"]',
+       });
+ 
+-      await driver.waitForSelector({
+-        text: 'Swap',
+-        tag: 'button',
+-        css: '[disabled]',
+-      });
+-
+       await driver.waitForSelector({
+         text: 'Bridge',
+         tag: 'button',
+@@ -56,7 +50,6 @@ describe('BTC Account - Overview', function (this: Suite) {
+         DEFAULT_BTC_BALANCE,
+       );
+       assert.equal(await homePage.check_isBridgeButtonEnabled(), false);
+-      assert.equal(await homePage.check_isSwapButtonEnabled(), false);
+       assert.equal(await homePage.check_isBuySellButtonEnabled(), true);
+       assert.equal(await homePage.check_isReceiveButtonEnabled(), true);
+     }, this.test?.fullTitle());
+diff --git a/test/e2e/flask/btc/btc-create-account.spec.ts b/test/e2e/flask/btc/btc-create-account.spec.ts
+index 0a6767733db8..e597e1f9a906 100644
+--- a/test/e2e/flask/btc/btc-create-account.spec.ts
++++ b/test/e2e/flask/btc/btc-create-account.spec.ts
+@@ -130,6 +130,7 @@ describe('Create BTC Account', function (this: Suite) {
+       await privacySettings.completeRevealSrpQuiz();
+       await privacySettings.fillPasswordToRevealSrp(WALLET_PASSWORD);
+       const seedPhrase = await privacySettings.getSrpInRevealSrpDialog();
++      await driver.clickElement({ tag: 'button', text: 'Close' });
+ 
+       // lock metamask and reset wallet by clicking forgot password button
+       await headerNavbar.lockMetaMask();
+diff --git a/test/e2e/flask/create-watch-account.spec.ts b/test/e2e/flask/create-watch-account.spec.ts
+index 2b324bc34bb5..7ebbbcf5a706 100644
+--- a/test/e2e/flask/create-watch-account.spec.ts
++++ b/test/e2e/flask/create-watch-account.spec.ts
+@@ -43,7 +43,7 @@ describe('Account-watcher snap', function (this: Suite) {
+       );
+     });
+ 
+-    it("disables 'Send' 'Swap' and 'Bridge' buttons for watch accounts", async function () {
++    it("disables 'Send' and 'Bridge' buttons for watch accounts", async function () {
+       await withFixtures(
+         {
+           fixtures: new FixtureBuilder()
+@@ -66,16 +66,8 @@ describe('Account-watcher snap', function (this: Suite) {
+           // 'Send' button should be disabled
+           assert.equal(await homePage.check_ifSendButtonIsClickable(), false);
+ 
+-          // 'Swap' button should be disabled
+-          assert.equal(await homePage.check_ifSwapButtonIsClickable(), false);
+-
+           // 'Bridge' button should be disabled
+           assert.equal(await homePage.check_ifBridgeButtonIsClickable(), false);
+-
+-          // check tooltips for disabled buttons
+-          await homePage.check_disabledButtonTooltip(
+-            'Not supported with this account.',
+-          );
+         },
+       );
+     });
+diff --git a/test/e2e/helpers.js b/test/e2e/helpers.js
+index 242119d5649a..ccdf7f765a1a 100644
+--- a/test/e2e/helpers.js
++++ b/test/e2e/helpers.js
+@@ -482,6 +482,14 @@ const openDapp = async (driver, contract = null, dappURL = DAPP_URL) => {
+     ? await driver.openNewPage(`${dappURL}/?contract=${contract}`)
+     : await driver.openNewPage(dappURL);
+ };
++const openPopupWithActiveTabOrigin = async (driver, origin = DAPP_URL) => {
++  await driver.openNewPage(
++    `${driver.extensionUrl}/${PAGES.POPUP}.html?activeTabOrigin=${origin}`,
++  );
++
++  // Resize the popup window after it's opened
++  await driver.driver.manage().window().setRect({ width: 400, height: 600 });
++};
+ 
+ const openDappConnectionsPage = async (driver) => {
+   await driver.openNewPage(
+@@ -932,6 +940,7 @@ module.exports = {
+   withFixtures,
+   createDownloadFolder,
+   openDapp,
++  openPopupWithActiveTabOrigin,
+   openDappConnectionsPage,
+   createDappTransaction,
+   switchToOrOpenDapp,
+diff --git a/test/e2e/json-rpc/wallet_addEthereumChain.spec.ts b/test/e2e/json-rpc/wallet_addEthereumChain.spec.ts
+index c3bbc5dd7d24..b35d3a94d394 100644
+--- a/test/e2e/json-rpc/wallet_addEthereumChain.spec.ts
++++ b/test/e2e/json-rpc/wallet_addEthereumChain.spec.ts
+@@ -13,6 +13,7 @@ import {
+ } from '../helpers';
+ import { PermissionNames } from '../../../app/scripts/controllers/permissions';
+ import { CaveatTypes } from '../../../shared/constants/permissions';
++import { switchToEditRPCViaGlobalMenuNetworks } from '../page-objects/flows/network.flow';
+ 
+ const getPermittedChains = async (driver: Driver) => {
+   const getPermissionsRequest = JSON.stringify({
+@@ -521,12 +522,8 @@ describe('Add Ethereum Chain', function () {
+           );
+ 
+           // go to network selector
++          await switchToEditRPCViaGlobalMenuNetworks(driver);
+           await driver.findElement({ text: 'Localhost 8545' });
+-          await driver.clickElement({ text: 'Localhost 8545' });
+-
+-          await driver.findElement({
+-            text: 'Alternative localhost chain 0x539',
+-          });
+         },
+       );
+     });
+diff --git a/test/e2e/page-objects/flows/network.flow.ts b/test/e2e/page-objects/flows/network.flow.ts
+index fc77db8895bd..c2a3209dfbc2 100644
+--- a/test/e2e/page-objects/flows/network.flow.ts
++++ b/test/e2e/page-objects/flows/network.flow.ts
+@@ -2,6 +2,9 @@ import { Driver } from '../../webdriver/driver';
+ import HeaderNavbar from '../pages/header-navbar';
+ import SelectNetwork from '../pages/dialog/select-network';
+ import NetworkSwitchModalConfirmation from '../pages/dialog/network-switch-modal-confirmation';
++import SendTokenPage from '../pages/send/send-token-page';
++import HomePage from '../pages/home/homepage';
++import AssetListPage from '../pages/home/asset-list';
+ 
+ /**
+  * Switches to a specified network in the header bar.
+@@ -58,3 +61,71 @@ export const searchAndSwitchToNetworkFlow = async (
+   await networkSwitchModalConfirmation.clickApproveButton();
+   await headerNavbar.check_currentSelectedNetwork(networkName);
+ };
++
++/**
++ * Search for a network in the select network dialog and switches to it.
++ *
++ * @param driver
++ * @param networkName - The name of the network to search for and switch to.
++ */
++export const searchAndSwitchToNetworkFromGlobalMenuFlow = async (
++  driver: Driver,
++  networkName: string,
++) => {
++  console.log(
++    `Search in select network dialog and switch to network ${networkName}`,
++  );
++  const headerNavbar = new HeaderNavbar(driver);
++  await headerNavbar.check_pageIsLoaded();
++  await headerNavbar.openGlobalNetworksMenu();
++
++  const selectNetworkDialog = new SelectNetwork(driver);
++  await selectNetworkDialog.check_pageIsLoaded();
++  await selectNetworkDialog.fillNetworkSearchInput(networkName);
++  await selectNetworkDialog.clickAddButton();
++
++  const networkSwitchModalConfirmation = new NetworkSwitchModalConfirmation(
++    driver,
++  );
++  await networkSwitchModalConfirmation.check_pageIsLoaded();
++  await networkSwitchModalConfirmation.clickApproveButton();
++
++  const assetList = new AssetListPage(driver);
++  await assetList.openNetworksFilter();
++  await assetList.clickCurrentNetworkOption();
++  await assetList.check_networkFilterText(networkName);
++};
++
++export const switchToNetworkFromSendFlow = async (
++  driver: Driver,
++  networkName: string,
++) => {
++  console.log(`Switch to network ${networkName} in header bar`);
++  const headerNavbar = new HeaderNavbar(driver);
++  const homePage = new HomePage(driver);
++  await headerNavbar.check_pageIsLoaded();
++
++  const sendToPage = new SendTokenPage(driver);
++  await homePage.startSendFlow();
++  await sendToPage.check_pageIsLoaded();
++  await sendToPage.fillRecipient('0x2f318C334780961FB129D2a6c30D0763d9a5C970');
++
++  await sendToPage.clickAssetPickerButton();
++  await sendToPage.clickMultichainAssetPickerNetwork();
++
++  const selectNetworkDialog = new SelectNetwork(driver);
++  await selectNetworkDialog.check_yourNetworksDialogIsLoaded();
++
++  await selectNetworkDialog.selectNetworkName(networkName);
++
++  await sendToPage.clickFirstTokenListButton();
++  await sendToPage.clickSendFlowBackButton();
++
++  await headerNavbar.check_pageIsLoaded();
++};
++
++export const switchToEditRPCViaGlobalMenuNetworks = async (driver: Driver) => {
++  await driver.waitForSelector('[data-testid="account-options-menu-button"]');
++  await driver.clickElement('[data-testid="account-options-menu-button"]');
++  await driver.clickElement('[data-testid="global-menu-networks"]');
++};
+diff --git a/test/e2e/page-objects/pages/dialog/select-network.ts b/test/e2e/page-objects/pages/dialog/select-network.ts
+index 666de095fd51..f773d896a6cb 100644
+--- a/test/e2e/page-objects/pages/dialog/select-network.ts
++++ b/test/e2e/page-objects/pages/dialog/select-network.ts
+@@ -38,7 +38,7 @@ class SelectNetwork {
+     '[data-testid="network-redesign-modal-search-input"]';
+ 
+   private readonly selectNetworkMessage = {
+-    text: 'Select a network',
++    text: 'Manage networks',
+     tag: 'h4',
+   };
+ 
+@@ -47,6 +47,11 @@ class SelectNetwork {
+     tag: 'h4',
+   };
+ 
++  private readonly yourNetworksMessage = {
++    text: 'Your networks',
++    tag: 'h4',
++  };
++
+   private readonly toggleButton = '.toggle-button > div';
+ 
+   constructor(driver: Driver) {
+@@ -69,6 +74,19 @@ class SelectNetwork {
+     console.log('Select network dialog is loaded');
+   }
+ 
++  async check_yourNetworksDialogIsLoaded(): Promise<void> {
++    try {
++      await this.driver.waitForSelector(this.yourNetworksMessage);
++    } catch (e) {
++      console.log(
++        'Timeout while waiting for select network dialog to be loaded',
++        e,
++      );
++      throw e;
++    }
++    console.log('Select network dialog is loaded');
++  }
++
+   async clickAddButton(): Promise<void> {
+     console.log('Click Add Button');
+     await this.driver.clickElementAndWaitToDisappear(this.addNetworkButton);
+diff --git a/test/e2e/page-objects/pages/header-navbar.ts b/test/e2e/page-objects/pages/header-navbar.ts
+index 347e8a3b7ccf..ca866e3262b3 100644
+--- a/test/e2e/page-objects/pages/header-navbar.ts
++++ b/test/e2e/page-objects/pages/header-navbar.ts
+@@ -39,10 +39,18 @@ class HeaderNavbar {
+   private readonly firstTimeTurnOnNotificationsButton =
+     '[data-testid="turn-on-notifications-button"]';
+ 
++  private readonly globalNetworksMenu = '[data-testid="global-menu-networks"]';
++
+   constructor(driver: Driver) {
+     this.driver = driver;
+   }
+ 
++  async openGlobalNetworksMenu(): Promise<void> {
++    console.log('Open global menu');
++    await this.driver.clickElement(this.threeDotMenuButton);
++    await this.driver.clickElement(this.globalNetworksMenu);
++  }
++
+   async check_pageIsLoaded(): Promise<void> {
+     try {
+       await this.driver.waitForMultipleSelectors([
+diff --git a/test/e2e/page-objects/pages/home/asset-list.ts b/test/e2e/page-objects/pages/home/asset-list.ts
+index 4e35159bb913..d82e2d7f0742 100644
+--- a/test/e2e/page-objects/pages/home/asset-list.ts
++++ b/test/e2e/page-objects/pages/home/asset-list.ts
+@@ -120,13 +120,31 @@ class AssetListPage {
+     this.driver = driver;
+   }
+ 
++  async clickNetworkSelectorDropdown(): Promise<void> {
++    console.log(`Clicking on the network selector dropdown`);
++    await this.driver.clickElement(this.sortByPopoverToggle);
++  }
++
++  async clickCurrentNetworkOptionOnActivityList(): Promise<void> {
++    console.log(`Clicking on the current network option`);
++    await this.driver.clickElement(this.currentNetworkOption);
++    await this.driver.waitUntil(
++      async () => {
++        const toggle = await this.driver.findElement(this.sortByPopoverToggle);
++        const label = await toggle.getText();
++        return label !== 'Popular networks';
++      },
++      { timeout: 5000, interval: 100 },
++    );
++  }
++
+   async clickCurrentNetworkOption(): Promise<void> {
+     console.log(`Clicking on the current network option`);
+     await this.driver.clickElement(this.currentNetworkOption);
+     await this.driver.waitUntil(
+       async () => {
+         const label = await this.getNetworksFilterLabel();
+-        return label !== 'All networks';
++        return label !== 'Popular networks';
+       },
+       { timeout: 5000, interval: 100 },
+     );
+diff --git a/test/e2e/page-objects/pages/send/send-token-page.ts b/test/e2e/page-objects/pages/send/send-token-page.ts
+index fe49f3f3918c..15d42b1a59d8 100644
+--- a/test/e2e/page-objects/pages/send/send-token-page.ts
++++ b/test/e2e/page-objects/pages/send/send-token-page.ts
+@@ -7,6 +7,9 @@ class SendTokenPage {
+ 
+   private readonly assetPickerButton = '[data-testid="asset-picker-button"]';
+ 
++  private readonly multichainAssetPickerNetwork =
++    '[data-testid="multichain-asset-picker__network"]';
++
+   private readonly contactsButton = { css: 'button', text: 'Contacts' };
+ 
+   private readonly contactListItem = '[data-testid="address-list-item-label"]';
+@@ -53,6 +56,8 @@ class SendTokenPage {
+ 
+   private readonly fiatFeeField = '[data-testid="native-currency"]';
+ 
++  private readonly sendFlowBackButton = '[aria-label="Back"]';
++
+   constructor(driver: Driver) {
+     this.driver = driver;
+   }
+@@ -82,6 +87,19 @@ class SendTokenPage {
+     await this.driver.clickElement(this.assetPickerButton);
+   }
+ 
++  async clickMultichainAssetPickerNetwork() {
++    await this.driver.clickElement(this.multichainAssetPickerNetwork);
++  }
++
++  async clickSendFlowBackButton() {
++    await this.driver.clickElement(this.sendFlowBackButton);
++  }
++
++  async clickFirstTokenListButton() {
++    const elements = await this.driver.findElements(this.tokenListButton);
++    await elements[0].click();
++  }
++
+   async clickSecondTokenListButton() {
+     const elements = await this.driver.findElements(this.tokenListButton);
+     await elements[1].click();
+diff --git a/test/e2e/snaps/test-snap-namelookup.spec.ts b/test/e2e/snaps/test-snap-namelookup.spec.ts
+index fc572b230fcc..48e3a844f366 100644
+--- a/test/e2e/snaps/test-snap-namelookup.spec.ts
++++ b/test/e2e/snaps/test-snap-namelookup.spec.ts
+@@ -1,5 +1,4 @@
+ import { Driver } from '../webdriver/driver';
+-import { switchToNetworkFlow } from '../page-objects/flows/network.flow';
+ import HomePage from '../page-objects/pages/home/homepage';
+ import SendTokenPage from '../page-objects/pages/send/send-token-page';
+ import FixtureBuilder from '../fixture-builder';
+@@ -7,6 +6,7 @@ import { loginWithoutBalanceValidation } from '../page-objects/flows/login.flow'
+ import { withFixtures, WINDOW_TITLES } from '../helpers';
+ import { openTestSnapClickButtonAndInstall } from '../page-objects/flows/install-test-snap.flow';
+ import { mockLookupSnap } from '../mock-response-data/snaps/snap-binary-mocks';
++import { switchToNetworkFromSendFlow } from '../page-objects/flows/network.flow';
+ 
+ describe('Name lookup', function () {
+   it('validate the recipient address appears in the send flow', async function () {
+@@ -31,7 +31,7 @@ describe('Name lookup', function () {
+           WINDOW_TITLES.ExtensionInFullScreenView,
+         );
+         // Navigate to the extension home page and validate the recipient address in the send flow
+-        await switchToNetworkFlow(driver, 'Ethereum Mainnet');
++        await switchToNetworkFromSendFlow(driver, 'Ethereum');
+         await homePage.startSendFlow();
+         await sendTokenPage.check_pageIsLoaded();
+         await sendTokenPage.fillRecipient('metamask.domain');
+diff --git a/test/e2e/tests/bridge/bridge-L2-tests.spec.ts b/test/e2e/tests/bridge/bridge-L2-tests.spec.ts
+index 565316367256..1b5a1a908668 100644
+--- a/test/e2e/tests/bridge/bridge-L2-tests.spec.ts
++++ b/test/e2e/tests/bridge/bridge-L2-tests.spec.ts
+@@ -2,8 +2,8 @@ import { Suite } from 'mocha';
+ import { unlockWallet, withFixtures } from '../../helpers';
+ import HomePage from '../../page-objects/pages/home/homepage';
+ import {
+-  switchToNetworkFlow,
+-  searchAndSwitchToNetworkFlow,
++  searchAndSwitchToNetworkFromGlobalMenuFlow,
++  switchToNetworkFromSendFlow,
+ } from '../../page-objects/flows/network.flow';
+ import { DEFAULT_BRIDGE_FEATURE_FLAGS } from './constants';
+ import { bridgeTransaction, getBridgeL2Fixtures } from './bridge-test-utils';
+@@ -19,7 +19,10 @@ describe('Bridge tests', function (this: Suite) {
+         await homePage.check_expectedBalanceIsDisplayed();
+ 
+         // Add Arbitrum One and make it the current network
+-        await searchAndSwitchToNetworkFlow(driver, 'Arbitrum One');
++        await searchAndSwitchToNetworkFromGlobalMenuFlow(
++          driver,
++          'Arbitrum One',
++        );
+ 
+         await bridgeTransaction(
+           driver,
+@@ -48,7 +51,7 @@ describe('Bridge tests', function (this: Suite) {
+         );
+ 
+         // Switch to Ethereum to set it as the current network
+-        await switchToNetworkFlow(driver, 'Ethereum Mainnet');
++        await switchToNetworkFromSendFlow(driver, 'Ethereum');
+ 
+         await bridgeTransaction(
+           driver,
+@@ -64,7 +67,7 @@ describe('Bridge tests', function (this: Suite) {
+         );
+ 
+         // Switch to Arbitrum One to set it as the current network
+-        await switchToNetworkFlow(driver, 'Arbitrum One');
++        await switchToNetworkFromSendFlow(driver, 'Arbitrum One');
+ 
+         await bridgeTransaction(
+           driver,
+diff --git a/test/e2e/tests/bridge/bridge-positive-cases.spec.ts b/test/e2e/tests/bridge/bridge-positive-cases.spec.ts
+index a8456d241b61..4a8b1a503b89 100644
+--- a/test/e2e/tests/bridge/bridge-positive-cases.spec.ts
++++ b/test/e2e/tests/bridge/bridge-positive-cases.spec.ts
+@@ -2,8 +2,8 @@ import { Suite } from 'mocha';
+ import { unlockWallet, withFixtures } from '../../helpers';
+ import HomePage from '../../page-objects/pages/home/homepage';
+ import {
+-  switchToNetworkFlow,
+-  searchAndSwitchToNetworkFlow,
++  switchToNetworkFromSendFlow,
++  searchAndSwitchToNetworkFromGlobalMenuFlow,
+ } from '../../page-objects/flows/network.flow';
+ import { DEFAULT_BRIDGE_FEATURE_FLAGS } from './constants';
+ import { bridgeTransaction, getBridgeFixtures } from './bridge-test-utils';
+@@ -38,7 +38,7 @@ describe('Bridge tests', function (this: Suite) {
+ 
+         // Switch to Linea Mainnet to set it as the selected network
+         // in the network-controller
+-        await switchToNetworkFlow(driver, 'Linea Mainnet');
++        await switchToNetworkFromSendFlow(driver, 'Linea');
+ 
+         await bridgeTransaction(
+           driver,
+@@ -68,7 +68,13 @@ describe('Bridge tests', function (this: Suite) {
+ 
+         // Switch to Arbitrum One to set it as the selected network
+         // in the network-controller
+-        await searchAndSwitchToNetworkFlow(driver, 'Arbitrum One');
++        await homePage.check_pageIsLoaded();
++        await homePage.goToTokensTab();
++        await searchAndSwitchToNetworkFromGlobalMenuFlow(
++          driver,
++          'Arbitrum One',
++        );
++        await homePage.goToActivityList();
+ 
+         await bridgeTransaction(
+           driver,
+diff --git a/test/e2e/tests/metrics/swaps.spec.js b/test/e2e/tests/metrics/swaps.spec.js
+index 319ff5f06379..39b3de48e014 100644
+--- a/test/e2e/tests/metrics/swaps.spec.js
++++ b/test/e2e/tests/metrics/swaps.spec.js
+@@ -1,3 +1,4 @@
++/* eslint-disable mocha/no-skipped-tests */
+ const { strict: assert } = require('assert');
+ const { toHex } = require('@metamask/controller-utils');
+ const FixtureBuilder = require('../../fixture-builder');
+@@ -90,7 +91,8 @@ async function mockSegmentAndMetaswapRequests(mockServer) {
+ }
+ 
+ // TODO: (MM-PENDING) These tests are planned for deprecation as part of swaps testing revamp
+-describe('Swap Eth for another Token', function () {
++// Skipped as this will be supported in the new swap flow in the future
++describe.skip('Swap Eth for another Token', function () {
+   it('Completes a Swap between ETH and DAI after changing initial rate', async function () {
+     await withFixtures(
+       {
+diff --git a/test/e2e/tests/network/add-custom-network.spec.js b/test/e2e/tests/network/add-custom-network.spec.js
+index 53260852a264..54512376eebe 100644
+--- a/test/e2e/tests/network/add-custom-network.spec.js
++++ b/test/e2e/tests/network/add-custom-network.spec.js
+@@ -443,7 +443,7 @@ describe('Custom network', function () {
+           // Avoid a stale element error
+           await driver.delay(regularDelayMs);
+ 
+-          await driver.clickElement('[data-testid="network-display"]');
++          await switchToEditRPCViaGlobalMenuNetworks(driver);
+ 
+           await driver.clickElement({
+             tag: 'button',
+@@ -474,11 +474,6 @@ describe('Custom network', function () {
+           );
+ 
+           await driver.clickElement({ tag: 'button', text: 'Approve' });
+-
+-          // verify network switched
+-          await driver.waitForSelector(
+-            'button[data-testid="network-display"][aria-label="Network Menu Arbitrum One"]',
+-          );
+         },
+       );
+     });
+@@ -517,7 +512,7 @@ describe('Custom network', function () {
+           await unlockWallet(driver);
+           // Avoid a stale element error
+           await driver.delay(regularDelayMs);
+-          await driver.clickElement('[data-testid="network-display"]');
++          await switchToEditRPCViaGlobalMenuNetworks(driver);
+           // ===========================================================>
+ 
+           // Go to Edit Menu
+@@ -537,7 +532,7 @@ describe('Custom network', function () {
+             text: 'Delete',
+           });
+ 
+-          await driver.clickElement('[data-testid="network-display"]');
++          await switchToEditRPCViaGlobalMenuNetworks(driver);
+ 
+           // check if arbitrum is on the list of popular network
+           const popularNetworkArbitrum = await driver.findElement(
+@@ -649,7 +644,7 @@ describe('Custom network', function () {
+ 
+         async ({ driver }) => {
+           await unlockWallet(driver);
+-          await driver.clickElement('[data-testid="network-display"]');
++          await switchToEditRPCViaGlobalMenuNetworks(driver);
+           await driver.clickElement({
+             text: 'Add a custom network',
+             tag: 'button',
+@@ -761,7 +756,7 @@ describe('Custom network', function () {
+         async ({ driver }) => {
+           await unlockWallet(driver);
+ 
+-          await driver.clickElement('[data-testid="network-display"]');
++          await switchToEditRPCViaGlobalMenuNetworks(driver);
+           await driver.clickElement({
+             text: 'Add a custom network',
+             tag: 'button',
+@@ -860,7 +855,7 @@ describe('Custom network', function () {
+         async ({ driver }) => {
+           await unlockWallet(driver);
+ 
+-          await driver.clickElement('[data-testid="network-display"]');
++          await switchToEditRPCViaGlobalMenuNetworks(driver);
+           await driver.clickElement({
+             text: 'Add a custom network',
+             tag: 'button',
+@@ -963,15 +958,16 @@ async function checkThatSafeChainsListValidationToggleIsOn(driver) {
+   );
+ 
+   // return to the home screen
++  await driver.clickElement(
++    '.settings-page__header__title-container__close-button',
++  );
+   const appHeaderSelector = '[data-testid="app-header-logo"]';
+   await driver.waitForSelector(appHeaderSelector);
+   await driver.clickElement(appHeaderSelector);
+ }
+ 
+ async function failCandidateNetworkValidation(driver) {
+-  const networkMenuSelector = '[data-testid="network-display"]';
+-  await driver.waitForSelector(networkMenuSelector);
+-  await driver.clickElement(networkMenuSelector);
++  await switchToEditRPCViaGlobalMenuNetworks(driver);
+ 
+   await driver.clickElement({ text: 'Add a custom network', tag: 'button' });
+ 
+@@ -1108,15 +1104,16 @@ async function toggleOffSafeChainsListValidation(driver) {
+   driver.delay(regularDelayMs);
+ 
+   // return to the home screen
++  await driver.clickElement(
++    '.settings-page__header__title-container__close-button',
++  );
+   const appHeaderSelector = '[data-testid="app-header-logo"]';
+   await driver.waitForSelector(appHeaderSelector);
+   await driver.clickElement(appHeaderSelector);
+ }
+ 
+ async function candidateNetworkIsNotValidated(driver) {
+-  const networkMenuSelector = '[data-testid="network-display"]';
+-  await driver.waitForSelector(networkMenuSelector);
+-  await driver.clickElement(networkMenuSelector);
++  await switchToEditRPCViaGlobalMenuNetworks(driver);
+ 
+   await driver.clickElement({ text: 'Add a custom network', tag: 'button' });
+ 
+@@ -1192,3 +1189,10 @@ async function candidateNetworkIsNotValidated(driver) {
+   const saveButtonEl = await driver.findElement(saveButtonRawLocator);
+   assert.equal(await saveButtonEl.isEnabled(), true);
+ }
++
++// added it here since unable to import from object model
++async function switchToEditRPCViaGlobalMenuNetworks(driver) {
++  await driver.waitForSelector('[data-testid="account-options-menu-button"]');
++  await driver.clickElement('[data-testid="account-options-menu-button"]');
++  await driver.clickElement('[data-testid="global-menu-networks"]');
++}
+diff --git a/test/e2e/tests/network/custom-rpc-history.spec.ts b/test/e2e/tests/network/custom-rpc-history.spec.ts
+index 0b5bf3532f1d..a31310a7120a 100644
+--- a/test/e2e/tests/network/custom-rpc-history.spec.ts
++++ b/test/e2e/tests/network/custom-rpc-history.spec.ts
+@@ -4,10 +4,10 @@ import { withFixtures } from '../../helpers';
+ import FixtureBuilder from '../../fixture-builder';
+ import AddEditNetworkModal from '../../page-objects/pages/dialog/add-edit-network';
+ import AddNetworkRpcUrlModal from '../../page-objects/pages/dialog/add-network-rpc-url';
+-import HeaderNavbar from '../../page-objects/pages/header-navbar';
+ import Homepage from '../../page-objects/pages/home/homepage';
+ import SelectNetwork from '../../page-objects/pages/dialog/select-network';
+ import { loginWithBalanceValidation } from '../../page-objects/flows/login.flow';
++import { switchToEditRPCViaGlobalMenuNetworks } from '../../page-objects/flows/network.flow';
+ 
+ describe('Custom RPC history', function (this: Suite) {
+   it(`creates first custom RPC entry`, async function () {
+@@ -38,7 +38,7 @@ describe('Custom RPC history', function (this: Suite) {
+         const rpcUrl = `http://127.0.0.1:${port}`;
+         const networkName = 'Secondary Local Testnet';
+ 
+-        await new HeaderNavbar(driver).clickSwitchNetworkDropDown();
++        await switchToEditRPCViaGlobalMenuNetworks(driver);
+         const selectNetworkDialog = new SelectNetwork(driver);
+         await selectNetworkDialog.check_pageIsLoaded();
+         await selectNetworkDialog.openAddCustomNetworkModal();
+@@ -80,7 +80,7 @@ describe('Custom RPC history', function (this: Suite) {
+         // Duplicate network
+         const duplicateRpcUrl = 'https://mainnet.infura.io/v3/';
+ 
+-        await new HeaderNavbar(driver).clickSwitchNetworkDropDown();
++        await switchToEditRPCViaGlobalMenuNetworks(driver);
+         const selectNetworkDialog = new SelectNetwork(driver);
+         await selectNetworkDialog.check_pageIsLoaded();
+         await selectNetworkDialog.openAddCustomNetworkModal();
+@@ -116,7 +116,7 @@ describe('Custom RPC history', function (this: Suite) {
+         // Duplicate network
+         const duplicateChainId = '1';
+ 
+-        await new HeaderNavbar(driver).clickSwitchNetworkDropDown();
++        await switchToEditRPCViaGlobalMenuNetworks(driver);
+         const selectNetworkDialog = new SelectNetwork(driver);
+         await selectNetworkDialog.check_pageIsLoaded();
+         await selectNetworkDialog.openAddCustomNetworkModal();
+@@ -169,12 +169,11 @@ describe('Custom RPC history', function (this: Suite) {
+       },
+       async ({ driver }) => {
+         await loginWithBalanceValidation(driver);
+-        await new HeaderNavbar(driver).clickSwitchNetworkDropDown();
++        await switchToEditRPCViaGlobalMenuNetworks(driver);
+         const selectNetworkDialog = new SelectNetwork(driver);
+         await selectNetworkDialog.check_pageIsLoaded();
+ 
+         // Custom rpcs length is 1 because networks has been merged
+-        await selectNetworkDialog.check_rpcIsSelected('Localhost 8545');
+         await selectNetworkDialog.check_networkOptionIsDisplayed(
+           'Localhost 8545',
+         );
+@@ -215,8 +214,7 @@ describe('Custom RPC history', function (this: Suite) {
+       },
+       async ({ driver }) => {
+         await loginWithBalanceValidation(driver);
+-        const headerNavbar = new HeaderNavbar(driver);
+-        await headerNavbar.clickSwitchNetworkDropDown();
++        await switchToEditRPCViaGlobalMenuNetworks(driver);
+         const selectNetworkDialog = new SelectNetwork(driver);
+         await selectNetworkDialog.check_pageIsLoaded();
+         await selectNetworkDialog.check_networkOptionIsDisplayed(
+@@ -228,12 +226,9 @@ describe('Custom RPC history', function (this: Suite) {
+         const homepage = new Homepage(driver);
+         await homepage.check_pageIsLoaded();
+         await homepage.check_expectedBalanceIsDisplayed();
+-        await homepage.headerNavbar.check_currentSelectedNetwork(
+-          'Localhost 8545',
+-        );
+ 
+         // Check custom network http://127.0.0.1:8545/2 is removed from network list
+-        await headerNavbar.clickSwitchNetworkDropDown();
++        await switchToEditRPCViaGlobalMenuNetworks(driver);
+         await selectNetworkDialog.check_pageIsLoaded();
+         await selectNetworkDialog.check_networkOptionIsDisplayed(
+           'http://127.0.0.1:8545/2',
+diff --git a/test/e2e/tests/network/deprecated-networks.spec.ts b/test/e2e/tests/network/deprecated-networks.spec.ts
+index 53182ec6a471..559a50fd1096 100644
+--- a/test/e2e/tests/network/deprecated-networks.spec.ts
++++ b/test/e2e/tests/network/deprecated-networks.spec.ts
+@@ -1,14 +1,20 @@
+ import { Suite } from 'mocha';
+ import FixtureBuilder from '../../fixture-builder';
+-import { WINDOW_TITLES, withFixtures } from '../../helpers';
++import {
++  openDapp,
++  openPopupWithActiveTabOrigin,
++  unlockWallet,
++  WINDOW_TITLES,
++  withFixtures,
++} from '../../helpers';
+ import { CHAIN_IDS } from '../../../../shared/constants/network';
+ import { Mockttp } from '../../mock-e2e';
+ import AddNetworkConfirmation from '../../page-objects/pages/confirmations/redesign/add-network-confirmations';
+-import HeaderNavbar from '../../page-objects/pages/header-navbar';
+ import Homepage from '../../page-objects/pages/home/homepage';
+ import SelectNetwork from '../../page-objects/pages/dialog/select-network';
+ import TestDapp from '../../page-objects/pages/test-dapp';
+ import { loginWithBalanceValidation } from '../../page-objects/flows/login.flow';
++import { DAPP_URL } from '../../constants';
+ 
+ describe('Deprecated networks', function (this: Suite) {
+   it('User should not find goerli network when clicking on the network selector', async function () {
+@@ -19,8 +25,28 @@ describe('Deprecated networks', function (this: Suite) {
+         title: this.test?.fullTitle(),
+       },
+       async ({ driver }) => {
+-        await loginWithBalanceValidation(driver);
+-        await new HeaderNavbar(driver).clickSwitchNetworkDropDown();
++        // Navigate to extension home screen
++        await unlockWallet(driver);
++        // Open the first dapp which starts on chain '0x539
++        await openDapp(driver, undefined, DAPP_URL);
++        await driver.clickElement({
++          text: 'Connect',
++          tag: 'button',
++        });
++
++        await driver.switchToWindowWithTitle(WINDOW_TITLES.Dialog);
++
++        await driver.clickElementAndWaitForWindowToClose({
++          text: 'Connect',
++          tag: 'button',
++        });
++        await driver.switchToWindowWithTitle(WINDOW_TITLES.TestDApp);
++        await openPopupWithActiveTabOrigin(driver, DAPP_URL);
++        await driver.clickElement('.multichain-connected-site-menu ');
++        await driver.clickElement({
++          text: 'Localhost 8545',
++          tag: 'button',
++        });
+ 
+         const selectNetworkDialog = new SelectNetwork(driver);
+         await selectNetworkDialog.check_pageIsLoaded();
+diff --git a/test/e2e/tests/network/linea-discover-button.spec.ts b/test/e2e/tests/network/linea-discover-button.spec.ts
+index 9dd27316c6f4..59a8341fa6f3 100644
+--- a/test/e2e/tests/network/linea-discover-button.spec.ts
++++ b/test/e2e/tests/network/linea-discover-button.spec.ts
+@@ -6,8 +6,8 @@ import { withFixtures } from '../../helpers';
+ import FixtureBuilder from '../../fixture-builder';
+ import { loginWithBalanceValidation } from '../../page-objects/flows/login.flow';
+ import SelectNetwork from '../../page-objects/pages/dialog/select-network';
+-import HeaderNavbar from '../../page-objects/pages/header-navbar';
+ import { CHAIN_IDS } from '../../../../shared/constants/network';
++import { switchToEditRPCViaGlobalMenuNetworks } from '../../page-objects/flows/network.flow';
+ 
+ async function mockPortfolioPage(mockServer: Mockttp) {
+   return await mockServer
+@@ -40,8 +40,7 @@ describe('Linea Network Discover Button', function (this: Suite) {
+         await loginWithBalanceValidation(driver);
+ 
+         // Open network dropdown
+-        const headerNavbar = new HeaderNavbar(driver);
+-        await headerNavbar.clickSwitchNetworkDropDown();
++        await switchToEditRPCViaGlobalMenuNetworks(driver);
+ 
+         // Search for Linea Mainnet
+         const selectNetworkDialog = new SelectNetwork(driver);
+diff --git a/test/e2e/tests/network/multi-rpc.spec.ts b/test/e2e/tests/network/multi-rpc.spec.ts
+index b78dd7b87aaa..b37687581cd9 100644
+--- a/test/e2e/tests/network/multi-rpc.spec.ts
++++ b/test/e2e/tests/network/multi-rpc.spec.ts
+@@ -9,7 +9,6 @@ import {
+   expectNoMockRequest,
+ } from '../../helpers/mock-server';
+ import AddEditNetworkModal from '../../page-objects/pages/dialog/add-edit-network';
+-import HeaderNavbar from '../../page-objects/pages/header-navbar';
+ import HomePage from '../../page-objects/pages/home/homepage';
+ import OnboardingCompletePage from '../../page-objects/pages/onboarding/onboarding-complete-page';
+ import OnboardingPrivacySettingsPage from '../../page-objects/pages/onboarding/onboarding-privacy-settings-page';
+@@ -22,6 +21,7 @@ import {
+   completeImportSRPOnboardingFlow,
+   importSRPOnboardingFlow,
+ } from '../../page-objects/flows/onboarding.flow';
++import { switchToEditRPCViaGlobalMenuNetworks } from '../../page-objects/flows/network.flow';
+ 
+ describe('MultiRpc:', function (this: Suite) {
+   it('should migrate to multi rpc', async function () {
+@@ -84,7 +84,7 @@ describe('MultiRpc:', function (this: Suite) {
+         await homePage.check_pageIsLoaded();
+         await homePage.check_localNodeBalanceIsDisplayed();
+ 
+-        await new HeaderNavbar(driver).clickSwitchNetworkDropDown();
++        await switchToEditRPCViaGlobalMenuNetworks(driver);
+         const selectNetworkDialog = new SelectNetwork(driver);
+         await selectNetworkDialog.check_pageIsLoaded();
+ 
+@@ -178,8 +178,7 @@ describe('MultiRpc:', function (this: Suite) {
+         // check that requests are sent on the background for the rpc https://responsive-rpc.test/
+         await expectNoMockRequest(driver, mockedEndpoint[0], { timeout: 3000 });
+ 
+-        const headerNavbar = new HeaderNavbar(driver);
+-        await headerNavbar.clickSwitchNetworkDropDown();
++        await switchToEditRPCViaGlobalMenuNetworks(driver);
+         const selectNetworkDialog = new SelectNetwork(driver);
+         await selectNetworkDialog.check_pageIsLoaded();
+         await selectNetworkDialog.openNetworkRPC('eip155:42161');
+@@ -188,7 +187,7 @@ describe('MultiRpc:', function (this: Suite) {
+         // select second rpc for Arbitrum network in the network dialog
+         await selectNetworkDialog.selectRPC('Arbitrum mainnet 2');
+         await homePage.check_pageIsLoaded();
+-        await headerNavbar.clickSwitchNetworkDropDown();
++        await switchToEditRPCViaGlobalMenuNetworks(driver);
+ 
+         // check that the second rpc is selected in the network dialog
+         await selectNetworkDialog.check_pageIsLoaded();
+@@ -260,8 +259,7 @@ describe('MultiRpc:', function (this: Suite) {
+ 
+       async ({ driver }) => {
+         await loginWithBalanceValidation(driver);
+-        const headerNavbar = new HeaderNavbar(driver);
+-        await headerNavbar.clickSwitchNetworkDropDown();
++        await switchToEditRPCViaGlobalMenuNetworks(driver);
+         const selectNetworkDialog = new SelectNetwork(driver);
+         await selectNetworkDialog.check_pageIsLoaded();
+ 
+@@ -282,7 +280,7 @@ describe('MultiRpc:', function (this: Suite) {
+         await homePage.closeUseNetworkNotificationModal();
+ 
+         // check that the second rpc is selected in the network dialog
+-        await headerNavbar.clickSwitchNetworkDropDown();
++        await switchToEditRPCViaGlobalMenuNetworks(driver);
+         await selectNetworkDialog.check_pageIsLoaded();
+         await selectNetworkDialog.check_rpcIsSelected('Arbitrum mainnet 2');
+       },
+@@ -375,7 +373,7 @@ describe('MultiRpc:', function (this: Suite) {
+         await homePage.closeUseNetworkNotificationModal();
+ 
+         // check that the second rpc is selected in the network dialog
+-        await new HeaderNavbar(driver).clickSwitchNetworkDropDown();
++        await switchToEditRPCViaGlobalMenuNetworks(driver);
+         const selectNetworkDialog = new SelectNetwork(driver);
+         await selectNetworkDialog.check_pageIsLoaded();
+         await selectNetworkDialog.check_rpcIsSelected('Arbitrum mainnet 2');
+diff --git a/test/e2e/tests/network/update-network.spec.ts b/test/e2e/tests/network/update-network.spec.ts
+index 87c0ef2a1e7a..d0320e7eaaf8 100644
+--- a/test/e2e/tests/network/update-network.spec.ts
++++ b/test/e2e/tests/network/update-network.spec.ts
+@@ -5,10 +5,10 @@ import { Driver } from '../../webdriver/driver';
+ import { Mockttp } from '../../mock-e2e';
+ import AddNetworkRpcUrlModal from '../../page-objects/pages/dialog/add-network-rpc-url';
+ import AddEditNetworkModal from '../../page-objects/pages/dialog/add-edit-network';
+-import HeaderNavbar from '../../page-objects/pages/header-navbar';
+ import HomePage from '../../page-objects/pages/home/homepage';
+ import SelectNetwork from '../../page-objects/pages/dialog/select-network';
+ import { loginWithBalanceValidation } from '../../page-objects/flows/login.flow';
++import { switchToEditRPCViaGlobalMenuNetworks } from '../../page-objects/flows/network.flow';
+ 
+ describe('Update Network:', function (this: Suite) {
+   it('update network details and validate the ui elements', async function () {
+@@ -23,8 +23,7 @@ describe('Update Network:', function (this: Suite) {
+           rpcUrl: 'test',
+         };
+         await loginWithBalanceValidation(driver);
+-        const headerNavbar = new HeaderNavbar(driver);
+-        await headerNavbar.clickSwitchNetworkDropDown();
++        await switchToEditRPCViaGlobalMenuNetworks(driver);
+ 
+         const selectNetworkDialog = new SelectNetwork(driver);
+         await selectNetworkDialog.check_pageIsLoaded();
+@@ -47,10 +46,9 @@ describe('Update Network:', function (this: Suite) {
+           inputData.networkName,
+         );
+         await homePage.closeUseNetworkNotificationModal();
+-        await headerNavbar.check_currentSelectedNetwork(inputData.networkName);
++        // Since switching networks is disabled via the networks modal in global menu, we don't need to check the selected network anymore
++        await switchToEditRPCViaGlobalMenuNetworks(driver);
+ 
+-        // Start another edit
+-        await headerNavbar.clickSwitchNetworkDropDown();
+         await selectNetworkDialog.check_pageIsLoaded();
+         await selectNetworkDialog.openNetworkListOptions('eip155:1337');
+         await selectNetworkDialog.openEditNetworkModal();
+@@ -136,8 +134,8 @@ describe('Update Network:', function (this: Suite) {
+       },
+       async ({ driver }: { driver: Driver }) => {
+         await loginWithBalanceValidation(driver);
+-        const headerNavbar = new HeaderNavbar(driver);
+-        await headerNavbar.clickSwitchNetworkDropDown();
++        await switchToEditRPCViaGlobalMenuNetworks(driver);
++
+         const selectNetworkDialog = new SelectNetwork(driver);
+         await selectNetworkDialog.check_pageIsLoaded();
+ 
+@@ -156,12 +154,12 @@ describe('Update Network:', function (this: Suite) {
+         await editNetworkModal.saveEditedNetwork();
+         const homePage = new HomePage(driver);
+         await homePage.check_pageIsLoaded();
+-        await headerNavbar.check_currentSelectedNetwork('Arbitrum One');
+         await homePage.check_editNetworkMessageIsDisplayed('Arbitrum One');
+         await homePage.closeUseNetworkNotificationModal();
+ 
+         // Re-open the network menu and go back to edit the network
+-        await headerNavbar.clickSwitchNetworkDropDown();
++        await switchToEditRPCViaGlobalMenuNetworks(driver);
++
+         await selectNetworkDialog.check_pageIsLoaded();
+         await selectNetworkDialog.openNetworkListOptions('eip155:42161');
+         await selectNetworkDialog.openEditNetworkModal();
+@@ -224,8 +222,8 @@ describe('Update Network:', function (this: Suite) {
+ 
+       async ({ driver }: { driver: Driver }) => {
+         await loginWithBalanceValidation(driver);
+-        const headerNavbar = new HeaderNavbar(driver);
+-        await headerNavbar.clickSwitchNetworkDropDown();
++        await switchToEditRPCViaGlobalMenuNetworks(driver);
++
+         const selectNetworkDialog = new SelectNetwork(driver);
+         await selectNetworkDialog.check_pageIsLoaded();
+ 
+@@ -251,12 +249,12 @@ describe('Update Network:', function (this: Suite) {
+         await editNetworkModal.saveEditedNetwork();
+         const homePage = new HomePage(driver);
+         await homePage.check_pageIsLoaded();
+-        await headerNavbar.check_currentSelectedNetwork('Arbitrum One');
+         await homePage.check_editNetworkMessageIsDisplayed('Arbitrum One');
+         await homePage.closeUseNetworkNotificationModal();
+ 
+         // Re-open the network menu and go back to edit the network
+-        await headerNavbar.clickSwitchNetworkDropDown();
++        await switchToEditRPCViaGlobalMenuNetworks(driver);
++
+         await selectNetworkDialog.check_pageIsLoaded();
+         await selectNetworkDialog.openNetworkListOptions('eip155:42161');
+         await selectNetworkDialog.openEditNetworkModal();
+diff --git a/test/e2e/tests/onboarding/onboarding.spec.ts b/test/e2e/tests/onboarding/onboarding.spec.ts
+index dcaed4e4d5b3..61079cd70b8a 100644
+--- a/test/e2e/tests/onboarding/onboarding.spec.ts
++++ b/test/e2e/tests/onboarding/onboarding.spec.ts
+@@ -25,7 +25,7 @@ import {
+   importSRPOnboardingFlow,
+   incompleteCreateNewWalletOnboardingFlow,
+ } from '../../page-objects/flows/onboarding.flow';
+-import { switchToNetworkFlow } from '../../page-objects/flows/network.flow';
++import { switchToNetworkFlow, switchToNetworkFromSendFlow } from '../../page-objects/flows/network.flow';
+ 
+ const IMPORTED_SRP_ACCOUNT_1 = '0x0Cc5261AB8cE458dc977078A3623E2BaDD27afD3';
+ 
+@@ -281,7 +281,7 @@ describe('MetaMask onboarding', function () {
+ 
+         const homePage = new HomePage(driver);
+         await homePage.check_pageIsLoaded();
+-        await switchToNetworkFlow(driver, networkName);
++        await switchToNetworkFromSendFlow(driver, networkName);
+         await homePage.check_addNetworkMessageIsDisplayed(networkName);
+ 
+         // Check the correct balance for the custom network is displayed
+diff --git a/test/e2e/tests/privacy/basic-functionality.spec.ts b/test/e2e/tests/privacy/basic-functionality.spec.ts
+index fa739199f4f6..4a46c73ba9c6 100644
+--- a/test/e2e/tests/privacy/basic-functionality.spec.ts
++++ b/test/e2e/tests/privacy/basic-functionality.spec.ts
+@@ -7,7 +7,7 @@ import FixtureBuilder from '../../fixture-builder';
+ import HomePage from '../../page-objects/pages/home/homepage';
+ import OnboardingCompletePage from '../../page-objects/pages/onboarding/onboarding-complete-page';
+ import OnboardingPrivacySettingsPage from '../../page-objects/pages/onboarding/onboarding-privacy-settings-page';
+-import { switchToNetworkFlow } from '../../page-objects/flows/network.flow';
++import { switchToNetworkFromSendFlow } from '../../page-objects/flows/network.flow';
+ import {
+   completeImportSRPOnboardingFlow,
+   importSRPOnboardingFlow,
+@@ -133,7 +133,7 @@ describe('MetaMask onboarding', function () {
+         const homePage = new HomePage(driver);
+         await homePage.check_pageIsLoaded();
+ 
+-        await switchToNetworkFlow(driver, 'Ethereum Mainnet');
++        await switchToNetworkFromSendFlow(driver, 'Ethereum');
+         await homePage.refreshErc20TokenList();
+ 
+         for (const mockedEndpoint of mockedEndpoints) {
+@@ -168,7 +168,7 @@ describe('MetaMask onboarding', function () {
+         const homePage = new HomePage(driver);
+         await homePage.check_pageIsLoaded();
+ 
+-        await switchToNetworkFlow(driver, 'Ethereum Mainnet');
++        await switchToNetworkFromSendFlow(driver, 'Ethereum');
+         await homePage.refreshErc20TokenList();
+ 
+         // intended delay to allow for network requests to complete
+diff --git a/test/e2e/tests/request-queuing/dapp1-switch-dapp2-send.spec.js b/test/e2e/tests/request-queuing/dapp1-switch-dapp2-send.spec.js
+index b697ed29e946..a079615d1648 100644
+--- a/test/e2e/tests/request-queuing/dapp1-switch-dapp2-send.spec.js
++++ b/test/e2e/tests/request-queuing/dapp1-switch-dapp2-send.spec.js
+@@ -1,3 +1,7 @@
++const {
++  switchToNetworkFromSendFlow,
++} = require('../../page-objects/flows/network.flow');
++
+ const FixtureBuilder = require('../../fixture-builder');
+ const {
+   DAPP_ONE_URL,
+@@ -78,14 +82,8 @@ describe('Request Queuing Dapp 1, Switch Tx -> Dapp 2 Send Tx', function () {
+           WINDOW_TITLES.ExtensionInFullScreenView,
+         );
+ 
+-        // Network Selector
+-        await driver.clickElement('[data-testid="network-display"]');
+-
+         // Switch to second network
+-        await driver.clickElement({
+-          text: 'Localhost 8546',
+-          css: 'p',
+-        });
++        await switchToNetworkFromSendFlow(driver, 'Localhost 8546');
+ 
+         // TODO: Request Queuing bug when opening both dapps at the same time will have them stuck on the same network, with will be incorrect for one of them.
+         // Open Dapp Two
+@@ -224,14 +222,8 @@ describe('Request Queuing Dapp 1, Switch Tx -> Dapp 2 Send Tx', function () {
+           WINDOW_TITLES.ExtensionInFullScreenView,
+         );
+ 
+-        // Network Selector
+-        await driver.clickElement('[data-testid="network-display"]');
+-
+         // Switch to second network
+-        await driver.clickElement({
+-          text: 'Localhost 8546',
+-          css: 'p',
+-        });
++        await switchToNetworkFromSendFlow(driver, 'Localhost 8546');
+ 
+         // TODO: Request Queuing bug when opening both dapps at the same time will have them stuck on the same network, with will be incorrect for one of them.
+         // Open Dapp Two
+diff --git a/test/e2e/tests/request-queuing/ui.spec.js b/test/e2e/tests/request-queuing/ui.spec.js
+index 07f803750f26..f07f3ccc3afc 100644
+--- a/test/e2e/tests/request-queuing/ui.spec.js
++++ b/test/e2e/tests/request-queuing/ui.spec.js
+@@ -19,6 +19,9 @@ const {
+   PermissionNames,
+ } = require('../../../../app/scripts/controllers/permissions');
+ const { CaveatTypes } = require('../../../../shared/constants/permissions');
++const {
++  switchToNetworkFromSendFlow,
++} = require('../../page-objects/flows/network.flow');
+ 
+ // Window handle adjustments will need to be made for Non-MV3 Firefox
+ // due to OffscreenDocument.  Additionally Firefox continually bombs
+@@ -125,11 +128,6 @@ async function confirmTransaction(driver) {
+   await driver.clickElement({ tag: 'button', text: 'Confirm' });
+ }
+ 
+-async function switchToNetworkByName(driver, networkName) {
+-  await driver.clickElement('.mm-picker-network');
+-  await driver.clickElement(`[data-testid="${networkName}"]`);
+-}
+-
+ async function openPopupWithActiveTabOrigin(driver, origin) {
+   await driver.openNewPage(
+     `${driver.extensionUrl}/${PAGES.POPUP}.html?activeTabOrigin=${origin}`,
+@@ -206,7 +204,7 @@ describe('Request-queue UI changes', function () {
+           WINDOW_TITLES.ExtensionInFullScreenView,
+         );
+         await driver.findElement({
+-          css: '[data-testid="network-display"]',
++          css: '[data-testid="sort-by-networks"]',
+           text: 'Localhost 8546',
+         });
+ 
+@@ -340,18 +338,11 @@ describe('Request-queue UI changes', function () {
+         }
+ 
+         // Switch to second network, ensure full balance
+-        await switchToNetworkByName(driver, 'Localhost 8546');
++        await switchToNetworkFromSendFlow(driver, 'Localhost 8546');
+         await validateBalanceAndActivity(driver, '25', 0);
+ 
+-        // Turn on test networks in Networks menu so Localhost 8545 is available
+-        await driver.clickElement('[data-testid="network-display"]');
+-        await driver.clickElement('.mm-modal-content__dialog .toggle-button');
+-        await driver.clickElement(
+-          '.mm-modal-content__dialog button[aria-label="Close"]',
+-        );
+-
+         // Switch to first network, whose send transaction was just confirmed
+-        await switchToNetworkByName(driver, 'Localhost 8545');
++        await switchToNetworkFromSendFlow(driver, 'Localhost 8545');
+         await validateBalanceAndActivity(driver, '24.9998');
+       },
+     );
+@@ -398,12 +389,12 @@ describe('Request-queue UI changes', function () {
+         await driver.switchToWindowWithTitle(
+           WINDOW_TITLES.ExtensionInFullScreenView,
+         );
+-        await driver.findElement({
+-          css: '[data-testid="network-display"]',
+-          text: 'Ethereum Mainnet',
+-        });
+ 
+-        await driver.clickElement('[data-testid="network-display"]');
++        await driver.clickElement(
++          '[data-testid="account-options-menu-button"]',
++        );
++
++        await driver.clickElement('[data-testid="global-menu-networks"]');
+ 
+         const networkRow = await driver.findElement({
+           css: '.multichain-network-list-item',
+@@ -437,7 +428,8 @@ describe('Request-queue UI changes', function () {
+     );
+   });
+ 
+-  it('should signal from UI to dapp the network change', async function () {
++  // eslint-disable-next-line mocha/no-skipped-tests
++  it('should signal from UI to dapp the network change if switched from send flow', async function () {
+     await withFixtures(
+       {
+         dapp: true,
+@@ -462,15 +454,15 @@ describe('Request-queue UI changes', function () {
+         await openPopupWithActiveTabOrigin(driver, DAPP_URL);
+ 
+         // Switch to mainnet
+-        await switchToNetworkByName(driver, 'Ethereum Mainnet');
++        await switchToNetworkFromSendFlow(driver, 'Ethereum');
+ 
+         // Switch back to the Dapp tab
+         await driver.switchToWindowWithUrl(DAPP_URL);
+ 
+-        // Check to make sure the dapp network changed
++        // Check to make sure the dapp network doesn't changed
+         await driver.waitForSelector({
+           css: '[id="chainId"]',
+-          text: '0x1',
++          text: '0x539',
+         });
+       },
+     );
+@@ -515,7 +507,7 @@ describe('Request-queue UI changes', function () {
+ 
+         // Ensure network was reset to original
+         await driver.findElement({
+-          css: '.multichain-app-header__contents--avatar-network .mm-text',
++          css: '[data-testid="sort-by-networks"]',
+           text: 'Localhost 8545',
+         });
+ 
+@@ -586,7 +578,7 @@ describe('Request-queue UI changes', function () {
+ 
+         // Wait for network to automatically change to localhost
+         await driver.waitForSelector({
+-          css: '.multichain-app-header__contents--avatar-network .mm-text',
++          css: '[data-testid="sort-by-popover-toggle"]',
+           text: 'Localhost 8545',
+         });
+ 
+@@ -640,7 +632,7 @@ describe('Request-queue UI changes', function () {
+           WINDOW_TITLES.ExtensionInFullScreenView,
+         );
+         await driver.waitForSelector({
+-          css: '[data-testid="network-display"]',
++          css: '[data-testid="sort-by-networks"]',
+           text: 'Ethereum Mainnet',
+         });
+ 
+@@ -708,7 +700,7 @@ describe('Request-queue UI changes', function () {
+           WINDOW_TITLES.ExtensionInFullScreenView,
+         );
+         await driver.findElement({
+-          css: '[data-testid="network-display"]',
++          css: '[data-testid="sort-by-networks"]',
+           text: 'Ethereum Mainnet',
+         });
+ 
+diff --git a/test/e2e/tests/responsive-ui/metamask-responsive-ui.spec.js b/test/e2e/tests/responsive-ui/metamask-responsive-ui.spec.js
+index 62713a606458..29516a8360f0 100644
+--- a/test/e2e/tests/responsive-ui/metamask-responsive-ui.spec.js
++++ b/test/e2e/tests/responsive-ui/metamask-responsive-ui.spec.js
+@@ -118,8 +118,8 @@ describe('MetaMask Responsive UI', function () {
+ 
+         // Import Secret Recovery Phrase
+         await driver.waitForSelector({
+-          tag: 'p',
+-          text: 'Localhost 8545',
++          css: '.unlock-page__link',
++          text: 'Forgot password?',
+         });
+         await driver.clickElement({
+           css: '.unlock-page__link',
+diff --git a/test/e2e/tests/settings/account-token-list.spec.ts b/test/e2e/tests/settings/account-token-list.spec.ts
+index e5dc5596e17d..66461a1d7b62 100644
+--- a/test/e2e/tests/settings/account-token-list.spec.ts
++++ b/test/e2e/tests/settings/account-token-list.spec.ts
+@@ -6,7 +6,7 @@ import AccountListPage from '../../page-objects/pages/account-list-page';
+ import AssetListPage from '../../page-objects/pages/home/asset-list';
+ import HeaderNavbar from '../../page-objects/pages/header-navbar';
+ import HomePage from '../../page-objects/pages/home/homepage';
+-import { switchToNetworkFlow } from '../../page-objects/flows/network.flow';
++import { switchToNetworkFromSendFlow } from '../../page-objects/flows/network.flow';
+ import {
+   loginWithBalanceValidation,
+   loginWithoutBalanceValidation,
+@@ -85,7 +85,7 @@ describe('Settings', function () {
+         // it will show the total that the test is expecting.
+ 
+         // I think we can slightly modify this test to switch to Sepolia network before checking the account List item value
+-        await switchToNetworkFlow(driver, 'Sepolia');
++        await switchToNetworkFromSendFlow(driver, 'Sepolia');
+ 
+         await new HeaderNavbar(driver).openAccountMenu();
+         await new AccountListPage(driver).check_accountValueAndSuffixDisplayed(
+diff --git a/test/e2e/tests/settings/change-language.spec.ts b/test/e2e/tests/settings/change-language.spec.ts
+index c46e9ada37fa..01b100f0c276 100644
+--- a/test/e2e/tests/settings/change-language.spec.ts
++++ b/test/e2e/tests/settings/change-language.spec.ts
+@@ -196,14 +196,14 @@ describe('Settings - general tab', function (this: Suite) {
+         await homepage.check_expectedBalanceIsDisplayed();
+ 
+         // Validate the account tooltip
+-        const isAccountTooltipChanged = await driver.isElementPresent(
+-          selectors.accountTooltipText,
+-        );
+-        assert.equal(
+-          isAccountTooltipChanged,
+-          true,
+-          'Language changes is not reflected on the account toolTip',
+-        );
++        // const isAccountTooltipChanged = await driver.isElementPresent(
++        //   selectors.accountTooltipText,
++        // );
++        // assert.equal(
++        //   isAccountTooltipChanged,
++        //   true,
++        //   'Language changes is not reflected on the account toolTip',
++        // );
+ 
+         // Validate the bridge tooltip
+         const isBridgeTooltipChanged = await driver.isElementPresent(
+diff --git a/test/e2e/tests/smart-transactions/smart-transactions.spec.ts b/test/e2e/tests/smart-transactions/smart-transactions.spec.ts
+index 2fb97e5877b9..80f4a6958a48 100644
+--- a/test/e2e/tests/smart-transactions/smart-transactions.spec.ts
++++ b/test/e2e/tests/smart-transactions/smart-transactions.spec.ts
+@@ -71,7 +71,9 @@ const waitForTransactionToComplete = async (
+ };
+ 
+ describe('Smart Transactions', function () {
+-  it('Swap', async function () {
++  // Skipped as this will be supported in the new swap flow in the future
++  // eslint-disable-next-line mocha/no-skipped-tests
++  it.skip('Swap', async function () {
+     await withFixturesForSmartTransactions(
+       {
+         title: this.test?.fullTitle(),
+diff --git a/test/e2e/tests/solana/switching-network-accounts.spec.ts b/test/e2e/tests/solana/switching-network-accounts.spec.ts
+index 65d890f0c01a..0819d5d4bcea 100644
+--- a/test/e2e/tests/solana/switching-network-accounts.spec.ts
++++ b/test/e2e/tests/solana/switching-network-accounts.spec.ts
+@@ -2,7 +2,7 @@ import { Suite } from 'mocha';
+ import HeaderNavbar from '../../page-objects/pages/header-navbar';
+ import AccountListPage from '../../page-objects/pages/account-list-page';
+ import { ACCOUNT_TYPE } from '../../constants';
+-import SelectNetwork from '../../page-objects/pages/dialog/select-network';
++import AssetListPage from '../../page-objects/pages/home/asset-list';
+ import { withSolanaAccountSnap } from './common-solana';
+ 
+ describe('Switching between account from different networks', function (this: Suite) {
+@@ -11,15 +11,15 @@ describe('Switching between account from different networks', function (this: Su
+       { title: this.test?.fullTitle() },
+       async (driver) => {
+         const headerNavbar = new HeaderNavbar(driver);
++        console.log('Starting test');
++        const assetList = new AssetListPage(driver);
+         await headerNavbar.check_pageIsLoaded();
+         await headerNavbar.check_accountLabel('Solana 1');
+-        await headerNavbar.check_ifNetworkPickerClickable(true);
+-        await headerNavbar.check_currentSelectedNetwork('Solana');
++        await assetList.check_networkFilterText('Solana');
+         await headerNavbar.openAccountMenu();
+         const accountListPage = new AccountListPage(driver);
+         await accountListPage.selectAccount('Account 1');
+-        await headerNavbar.check_ifNetworkPickerClickable(true);
+-        await headerNavbar.check_currentSelectedNetwork('Localhost 8545');
++        await assetList.check_networkFilterText('Localhost 8545');
+       },
+     );
+   });
+@@ -28,41 +28,20 @@ describe('Switching between account from different networks', function (this: Su
+       { title: this.test?.fullTitle() },
+       async (driver) => {
+         const headerNavbar = new HeaderNavbar(driver);
++        const assetList = new AssetListPage(driver);
+         await headerNavbar.check_pageIsLoaded();
+         await headerNavbar.openAccountMenu();
+         const accountListPage = new AccountListPage(driver);
+         await accountListPage.selectAccount('Account 1');
+-        await headerNavbar.check_ifNetworkPickerClickable(true);
+-        await headerNavbar.check_currentSelectedNetwork('Localhost 8545');
++        await assetList.check_networkFilterText('Localhost 8545');
+         await headerNavbar.openAccountMenu();
+         await accountListPage.addAccount({
+           accountType: ACCOUNT_TYPE.Solana,
+           accountName: 'Solana Account 2',
+         });
+-        await headerNavbar.check_ifNetworkPickerClickable(true);
+-        await headerNavbar.check_currentSelectedNetwork('Solana');
++        await assetList.check_networkFilterText('Solana');
+         await headerNavbar.check_accountLabel('Solana Account 2');
+       },
+     );
+   });
+-  it('Create a Solana account and switch to another network', async function () {
+-    await withSolanaAccountSnap(
+-      { title: this.test?.fullTitle() },
+-      async (driver) => {
+-        const headerNavbar = new HeaderNavbar(driver);
+-        await headerNavbar.check_pageIsLoaded();
+-        await headerNavbar.clickSwitchNetworkDropDown();
+-        const selectNetworkDialog = new SelectNetwork(driver);
+-        await selectNetworkDialog.check_pageIsLoaded();
+-        await selectNetworkDialog.selectNetworkName('Solana');
+-        await headerNavbar.check_currentSelectedNetwork('Solana');
+-        await headerNavbar.openAccountMenu();
+-        const accountListPage = new AccountListPage(driver);
+-        await accountListPage.addAccount({
+-          accountType: ACCOUNT_TYPE.Ethereum,
+-        });
+-        await headerNavbar.check_accountLabel('Account 2');
+-      },
+-    );
+-  });
+ });
+diff --git a/test/e2e/tests/swaps/swaps-notifications.spec.ts b/test/e2e/tests/swaps/swaps-notifications.spec.ts
+index f2c0f70c8a97..960047ff2567 100644
+--- a/test/e2e/tests/swaps/swaps-notifications.spec.ts
++++ b/test/e2e/tests/swaps/swaps-notifications.spec.ts
+@@ -1,3 +1,4 @@
++/* eslint-disable mocha/no-skipped-tests */
+ import { Mockttp } from 'mockttp';
+ import { withFixtures, unlockWallet } from '../../helpers';
+ import { SWAP_TEST_ETH_USDC_TRADES_MOCK } from '../../../data/mock-data';
+@@ -15,7 +16,8 @@ async function mockSwapsTransactionQuote(mockServer: Mockttp) {
+   ];
+ }
+ 
+-describe('Swaps - notifications', function () {
++// Skipped as this will be supported in the new swap flow in the future
++describe.skip('Swaps - notifications', function () {
+   async function mockTradesApiPriceSlippageError(mockServer: Mockttp) {
+     await mockServer
+       .forGet('https://swap.api.cx.metamask.io/networks/1/trades')
+diff --git a/test/e2e/tests/transaction/incoming-transactions.spec.ts b/test/e2e/tests/transaction/incoming-transactions.spec.ts
+index fe315e613d52..8902caed2de8 100644
+--- a/test/e2e/tests/transaction/incoming-transactions.spec.ts
++++ b/test/e2e/tests/transaction/incoming-transactions.spec.ts
+@@ -5,9 +5,10 @@ import { Driver } from '../../webdriver/driver';
+ import { DEFAULT_FIXTURE_ACCOUNT } from '../../constants';
+ import { withFixtures } from '../../helpers';
+ import FixtureBuilder from '../../fixture-builder';
+-import { switchToNetworkFlow } from '../../page-objects/flows/network.flow';
++import { switchToNetworkFromSendFlow } from '../../page-objects/flows/network.flow';
+ import HomePage from '../../page-objects/pages/home/homepage';
+ import ActivityListPage from '../../page-objects/pages/home/activity-list';
++import AssetListPage from '../../page-objects/pages/home/asset-list';
+ 
+ const TIMESTAMP_MOCK = 1234;
+ 
+@@ -91,12 +92,21 @@ describe('Incoming Transactions', function () {
+       {
+         fixtures: new FixtureBuilder()
+           .withUseBasicFunctionalityEnabled()
++          .withNetworkControllerOnMainnet()
+           .build(),
+         title: this.test?.fullTitle(),
+         testSpecificMock: mockAccountsApi,
+       },
+       async ({ driver }: { driver: Driver }) => {
+-        const activityList = await changeNetworkAndGoToActivity(driver);
++        await loginWithoutBalanceValidation(driver);
++        const homepage = new HomePage(driver);
++        const assetList = new AssetListPage(driver);
++        await homepage.goToActivityList();
++
++        await assetList.clickNetworkSelectorDropdown();
++        await assetList.clickCurrentNetworkOptionOnActivityList();
++
++        const activityList = new ActivityListPage(driver);
+         await activityList.check_confirmedTxNumberDisplayedInActivity(2);
+ 
+         await activityList.check_txAction('Receive', 1);
+@@ -192,7 +202,7 @@ describe('Incoming Transactions', function () {
+ 
+ async function changeNetworkAndGoToActivity(driver: Driver) {
+   await loginWithoutBalanceValidation(driver);
+-  await switchToNetworkFlow(driver, 'Ethereum Mainnet');
++  await switchToNetworkFromSendFlow(driver, 'Ethereum');
+ 
+   const homepage = new HomePage(driver);
+   await homepage.goToActivityList();
+diff --git a/ui/components/multichain/asset-picker-amount/asset-picker-amount.tsx b/ui/components/multichain/asset-picker-amount/asset-picker-amount.tsx
+index 78472a851bf2..100fff57b9f3 100644
+--- a/ui/components/multichain/asset-picker-amount/asset-picker-amount.tsx
++++ b/ui/components/multichain/asset-picker-amount/asset-picker-amount.tsx
+@@ -19,6 +19,7 @@ import {
+   TextVariant,
+ } from '../../../helpers/constants/design-system';
+ import {
++  getAllChainsToPoll,
+   getCurrentNetwork,
+   getIpfsGateway,
+   getNativeCurrencyImage,
+@@ -44,7 +45,7 @@ import {
+   getCurrentChainId,
+   getNetworkConfigurationsByChainId,
+ } from '../../../../shared/modules/selectors/networks';
+-import { setActiveNetworkWithError } from '../../../store/actions';
++import { detectNfts, setActiveNetworkWithError } from '../../../store/actions';
+ import { setToChainId } from '../../../ducks/bridge/actions';
+ import MaxClearButton from './max-clear-button';
+ import {
+@@ -113,6 +114,7 @@ export const AssetPickerAmount = ({
+   const allNetworks = useSelector(getNetworkConfigurationsByChainId);
+   const showNetworkPickerinModal = showNetworkPicker;
+   const currentNetwork = useSelector(getCurrentNetwork);
++  const allChainIds = useSelector(getAllChainsToPoll);
+   useEffect(() => {
+     // if this input is immutable – avoids double fire
+     if (isDisabled) {
+@@ -255,6 +257,7 @@ export const AssetPickerAmount = ({
+                         networkConfig.defaultRpcEndpointIndex
+                       ];
+                     dispatch(setToChainId(networkConfig.chainId));
++                    dispatch(detectNfts(allChainIds));
+                     dispatch(
+                       setActiveNetworkWithError(
+                         'networkClientId' in rpcEndpoint
+diff --git a/ui/components/multichain/global-menu/global-menu.tsx b/ui/components/multichain/global-menu/global-menu.tsx
+index 53fac4e1a0dd..793c03d44d65 100644
+--- a/ui/components/multichain/global-menu/global-menu.tsx
++++ b/ui/components/multichain/global-menu/global-menu.tsx
+@@ -280,6 +280,7 @@ export const GlobalMenu = ({
+         </MenuItem>
+       )}
+       <MenuItem
++        data-testid="global-menu-networks"
+         iconName={IconName.Hierarchy}
+         onClick={() => {
+           dispatch(toggleNetworkMenu());

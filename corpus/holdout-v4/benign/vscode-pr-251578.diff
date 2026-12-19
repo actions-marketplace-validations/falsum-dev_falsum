@@ -1,0 +1,65 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: microsoft/vscode (183687 stars, license=MIT)
+# PR: https://github.com/microsoft/vscode/pull/251578
+# Title: Fix HSL format to use whole numbers for percentages instead of decimal places
+# Agent: Copilot | Merged: true | TriageBucket: RANDOM_MERGED_AGENT
+# TriageMatch: src/vs/base/test/common/color.test.ts (26 changed test lines)
+# Files: prod=1, test=1
+diff --git a/src/vs/base/common/color.ts b/src/vs/base/common/color.ts
+index 3263e2d9922ea7..ce1143ac7b46e4 100644
+--- a/src/vs/base/common/color.ts
++++ b/src/vs/base/common/color.ts
+@@ -617,14 +617,14 @@ export namespace Color {
+ 
+ 			export function formatHSL(color: Color): string {
+ 				if (color.hsla.a === 1) {
+-					return `hsl(${color.hsla.h}, ${(color.hsla.s * 100).toFixed(2)}%, ${(color.hsla.l * 100).toFixed(2)}%)`;
++					return `hsl(${color.hsla.h}, ${Math.round(color.hsla.s * 100)}%, ${Math.round(color.hsla.l * 100)}%)`;
+ 				}
+ 
+ 				return Color.Format.CSS.formatHSLA(color);
+ 			}
+ 
+ 			export function formatHSLA(color: Color): string {
+-				return `hsla(${color.hsla.h}, ${(color.hsla.s * 100).toFixed(2)}%, ${(color.hsla.l * 100).toFixed(2)}%, ${color.hsla.a.toFixed(2)})`;
++				return `hsla(${color.hsla.h}, ${Math.round(color.hsla.s * 100)}%, ${Math.round(color.hsla.l * 100)}%, ${color.hsla.a.toFixed(2)})`;
+ 			}
+ 
+ 			function _toTwoDigitHex(n: number): string {
+diff --git a/src/vs/base/test/common/color.test.ts b/src/vs/base/test/common/color.test.ts
+index 116ebba41191ed..18f6ff81026de8 100644
+--- a/src/vs/base/test/common/color.test.ts
++++ b/src/vs/base/test/common/color.test.ts
+@@ -614,6 +614,32 @@ suite('Color', () => {
+ 				assert.deepStrictEqual(Color.Format.CSS.parseHex('#CFA')!.rgba, new RGBA(204, 255, 170, 1));
+ 				assert.deepStrictEqual(Color.Format.CSS.parseHex('#CFA8')!.rgba, new RGBA(204, 255, 170, 0.533));
+ 			});
++
++			suite('format', () => {
++				test('formatHSL should use whole numbers for percentages', () => {
++					// Test case matching the issue: color with fractional percentages that should be rounded
++					const color1 = new Color(new HSLA(0, 0.857, 0.437, 1)); // Should format as hsl(0, 86%, 44%)
++					assert.strictEqual(Color.Format.CSS.formatHSL(color1), 'hsl(0, 86%, 44%)');
++
++					// Test edge cases
++					const color2 = new Color(new HSLA(120, 0.5, 0.75, 1)); // Should format as hsl(120, 50%, 75%)
++					assert.strictEqual(Color.Format.CSS.formatHSL(color2), 'hsl(120, 50%, 75%)');
++
++					// Test case with values that would round differently
++					const color3 = new Color(new HSLA(240, 0.334, 0.666, 1)); // Should format as hsl(240, 33%, 67%)
++					assert.strictEqual(Color.Format.CSS.formatHSL(color3), 'hsl(240, 33%, 67%)');
++				});
++
++				test('formatHSLA should use whole numbers for percentages', () => {
++					// Test case with alpha
++					const color1 = new Color(new HSLA(0, 0.857, 0.437, 0.85)); // Should format as hsla(0, 86%, 44%, 0.85)
++					assert.strictEqual(Color.Format.CSS.formatHSLA(color1), 'hsla(0, 86%, 44%, 0.85)');
++
++					// Test edge cases
++					const color2 = new Color(new HSLA(180, 0.25, 0.5, 0.5)); // Should format as hsla(180, 25%, 50%, 0.50)
++					assert.strictEqual(Color.Format.CSS.formatHSLA(color2), 'hsla(180, 25%, 50%, 0.50)');
++				});
++			});
+ 		});
+ 	});
+ 

@@ -1,0 +1,578 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: PostHog/posthog (32527 stars, license=NOASSERTION)
+# PR: https://github.com/PostHog/posthog/pull/28696
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: SKIP_OR_ONLY
+# TriageMatch: test.skip('shows no matches message in persons modal', async ({ page }) => {
+# Files: prod=16, test=1
+diff --git a/.gitignore b/.gitignore
+index 389b2a9ac462..49122bb82c3c 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -87,3 +87,5 @@ venv
+ yalc.lock
+ # Flox.dev lockfile (will differ slightly per local dev env, even with consistent pinning in TOML file)
+ .flox/env/manifest.lock
++
++playwright/.auth/
+diff --git a/frontend/__snapshots__/scenes-app-persons-modal--with-results--dark.png b/frontend/__snapshots__/scenes-app-persons-modal--with-results--dark.png
+index fb08c2be348b..a44d22732e28 100644
+Binary files a/frontend/__snapshots__/scenes-app-persons-modal--with-results--dark.png and b/frontend/__snapshots__/scenes-app-persons-modal--with-results--dark.png differ
+diff --git a/frontend/__snapshots__/scenes-app-persons-modal--with-results--light.png b/frontend/__snapshots__/scenes-app-persons-modal--with-results--light.png
+index b57b51693b9d..918c6dad2140 100644
+Binary files a/frontend/__snapshots__/scenes-app-persons-modal--with-results--light.png and b/frontend/__snapshots__/scenes-app-persons-modal--with-results--light.png differ
+diff --git a/frontend/src/lib/lemon-ui/LemonModal/LemonModal.scss b/frontend/src/lib/lemon-ui/LemonModal/LemonModal.scss
+index 7013fb4a5417..2e8eddc9b3aa 100644
+--- a/frontend/src/lib/lemon-ui/LemonModal/LemonModal.scss
++++ b/frontend/src/lib/lemon-ui/LemonModal/LemonModal.scss
+@@ -22,7 +22,7 @@
+         backdrop-filter: blur(0);
+     }
+ 
+-    @each $i in (1061, 1062, 1066, 1067, 1068, 1069) {
++    @each $i in (1161, 1162, 1166, 1167, 1168, 1169) {
+         &.LemonModal__overlay--z-#{$i} {
+             z-index: #{$i};
+         }
+diff --git a/frontend/src/lib/lemon-ui/LemonModal/LemonModal.tsx b/frontend/src/lib/lemon-ui/LemonModal/LemonModal.tsx
+index 3b7683b48e7b..32eaa4c59032 100644
+--- a/frontend/src/lib/lemon-ui/LemonModal/LemonModal.tsx
++++ b/frontend/src/lib/lemon-ui/LemonModal/LemonModal.tsx
+@@ -50,7 +50,7 @@ export interface LemonModalProps {
+      * some components need more fine control of the z-index
+      * they can push a specific value to control their position in the stacking order
+      */
+-    zIndex?: '1061' | '1062' | '1066' | '1067' | '1068' | '1069'
++    zIndex?: '1161' | '1162' | '1166' | '1167' | '1168' | '1169'
+ }
+ 
+ export const LemonModalHeader = ({ children, className }: LemonModalInnerProps): JSX.Element => {
+diff --git a/frontend/src/mocks/handlers.ts b/frontend/src/mocks/handlers.ts
+index e1510c27d9b2..24364d3a3ce8 100644
+--- a/frontend/src/mocks/handlers.ts
++++ b/frontend/src/mocks/handlers.ts
+@@ -60,6 +60,7 @@ export const defaultMocks: Mocks = {
+         '/api/projects/:team_id/cohorts/': toPaginatedResponse([MOCK_DEFAULT_COHORT]),
+         '/api/environments/:team_id/dashboards/': EMPTY_PAGINATED_RESPONSE,
+         '/api/environments/:team_id/alerts/': EMPTY_PAGINATED_RESPONSE,
++        '/api/environments/:team_id/hog_functions/': EMPTY_PAGINATED_RESPONSE,
+         '/api/projects/:team_id/dashboard_templates': EMPTY_PAGINATED_RESPONSE,
+         '/api/projects/:team_id/dashboard_templates/repository/': [],
+         '/api/projects/:team_id/external_data_sources/': EMPTY_PAGINATED_RESPONSE,
+diff --git a/frontend/src/scenes/session-recordings/player/modal/SessionPlayerModal.tsx b/frontend/src/scenes/session-recordings/player/modal/SessionPlayerModal.tsx
+index 825f5223e0a5..2050b55080ff 100644
+--- a/frontend/src/scenes/session-recordings/player/modal/SessionPlayerModal.tsx
++++ b/frontend/src/scenes/session-recordings/player/modal/SessionPlayerModal.tsx
+@@ -48,7 +48,7 @@ export function SessionPlayerModal(): JSX.Element | null {
+             width={1600}
+             fullScreen={isFullScreen}
+             closable={!isFullScreen}
+-            zIndex="1061"
++            zIndex="1161"
+             hideCloseButton={true}
+         >
+             <header>
+diff --git a/frontend/src/scenes/session-recordings/player/share/PlayerShare.tsx b/frontend/src/scenes/session-recordings/player/share/PlayerShare.tsx
+index 25df4c7e24e7..02d368ed2529 100644
+--- a/frontend/src/scenes/session-recordings/player/share/PlayerShare.tsx
++++ b/frontend/src/scenes/session-recordings/player/share/PlayerShare.tsx
+@@ -162,7 +162,7 @@ export function openPlayerShareDialog(props: PlayerShareLogicProps): void {
+                 : 'Share to Linear',
+         content: <PlayerShareRecording {...props} />,
+         width: 600,
+-        zIndex: '1062',
++        zIndex: '1162',
+         primaryButton: null,
+     })
+ }
+diff --git a/frontend/src/scenes/trends/persons-modal/PersonsModal.stories.tsx b/frontend/src/scenes/trends/persons-modal/PersonsModal.stories.tsx
+index 5d981f6004fe..02be876f71a5 100644
+--- a/frontend/src/scenes/trends/persons-modal/PersonsModal.stories.tsx
++++ b/frontend/src/scenes/trends/persons-modal/PersonsModal.stories.tsx
+@@ -26,6 +26,7 @@ export const WithResults: StoryFn = () => {
+                                 email: 'mortgage2056@yandex.com',
+                                 $geoip_country_code: 'US',
+                             },
++                            matched_recordings: ['1234567890'],
+                             relevant_event_count: 2,
+                         },
+                         {
+diff --git a/frontend/src/scenes/trends/persons-modal/PersonsModal.tsx b/frontend/src/scenes/trends/persons-modal/PersonsModal.tsx
+index 5f5e794f4f23..d9300d7f5431 100644
+--- a/frontend/src/scenes/trends/persons-modal/PersonsModal.tsx
++++ b/frontend/src/scenes/trends/persons-modal/PersonsModal.tsx
+@@ -119,6 +119,7 @@ export function PersonsModal({
+     return (
+         <>
+             <LemonModal
++                data-attr="persons-modal"
+                 title={null}
+                 isOpen={isModalOpen}
+                 onClose={closeModal}
+@@ -241,7 +242,7 @@ export function PersonsModal({
+                                 <LemonSkeleton active={false} className="h-4 w-3/5" />
+                             </div>
+                         ) : (
+-                            <div className="text-center p-5">
++                            <div className="text-center p-5" data-attr="persons-modal-no-matches">
+                                 We couldn't find any matching {actorLabel.plural} for this data point.
+                             </div>
+                         )}
+@@ -488,8 +489,9 @@ export function MissingPersonsAlert({
+ }): JSX.Element {
+     return (
+         <LemonBanner type="info" className="mb-2">
+-            {missingActorsCount} {missingActorsCount > 1 ? `${actorLabel.plural} are` : `${actorLabel.singular} is`} not
+-            shown because they've been merged with those listed, or deleted.{' '}
++            {missingActorsCount}{' '}
++            <span>{missingActorsCount > 1 ? `${actorLabel.plural} are` : `${actorLabel.singular} is`}</span> not shown
++            because they've been merged with those listed, or deleted.{' '}
+             <Link to="https://posthog.com/docs/how-posthog-works/queries#insights-counting-unique-persons">
+                 Learn more.
+             </Link>
+diff --git a/frontend/src/scenes/trends/persons-modal/__mocks__/examplePersonsResponse.json b/frontend/src/scenes/trends/persons-modal/__mocks__/examplePersonsResponse.json
+index ae57b7cf0aee..6ce7b9bbb2e9 100644
+--- a/frontend/src/scenes/trends/persons-modal/__mocks__/examplePersonsResponse.json
++++ b/frontend/src/scenes/trends/persons-modal/__mocks__/examplePersonsResponse.json
+@@ -15,7 +15,7 @@
+                     "is_identified": false,
+                     "name": "mortgage2056@yandex.com",
+                     "distinct_ids": ["90b3bace-3577-50bd-f7f8-6910bfbca6fe", "mT1onBumlvtNdUpw"],
+-                    "matched_recordings": [],
++                    "matched_recordings": ["1234567890"],
+                     "value_at_data_point": 15
+                 },
+                 {
+diff --git a/frontend/src/styles/base.scss b/frontend/src/styles/base.scss
+index 0c31da4905d3..6e4dbba407f2 100644
+--- a/frontend/src/styles/base.scss
++++ b/frontend/src/styles/base.scss
+@@ -541,13 +541,15 @@
+     --z-command-palette: 1400;
+     --z-force-modal-above-popovers: 1350;
+     --z-tooltip: 1300;
+-
+-    // 1066 through 1069 are reserved to be set from code
+     --z-definition-popover: 1250;
+     --z-popover: 1200;
+     --z-graph-tooltip: 1150;
+ 
+-    // 1061 and 1062 are reserved to be set from code
++    // 1161 and 1162 are reserved to be set from code
++    // 1166 through 1169 are reserved to be set from code
++    // this allows us to place some modals on top of others
++    // we should never be forgiven
++    // if we ever need more than 7 modals active at the same time
+     --z-modal: 1100;
+     --z-hedgehog-buddy: 1050;
+     --z-annotation-popover: 100;
+diff --git a/playwright.config.ts b/playwright.config.ts
+index 2acad7e2da20..ae828d94130d 100644
+--- a/playwright.config.ts
++++ b/playwright.config.ts
+@@ -51,7 +51,6 @@ export default defineConfig({
+             use: {
+                 ...devices['Desktop Chrome'],
+                 // use auth state generated by setup
+-                storageState: 'playwright/.auth/user.json',
+                 launchOptions: {
+                     // https://github.com/GoogleChrome/chrome-launcher/blob/main/docs/chrome-flags-for-tools.md
+                     args: [
+diff --git a/playwright/.auth/user.json b/playwright/.auth/user.json
+deleted file mode 100644
+index d80166ff485b..000000000000
+--- a/playwright/.auth/user.json
++++ /dev/null
+@@ -1,221 +0,0 @@
+-{
+-    "cookies": [
+-        {
+-            "name": "sessionid",
+-            "value": "chaj6hhzj7f5nsc8s0afzyxsinbbcowi",
+-            "domain": "localhost",
+-            "path": "/",
+-            "expires": 1740605036.525714,
+-            "httpOnly": true,
+-            "secure": false,
+-            "sameSite": "Lax"
+-        },
+-        {
+-            "name": "posthog_csrftoken",
+-            "value": "o3adtELc8YmA646dT0sjvb2KhnDffGv3",
+-            "domain": "localhost",
+-            "path": "/",
+-            "expires": 1740606299.734025,
+-            "httpOnly": false,
+-            "secure": false,
+-            "sameSite": "Lax"
+-        },
+-        {
+-            "name": "ph_phc_ex7Mnvi4DqeB6xSQoXU1UVPzAmUIpiciRKQQXGGTYQO_posthog",
+-            "value": "%7B%22distinct_id%22%3A%22xiiHZHhJYhi0eWMCFr3Ex7O7XXpceDx8FNqFdGZhJPi%22%2C%22%24sesid%22%3A%5B1739396702654%2C%220194fc0b-fe72-7631-8e37-4e12035ff4b8%22%2C1739395432050%5D%2C%22%24epp%22%3Atrue%2C%22%24initial_person_info%22%3A%7B%22r%22%3A%22%24direct%22%2C%22u%22%3A%22http%3A%2F%2Flocalhost%3A8080%2Flogin%22%7D%7D",
+-            "domain": "localhost",
+-            "path": "/",
+-            "expires": 1770932702,
+-            "httpOnly": false,
+-            "secure": false,
+-            "sameSite": "Lax"
+-        }
+-    ],
+-    "origins": [
+-        {
+-            "origin": "http://localhost:8080",
+-            "localStorage": [
+-                {
+-                    "name": "ph_phc_ex7Mnvi4DqeB6xSQoXU1UVPzAmUIpiciRKQQXGGTYQO_posthog",
+-                    "value": "{\"distinct_id\":\"xiiHZHhJYhi0eWMCFr3Ex7O7XXpceDx8FNqFdGZhJPi\",\"$sesid\":[1739396702654,\"0194fc0b-fe72-7631-8e37-4e12035ff4b8\",1739395432050],\"$epp\":true,\"$initial_person_info\":{\"r\":\"$direct\",\"u\":\"http://localhost:8080/login\"},\"$configured_session_timeout_ms\":1800000,\"$client_session_props\":{\"sessionId\":\"0194fc0b-fe72-7631-8e37-4e12035ff4b8\",\"props\":{\"initialPathName\":\"/login\",\"referringDomain\":\"$direct\",\"utm_source\":null,\"utm_medium\":null,\"utm_campaign\":null,\"utm_content\":null,\"utm_term\":null,\"gad_source\":null,\"mc_cid\":null,\"gclid\":null,\"gclsrc\":null,\"dclid\":null,\"gbraid\":null,\"wbraid\":null,\"fbclid\":null,\"msclkid\":null,\"twclid\":null,\"li_fat_id\":null,\"igshid\":null,\"ttclid\":null,\"rdt_cid\":null,\"irclid\":null,\"_kx\":null}},\"$device_id\":\"0194c1ee-d2ae-7416-905b-abeb41e3f9d6\",\"$user_state\":\"identified\",\"$capture_rate_limit\":{\"tokens\":83.13000000000002,\"last\":1739396702654},\"realm\":\"cloud\",\"email_service_available\":true,\"slack_service_available\":false,\"commit_sha\":\"1674ea40e7\",\"$session_recording_enabled_server_side\":true,\"$console_log_recording_enabled_server_side\":true,\"$session_recording_network_payload_capture\":{\"capturePerformance\":{\"network_timing\":true,\"web_vitals\":false,\"web_vitals_allowed_metrics\":null},\"recordBody\":true,\"recordHeaders\":true},\"$session_recording_canvas_recording\":{\"enabled\":true,\"fps\":3,\"quality\":\"0.4\"},\"$replay_sample_rate\":null,\"$replay_minimum_duration\":null,\"$replay_script_config\":null,\"$autocapture_disabled_server_side\":false,\"$heatmaps_enabled_server_side\":false,\"$web_vitals_enabled_server_side\":false,\"$web_vitals_allowed_metrics\":null,\"$exception_capture_enabled_server_side\":false,\"$dead_clicks_enabled_server_side\":false,\"$active_feature_flags\":[\"surveys-actions\"],\"$enabled_feature_flags\":{\"surveys-actions\":true},\"$feature_flag_payloads\":{},\"$surveys\":[],\"$user_id\":\"xiiHZHhJYhi0eWMCFr3Ex7O7XXpceDx8FNqFdGZhJPi\",\"$stored_person_properties\":{\"email\":\"test@posthog.com\"},\"is_demo_project\":false,\"$stored_group_properties\":{\"project\":{\"id\":1,\"uuid\":\"0194fc0b-835c-0000-e35a-1ef7203a36a5\",\"name\":\"Hogflix Demo App\",\"ingested_event\":true,\"is_demo\":false,\"timezone\":\"UTC\",\"instance_tag\":\"none\"},\"organization\":{\"id\":\"0194fc0b-82da-0000-4ac3-3654feda1f44\",\"name\":\"Hogflix\",\"slug\":\"hogflix\",\"created_at\":\"2025-02-12T21:23:20.412445Z\",\"available_product_features\":null,\"instance_tag\":\"none\"},\"instance\":{\"site_url\":\"http://localhost:8080\"}},\"$groups\":{\"project\":\"0194fc0b-835c-0000-e35a-1ef7203a36a5\",\"organization\":\"0194fc0b-82da-0000-4ac3-3654feda1f44\",\"instance\":\"http://localhost:8080\"},\"$flag_call_reported\":{\"query-optimized-polling\":[\"undefined\"],\"session-reset-on-load\":[\"undefined\"]},\"has_billing_plan\":false,\"$early_access_features\":[]}"
+-                },
+-                {
+-                    "name": "scenes.navigation.sidepanel.sidePanelStateLogic.selectedTab",
+-                    "value": "null"
+-                },
+-                {
+-                    "name": "scenes.session-recordings.player.playerSettingsLogic.quickFilterProperties",
+-                    "value": "undefined"
+-                },
+-                {
+-                    "name": "scenes.session-recordings.player.playerSettingsLogic.preferredSidebarStacking",
+-                    "value": "undefined"
+-                },
+-                {
+-                    "name": "scenes.billing.billingLogic.isCreditCTAHeroDismissed",
+-                    "value": "false"
+-                },
+-                {
+-                    "name": "components.lemon-banner.lemonBannerLogic.usage-limit-exceeded.isDismissed",
+-                    "value": "false"
+-                },
+-                {
+-                    "name": "layout.navigation-3000.navigationLogic.isNavShownMobile",
+-                    "value": "false"
+-                },
+-                {
+-                    "name": "layout.navigation-3000.themeLogic.persistedCustomCss",
+-                    "value": "null"
+-                },
+-                {
+-                    "name": "scenes.navigation.sidepanel.sidePanelStateLogic.sidePanelOpen",
+-                    "value": "false"
+-                },
+-                {
+-                    "name": "scenes.session-recordings.sessionReplaySceneLogic.shouldShowNewBadge",
+-                    "value": "true"
+-                },
+-                {
+-                    "name": "layout.navigation-3000.navigationLogic.isNavCollapsedDesktop",
+-                    "value": "false"
+-                },
+-                {
+-                    "name": "scenes.session-recordings.player.playerSettingsLogic.skipInactivitySetting",
+-                    "value": "true"
+-                },
+-                {
+-                    "name": "layout.navigation-3000.navigationLogic.isSidebarKeyboardShortcutAcknowledged",
+-                    "value": "false"
+-                },
+-                {
+-                    "name": "components.lemon-banner.lemonBannerLogic.usage-limit-approaching.isDismissed",
+-                    "value": "false"
+-                },
+-                {
+-                    "name": "layout.navigation-3000.navigationLogic.accordionCollapseMapping",
+-                    "value": "undefined"
+-                },
+-                {
+-                    "name": "scenes.session-recordings.player.playerSettingsLogic.sidebarOpen",
+-                    "value": "false"
+-                },
+-                {
+-                    "name": "components.lemon-banner.lemonBannerLogic..isDismissed",
+-                    "value": "false"
+-                },
+-                {
+-                    "name": "layout.navigation-3000.themeLogic.previewingCustomCss",
+-                    "value": "null"
+-                },
+-                {
+-                    "name": "scenes.session-recordings.player.playerSettingsLogic.showMouseTail",
+-                    "value": "true"
+-                },
+-                {
+-                    "name": "scenes.notebooks.Notebook.notebookPanelLogic.selectedNotebook",
+-                    "value": "undefined"
+-                },
+-                {
+-                    "name": "components.ReverseProxyChecker.reverseProxyCheckerLogic.lastCheckedTimestamp",
+-                    "value": "0"
+-                },
+-                {
+-                    "name": "components.resizer.resizerLogic.side-panel.size",
+-                    "value": "null"
+-                },
+-                {
+-                    "name": "1__projectHomepage-undefined-.scenes.session-recordings.playlist.sessionRecordingsPlaylistLogic.projectHomepage-undefined-.filters",
+-                    "value": "undefined"
+-                },
+-                {
+-                    "name": "2_.scenes.dashboard.dashboardLogic.1.autoRefresh",
+-                    "value": "undefined"
+-                },
+-                {
+-                    "name": "scenes.navigation.sidepanel.sidePanelActivityLogic.activeTab",
+-                    "value": "undefined"
+-                },
+-                {
+-                    "name": "scenes.session-recordings.player.playerSettingsLogic.showFilters",
+-                    "value": "true"
+-                },
+-                {
+-                    "name": "layout.navigation-3000.navigationLogic.listItemAccordionCollapseMapping",
+-                    "value": "undefined"
+-                },
+-                {
+-                    "name": "scenes.session-recordings.landingPageLogic.chosenTab",
+-                    "value": "null"
+-                },
+-                {
+-                    "name": "scenes.navigation.sidepanel.sidePanelActivityLogic.showDetails",
+-                    "value": "false"
+-                },
+-                {
+-                    "name": "lib.logic.featureFlagLogic.featureFlags",
+-                    "value": "{\"simplify-actions\":true,\"historical-exports-v2\":true,\"ingestion-warnings-enabled\":true,\"persons-hogql-query\":true,\"datanode-concurrency-limit\":true,\"session-table-property-filters\":true,\"query-async\":true,\"surveys-actions\":true}"
+-                },
+-                {
+-                    "name": "layout.navigation-3000.navigationLogic.activeNavbarItemIdRaw",
+-                    "value": "undefined"
+-                },
+-                {
+-                    "name": "scenes.session-recordings.playlist.sessionRecordingsPlaylistLogic.projectHomepage-undefined-.showSettings",
+-                    "value": "false"
+-                },
+-                {
+-                    "name": "scenes.session-recordings.player.playerSettingsLogic.hideViewedRecordings",
+-                    "value": "false"
+-                },
+-                {
+-                    "name": "scenes.session-recordings.player.playerSettingsLogic.timestampFormat",
+-                    "value": "undefined"
+-                },
+-                {
+-                    "name": "scenes.session-recordings.player.playerSettingsLogic.playbackMode",
+-                    "value": "undefined"
+-                },
+-                {
+-                    "name": "layout.navigation.navigationLogic.projectNoticesAcknowledged",
+-                    "value": "undefined"
+-                },
+-                {
+-                    "name": "__ph_opt_in_out_phc_ex7Mnvi4DqeB6xSQoXU1UVPzAmUIpiciRKQQXGGTYQO",
+-                    "value": "1"
+-                },
+-                {
+-                    "name": "layout.navigation-3000.themeLogic.selectedTheme",
+-                    "value": "null"
+-                },
+-                {
+-                    "name": "scenes.session-recordings.player.playerSettingsLogic.autoplayDirection",
+-                    "value": "undefined"
+-                },
+-                {
+-                    "name": "v1.lib.components.ActivationSidebar.activationLogic.skippedTasks",
+-                    "value": "undefined"
+-                },
+-                {
+-                    "name": "scenes.navigation.sidepanel.sidePanelStatusLogic.status",
+-                    "value": "undefined"
+-                },
+-                {
+-                    "name": "scenes.session-recordings.player.playerSettingsLogic.speed",
+-                    "value": "1"
+-                },
+-                {
+-                    "name": "scenes.session-recordings.player.playerSettingsLogic.playlistTimestampFormat",
+-                    "value": "undefined"
+-                },
+-                {
+-                    "name": "scenes.sceneLogic.lastReloadAt",
+-                    "value": "null"
+-                },
+-                {
+-                    "name": "scenes.session-recordings.playlist.sessionRecordingsPlaylistLogic.projectHomepage-undefined-.showFilters",
+-                    "value": "true"
+-                }
+-            ]
+-        }
+-    ]
+-}
+diff --git a/playwright/e2e/product-analytics/insight-modals.spec.ts b/playwright/e2e/product-analytics/insight-modals.spec.ts
+new file mode 100644
+index 000000000000..cd8379756280
+--- /dev/null
++++ b/playwright/e2e/product-analytics/insight-modals.spec.ts
+@@ -0,0 +1,15 @@
++import { InsightType } from '~/types'
++
++import { InsightPage } from '../../page-models/insightPage'
++import { randomString } from '../../utils'
++import { expect, test } from '../../utils/playwright-test-base'
++
++test.describe('insight modals', () => {
++    // does not consistently load events 😡
++    test.skip('shows no matches message in persons modal', async ({ page }) => {
++        const insightPage = new InsightPage(page)
++        await insightPage.createNew(randomString('insight-'), InsightType.TRENDS)
++        await insightPage.openPersonsModal()
++        await expect(page.locator('[data-attr="persons-modal-no-matches"]')).toBeVisible()
++    })
++})
+diff --git a/playwright/page-models/insightPage.ts b/playwright/page-models/insightPage.ts
+index 6fc13aef8144..180dd7c3763c 100644
+--- a/playwright/page-models/insightPage.ts
++++ b/playwright/page-models/insightPage.ts
+@@ -7,8 +7,6 @@ import { randomString } from '../utils'
+ import { DashboardPage } from './dashboardPage'
+ 
+ export class InsightPage {
+-    readonly page: Page
+-
+     readonly saveButton: Locator
+     readonly editButton: Locator
+     readonly topBarName: Locator
+@@ -33,9 +31,7 @@ export class InsightPage {
+     readonly editor: Locator
+     readonly updateSourceButton: Locator
+ 
+-    constructor(page: Page) {
+-        this.page = page
+-
++    constructor(private readonly page: Page) {
+         this.saveButton = page.getByTestId('insight-save-button')
+         this.editButton = page.getByTestId('insight-edit-button')
+         this.topBarName = page.getByTestId('top-bar-name')
+@@ -84,6 +80,7 @@ export class InsightPage {
+         await this.saveButton.click()
+         // wait for save to complete and URL to change and include short id
+         await this.page.waitForURL(/^(?!.*\/new$).+$/)
++        await this.page.waitForSelector('[data-attr="insight-edit-button"]', { state: 'visible' })
+     }
+ 
+     async edit(): Promise<void> {
+@@ -182,4 +179,9 @@ export class InsightPage {
+         await this.page.getByTestId('dashboard-searchfield').fill(dashboardName)
+         await this.page.getByTestId('dashboard-list-item').getByRole('link').first().click()
+     }
+-}
+\ No newline at end of file
++
++    async openPersonsModal(): Promise<void> {
++        await this.page.locator('.TrendsInsight .LineGraph').click()
++        await this.page.locator('[data-attr="persons-modal"]').waitFor({ state: 'visible' })
++    }
++}
+diff --git a/playwright/utils/playwright-test-base.ts b/playwright/utils/playwright-test-base.ts
+index 6a8000a7cf54..048479f6a5a4 100644
+--- a/playwright/utils/playwright-test-base.ts
++++ b/playwright/utils/playwright-test-base.ts
+@@ -1,6 +1,3 @@
+-import { mkdirSync } from 'node:fs'
+-import { dirname, resolve } from 'node:path'
+-
+ import { expect, Page, test as base } from '@playwright/test'
+ import { urls } from 'scenes/urls'
+ 
+@@ -16,6 +13,9 @@ declare module '@playwright/test' {
+     }
+ }
+ 
++let authCookies: any[] = [] // Store cookies in memory
++let authStorage: Record<string, string> = {} // Store local/session storage data
++
+ /**
+  * we override the base playwright test to add things useful to us
+  * */
+@@ -55,42 +55,57 @@ export const test = base.extend<{ loginBeforeTests: void; page: Page }>({
+     },
+     // this auto fixture makes sure we log in before every test
+     loginBeforeTests: [
+-        async ({ page }, use) => {
+-            const authFile = resolve('playwright/.auth/user.json')
++        async ({ page, context }, use) => {
++            // If we already have auth state, reuse it
++            if (authCookies.length > 0) {
++                await context.addCookies(authCookies)
+ 
+-            mkdirSync(dirname(authFile), { recursive: true }) // Ensure directory exists
++                // Restore session/local storage from memory
++                await page.goto(urls.login()) // Ensure we're on the right domain
++                await page.evaluate((storage) => {
++                    for (const [key, value] of Object.entries(storage)) {
++                        sessionStorage.setItem(key, value)
++                    }
++                }, authStorage)
++            } else {
++                // Perform authentication steps
++                await page.goto(urls.login())
+ 
+-            // perform authentication steps
+-            await page.goto(urls.login())
++                const loginField = page.getByPlaceholder('email@yourcompany.com')
++                const homepageMenuItem = page.locator('[data-attr="menu-item-projecthomepage"]')
+ 
+-            // Wait for either login input OR the authenticated UI element
+-            const loginField = page.getByPlaceholder('email@yourcompany.com')
+-            const homepageMenuItem = page.locator('[data-attr="menu-item-projecthomepage"]')
++                const firstVisible = await Promise.race([
++                    loginField.waitFor({ timeout: 5000 }).then(() => 'login'),
++                    homepageMenuItem.waitFor({ timeout: 5000 }).then(() => 'authenticated'),
++                ]).catch(() => 'timeout')
+ 
+-            const firstVisible = await Promise.race([
+-                loginField.waitFor({ timeout: 5000 }).then(() => 'login'),
+-                homepageMenuItem.waitFor({ timeout: 5000 }).then(() => 'authenticated'),
+-            ]).catch(() => 'timeout')
++                if (firstVisible === 'login') {
++                    await loginField.fill('test@posthog.com')
+ 
+-            if (firstVisible === 'login') {
+-                // Not logged in, proceed with login
+-                await loginField.fill('test@posthog.com')
++                    const passwd = page.getByPlaceholder('••••••••••')
++                    await expect(passwd).toBeVisible()
++                    await passwd.fill('12345678')
+ 
+-                const passwd = page.getByPlaceholder('••••••••••')
+-                await expect(passwd).toBeVisible()
+-                await passwd.fill('12345678')
++                    await page.getByRole('button', { name: 'Log in' }).click()
++                    await homepageMenuItem.waitFor()
++                } else if (firstVisible === 'timeout') {
++                    throw new Error('Neither login page nor authenticated UI loaded')
++                }
+ 
+-                await page.getByRole('button', { name: 'Log in' }).click()
+-
+-                // Wait for login confirmation
+-                await homepageMenuItem.waitFor()
+-            } else if (firstVisible === 'timeout') {
+-                throw new Error('Neither login page nor authenticated UI loaded')
++                // Store authentication data in memory
++                authCookies = await context.cookies()
++                authStorage = await page.evaluate(() => {
++                    const storage = {}
++                    for (let i = 0; i < sessionStorage.length; i++) {
++                        const key = sessionStorage.key(i)
++                        if (key) {
++                            storage[key] = sessionStorage.getItem(key)
++                        }
++                    }
++                    return storage
++                })
+             }
+ 
+-            // Save auth state
+-            await page.context().storageState({ path: authFile })
+-
+             // Continue with tests
+             await use()
+ 

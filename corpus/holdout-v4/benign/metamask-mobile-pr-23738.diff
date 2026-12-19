@@ -1,0 +1,86 @@
+# Falsum Stage 2.9 Blind Holdout v4 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: MetaMask/metamask-mobile (2883 stars, license=NOASSERTION)
+# PR: https://github.com/MetaMask/metamask-mobile/pull/23738
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_PARTIAL_MOCK
+# TriageMatch: app/components/Views/Settings/AppInformation/index.test.tsx (importActual/requireActual)
+# Files: prod=1, test=1
+diff --git a/app/components/Views/Settings/AppInformation/index.js b/app/components/Views/Settings/AppInformation/index.js
+index 7b09e6b70a53..5e825975f388 100644
+--- a/app/components/Views/Settings/AppInformation/index.js
++++ b/app/components/Views/Settings/AppInformation/index.js
+@@ -20,12 +20,11 @@ import {
+   runtimeVersion,
+   isEmbeddedLaunch,
+   isEnabled as isOTAUpdatesEnabled,
+-  url as otaUpdateUrl,
+   updateId,
+   checkAutomatically,
+ } from 'expo-updates';
+ import { connect } from 'react-redux';
+-import { PROJECT_ID, getFullVersion } from '../../../../constants/ota';
++import { getFullVersion } from '../../../../constants/ota';
+ import { fontStyles } from '../../../../styles/common';
+ import PropTypes from 'prop-types';
+ import { strings } from '../../../../../locales/i18n';
+@@ -245,9 +244,6 @@ class AppInformation extends PureComponent {
+                 </Text>
+                 {isOTAUpdatesEnabled && (
+                   <>
+-                    <Text style={styles.branchInfo}>
+-                      {`Expo Project ID: ${PROJECT_ID}`}
+-                    </Text>
+                     <Text style={styles.branchInfo}>
+                       {`Update ID: ${updateId || 'N/A'}`}
+                     </Text>
+@@ -257,9 +253,6 @@ class AppInformation extends PureComponent {
+                     <Text style={styles.branchInfo}>
+                       {`OTA Update runtime version: ${runtimeVersion}`}
+                     </Text>
+-                    <Text style={styles.branchInfo}>
+-                      {`OTA Update URL: ${otaUpdateUrl}`}
+-                    </Text>
+                     <Text style={styles.branchInfo}>
+                       {`Check Automatically: ${checkAutomatically}`}
+                     </Text>
+diff --git a/app/components/Views/Settings/AppInformation/index.test.tsx b/app/components/Views/Settings/AppInformation/index.test.tsx
+index 87efdae95fde..f6d32832d3ba 100644
+--- a/app/components/Views/Settings/AppInformation/index.test.tsx
++++ b/app/components/Views/Settings/AppInformation/index.test.tsx
+@@ -36,6 +36,16 @@ jest.mock(
+   }),
+ );
+ 
++jest.mock('../../../../constants/ota', () => {
++  const actual = jest.requireActual('../../../../constants/ota');
++
++  return {
++    ...actual,
++    // Make getFullVersion a pass-through so tests don't depend on OTA_VERSION
++    getFullVersion: (appVersion: string) => appVersion,
++  };
++});
++
+ const MOCK_STATE = {
+   engine: {
+     backgroundState: {
+@@ -446,11 +456,9 @@ describe('AppInformation', () => {
+         { state: MOCK_STATE },
+       );
+ 
+-      expect(queryByText(/Expo Project ID:/)).toBeNull();
+       expect(queryByText(/Update ID:/)).toBeNull();
+       expect(queryByText(/OTA Update Channel:/)).toBeNull();
+       expect(queryByText(/OTA Update runtime version:/)).toBeNull();
+-      expect(queryByText(/OTA Update URL:/)).toBeNull();
+       expect(queryByText(/Check Automatically:/)).toBeNull();
+       expect(queryByText(/OTA Update status:/)).toBeNull();
+     });
+@@ -475,7 +483,6 @@ describe('AppInformation', () => {
+         expect(getByText(/Update ID: mock-update-id/)).toBeTruthy();
+         expect(getByText(/OTA Update Channel: test-channel/)).toBeTruthy();
+         expect(getByText(/OTA Update runtime version: 1.0.0/)).toBeTruthy();
+-        expect(getByText(/OTA Update URL: https:\/\/example.com/)).toBeTruthy();
+         expect(getByText(/Check Automatically: NEVER/)).toBeTruthy();
+         expect(getByText(/OTA Update status:/)).toBeTruthy();
+       });
