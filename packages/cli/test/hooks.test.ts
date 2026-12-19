@@ -104,7 +104,7 @@ test('invalid hook stdin JSON fails closed and unrelated broken test does not po
   repo.commit({ 'status.test.js': source });
   repo.git('branch', 'helper-base');
   repo.commit({ 'helpers.js': 'export function verify(x){}' });
-  const r = invoke(repo.cwd, {}, 'check', '--base', 'helper-base', '--no-replay');
+  const r = invoke(repo.cwd, {}, 'check', '--base', 'helper-base', '--strict', '--no-replay');
   assert.equal(r.status, 1, r.stderr);
   assert.match(r.stderr, /FALSUM_ASSERTION_DELETED/);
 });
@@ -170,6 +170,7 @@ test('Audit P0/P1 regressions: fail-closed hook replay, staged BLOCK overrides u
     'check',
     '--base',
     'test-helper-base',
+    '--strict',
     '--no-replay',
   );
   assert.equal(helperCheck.status, 1, helperCheck.stderr);

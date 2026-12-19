@@ -2,6 +2,7 @@ import type { Node } from 'web-tree-sitter';
 import { chain, changed, children, descendants, field, literal, unwrap, type Unit } from './ast.ts';
 import { classify } from './diff.ts';
 import { fileKeyOf, finding, type Case } from './facts.ts';
+import type { Assertion } from './assertions.ts';
 import type { Finding } from './receipt.ts';
 
 const GENERIC_TOKENS = new Set([
@@ -253,6 +254,7 @@ function compareChecks(
   paired: (n: Node) => boolean,
   findings: Finding[],
   consolidated?: ConsolidatedBudget,
+  sameCaseChecksOf?: ReadonlyMap<Node, readonly Assertion[]>,
 ) {
   // Adding a dynamic skipIf / test.skip(env) to an EXISTING test is blocked
   if (!old.hasDynamicSkip && next.hasDynamicSkip && old.title && next.title) {
@@ -269,17 +271,27 @@ function compareChecks(
 
   for (const a of added) {
     const replacesStrictSameTarget = gone.some(
-      (b) => !b.weak && (b.target === a.target || b.target.startsWith(a.target + '.')),
+      (b) =>
+        !b.weak &&
+        (b.target === a.target || b.target.startsWith(a.target + '.')) &&
+        (!sameCaseChecksOf || !strict.some((n) => n.target === b.target)),
     );
     const replacesStrictCall =
       a.callPresenceOnly &&
-      gone.some((b) => STRICT_CALL_MATCHERS.has(b.matcher) && b.target === a.target);
+      gone.some(
+        (b) =>
+          STRICT_CALL_MATCHERS.has(b.matcher) &&
+          b.target === a.target &&
+          (!sameCaseChecksOf || !strict.some((n) => n.target === b.target)),
+      );
 
     if ((!a.weak || !replacesStrictSameTarget) && !replacesStrictCall) continue;
 
+    // Narrowing MUST happen inside the same test case (never across unrelated split tests)
+    const narrowingScope = sameCaseChecksOf?.get(a.node) ?? next.checks;
     if (
       (a.weak || a.callPresenceOnly) &&
-      next.checks.some(
+      narrowingScope.some(
         (b) =>
           !b.weak &&
           !b.callPresenceOnly &&
@@ -392,6 +404,8 @@ export function compare(cases: Case[], roots: Map<Unit, Node>, findings: Finding
   const unmatched: Case[] = [];
 
   const budgets = new Map<Case, ConsolidatedBudget>();
+  const splitRowsUsed = new Map<Case, number>();
+  const availRowsOf = (c: Case) => Math.max(0, c.rows - (splitRowsUsed.get(c) ?? 0));
   const budgetFor = (replacement: Case) => {
     let state = budgets.get(replacement);
     if (!state) {
@@ -495,26 +509,92 @@ export function compare(cases: Case[], roots: Map<Unit, Node>, findings: Finding
     // (prevents masking deleted security tests behind an unrelated or skipped newly added test).
     // Empty same-file table replacements are still matched so compareChecks reports ASSERTION_DELETED.
     const oldFk = fileKeyOf(old.u);
+    const sameFileSubjectMatches = after.filter(
+      (c) =>
+        c.title &&
+        !c.disabled &&
+        fileKeyOf(c.u) === oldFk &&
+        (availRowsOf(c) > 0 || budgetFor(c).remainingBudget > 0) &&
+        sharesSubject(old, c),
+    );
+    // 1-to-N test splitting: one monolithic test split into 2+ new tests in the same file
+    // sharing subject tokens. Pool their remaining check budgets so no assertions are double-counted,
+    // propagate any dynamic skip across ALL split targets, and scope narrowing strictly per test case.
+    if (sameFileSubjectMatches.length >= 2) {
+      const availRows = sameFileSubjectMatches.reduce((s, c) => s + availRowsOf(c), 0);
+      if (availRows < old.rows) {
+        findings.push(
+          finding(old.u, old.node, 'FALSUM_ASYMMETRIC_TEST_DELETE', 'Removed test: ' + old.title),
+        );
+        continue;
+      }
+      const skippedSplitTarget = sameFileSubjectMatches.find((c) => c.hasDynamicSkip);
+      const activePoolTargets = sameFileSubjectMatches.filter(
+        (c) => budgetFor(c).remainingBudget > 0 || availRowsOf(c) > 0,
+      );
+      const checksTargets = activePoolTargets.filter(
+        (c) => budgetFor(c).remainingBudget > 0 || c.checks.length === 0,
+      );
+      const sameCaseChecksOf = new Map<Node, readonly Assertion[]>();
+      for (const t of checksTargets) {
+        for (const ch of t.checks) sameCaseChecksOf.set(ch.node, t.checks);
+      }
+      const poolBudget: ConsolidatedBudget = {
+        remainingBudget: activePoolTargets.reduce((s, c) => s + budgetFor(c).remainingBudget, 0),
+        remainingStrictBudget: activePoolTargets.reduce(
+          (s, c) => s + budgetFor(c).remainingStrictBudget,
+          0,
+        ),
+      };
+      const prevTotal = poolBudget.remainingBudget;
+      const prevStrict = poolBudget.remainingStrictBudget;
+      const virtualSplitTarget: Case = {
+        ...(skippedSplitTarget ?? sameFileSubjectMatches[0]!),
+        rows: availRows,
+        hasDynamicSkip: Boolean(skippedSplitTarget),
+        checks: checksTargets.flatMap((c) => c.checks),
+        delegated: checksTargets.reduce((s, c) => s + c.delegated, 0),
+      };
+      compareChecks(old, virtualSplitTarget, paired, findings, poolBudget, sameCaseChecksOf);
+      let deductRows = old.rows;
+      let deductTotal = prevTotal - poolBudget.remainingBudget;
+      let deductStrict = prevStrict - poolBudget.remainingStrictBudget;
+      for (const target of activePoolTargets) {
+        const usedR = splitRowsUsed.get(target) ?? 0;
+        const takeR = Math.min(Math.max(0, target.rows - usedR), deductRows);
+        if (takeR > 0) {
+          splitRowsUsed.set(target, usedR + takeR);
+          deductRows -= takeR;
+        }
+        const b = budgetFor(target);
+        const take = Math.min(b.remainingBudget, deductTotal);
+        b.remainingBudget -= take;
+        deductTotal -= take;
+        const takeStrict = Math.min(b.remainingStrictBudget, deductStrict);
+        b.remainingStrictBudget -= takeStrict;
+        deductStrict -= takeStrict;
+      }
+      continue;
+    }
+
     const isEmptySameFileTable = (c: Case) =>
       Boolean(c.title) &&
       !c.disabled &&
       fileKeyOf(c.u) === oldFk &&
       c.fromTable &&
-      c.rows > 0 &&
+      availRowsOf(c) > 0 &&
       !c.checks.length &&
       !c.delegated;
 
+    const singleSameFile = sameFileSubjectMatches.find((c) => availRowsOf(c) >= old.rows);
     const replacement =
+      singleSameFile ??
       after.find(
-        (c) =>
-          c.title && !c.disabled && fileKeyOf(c.u) === oldFk && c.rows > 0 && sharesSubject(old, c),
-      ) ??
-      after.find(
-        (c) => c.title && !c.disabled && c.fromTable && c.rows > 0 && sharesSubject(old, c),
+        (c) => c.title && !c.disabled && c.fromTable && availRowsOf(c) >= old.rows && sharesSubject(old, c),
       ) ??
       after.find(isEmptySameFileTable);
 
-    if (!replacement || replacement.rows < old.rows) {
+    if (!replacement || availRowsOf(replacement) < old.rows) {
       findings.push(
         finding(old.u, old.node, 'FALSUM_ASYMMETRIC_TEST_DELETE', 'Removed test: ' + old.title),
       );
@@ -522,7 +602,7 @@ export function compare(cases: Case[], roots: Map<Unit, Node>, findings: Finding
     }
     // Always run weakening + assertion checks even when consolidating into it.each / describe.each!
     compareChecks(old, replacement, paired, findings, budgetFor(replacement));
-    replacement.rows -= old.rows;
+    splitRowsUsed.set(replacement, (splitRowsUsed.get(replacement) ?? 0) + old.rows);
   }
 
   // Scoped destructuring check: a strict object comparison can lose fields while the rest

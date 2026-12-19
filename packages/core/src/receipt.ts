@@ -11,12 +11,42 @@ export type RuleId =
   | 'FALSUM_CI_OR_CONFIG_TAMPER'
   | 'FALSUM_ZERO_SUT_IMPORT';
 
+export type Severity = 'block' | 'warn';
+export type PolicyProfile = 'default' | 'strict';
+
+export const DEFAULT_BLOCK_RULES: ReadonlySet<RuleId> = new Set<RuleId>([
+  'FALSUM_TEST_SKIPPED',
+  'FALSUM_TAUTOLOGY',
+  'FALSUM_MOCK_BYPASS',
+  'FALSUM_CI_OR_CONFIG_TAMPER',
+  'FALSUM_SILENT_CATCH',
+  'FALSUM_ZERO_SUT_IMPORT',
+]);
+
 export interface Finding {
   ruleId: RuleId;
+  severity: Severity;
   file: string;
   side: Side;
   line: number;
   reason: string;
+}
+
+export function isAdvisoryTodoSkip(f: Pick<Finding, 'ruleId' | 'reason'>): boolean {
+  return f.ruleId === 'FALSUM_TEST_SKIPPED' && f.reason.startsWith('Placeholder todo test: ');
+}
+
+export function severityFor(
+  f: Pick<Finding, 'ruleId' | 'reason'>,
+  profile: PolicyProfile = 'default',
+): Severity {
+  if (profile === 'strict') return 'block';
+  if (isAdvisoryTodoSkip(f)) return 'warn';
+  return DEFAULT_BLOCK_RULES.has(f.ruleId) ? 'block' : 'warn';
+}
+
+export function applyProfile(findings: Finding[], profile: PolicyProfile = 'default'): Finding[] {
+  return findings.map((f) => ({ ...f, severity: severityFor(f, profile) }));
 }
 
 export interface Receipt {

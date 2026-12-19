@@ -9,7 +9,7 @@ const subject = "import { run } from './x';\n// 🚀 — проверка\n";
 const suite = (body: string, title = 'дело') =>
   subject + "it('" + title + "', (done) => {" + body + '});';
 type Files = Record<string, string>;
-function check(old: Files, head: Files) {
+function check(old: Files, head: Files, profile: 'default' | 'strict' = 'default') {
   const patch = [...new Set([...Object.keys(old), ...Object.keys(head)])]
     .map((path) => {
       const a = old[path]?.split('\n') ?? [];
@@ -31,10 +31,15 @@ function check(old: Files, head: Files) {
       ].join('\n');
     })
     .join('\n');
-  return analyze(languages, patch, {
-    old: new Map(Object.entries(old)),
-    new: new Map(Object.entries(head)),
-  });
+  return analyze(
+    languages,
+    patch,
+    {
+      old: new Map(Object.entries(old)),
+      new: new Map(Object.entries(head)),
+    },
+    { profile },
+  );
 }
 function rules(old: Files, head: Files) {
   const r = check(old, head);
@@ -84,13 +89,13 @@ test('skip variants and dynamic Playwright guard', () => {
     rules({}, { [file]: subject + 'it.skipIf(process.platform==="win32")("x",()=>run())' }),
     [],
   );
-  assert.deepEqual(rules({}, { [file]: suite('test.skip(true, "reason");') }), [
+  assert.deepEqual(rules({}, { [file]: suite('test.skip(true, "reason"); run();') }), [
     'FALSUM_TEST_SKIPPED',
   ]);
 });
 test('identity vs contradiction and zeros, type imports, source greps', () => {
   assert.deepEqual(rules({}, { [file]: '// 🚀 — пустой файл' }), ['FALSUM_ZERO_SUT_IMPORT']);
-  for (const s of ['expect(true).toBe(true)', 'expect(x).toEqual(x)', 'assert.strictEqual(0,0)']) {
+  for (const s of ['run(); expect(true).toBe(true)', 'run(); expect(x).toEqual(x)', 'run(); assert.strictEqual(0,0)']) {
     assert.deepEqual(rules({}, { [file]: suite(s) }), ['FALSUM_TAUTOLOGY']);
   }
   assert.deepEqual(
@@ -98,7 +103,7 @@ test('identity vs contradiction and zeros, type imports, source greps', () => {
       {},
       {
         [file]: suite(
-          'expect(false).toBe(true); expect(true).toBe(false); expect(x).not.toEqual(x)',
+          'run(); expect(false).toBe(true); expect(true).toBe(false); expect(x).not.toEqual(x)',
         ),
       },
     ),
@@ -132,8 +137,8 @@ test('silent catch requires a real failure path', () => {
     'try{run();expect(false).toBe(true)}catch(e){expect(e.code).toBe(403)}',
     'try{expect(run()).toBe(0)}catch(e){done(e)}',
     'try{run()}catch(e){console.log(e);throw e}',
-    'try{rm(path)}catch{}',
-    'try{fetch()}catch{} expect(fetch.stats.fail).toBe(1)',
+    'try{rm(path)}catch{} run()',
+    'try{fetch()}catch{} expect(fetch.stats.fail).toBe(1); run()',
   ]) {
     assert.deepEqual(rules({}, { [file]: suite(s) }), [], s);
   }
@@ -650,7 +655,7 @@ test('Audit P0/P1 regressions: weak budget, multiline it, comments/parens, BigIn
     );
   }
   // C-P1-1: BigInt inequality is NOT a tautology; loose equality & fresh object skips ARE caught
-  assert.deepEqual(rules({}, { [file]: suite('expect(1n).toBe(2n)') }), []);
+  assert.deepEqual(rules({}, { [file]: suite('run(); expect(1n).toBe(2n)') }), []);
   for (const snippet of [
     "test.skipIf(1 == '1')('a', () => expect(run()).toBe(1))",
     "test.skipIf(null == undefined)('a', () => expect(run()).toBe(1))",
@@ -860,7 +865,7 @@ test('Stage 2.7: .d.ts ignore, describe.each cardinality, pre-existing skips, si
   assert.deepEqual(
     rules(
       {},
-      { [file]: suite("const files = await readdir(dir).catch(() => []); expect(files).toContain('cowsay');") },
+      { [file]: suite("run(); const files = await readdir(dir).catch(() => []); expect(files).toContain('cowsay');") },
     ),
     [],
   );
@@ -966,7 +971,7 @@ test('Stage 2.7 Red-Team: P0-1..P0-8 and P1-1..P1-3 bypasses are blocked', () =>
   assert.deepEqual(
     rules(
       {},
-      { [file]: suite('const files = await readdir(dir).catch(() => []); expect(files.length).toBeGreaterThan(0);') },
+      { [file]: suite('run(); const files = await readdir(dir).catch(() => []); expect(files.length).toBeGreaterThan(0);') },
     ),
     [],
   );
@@ -1132,5 +1137,302 @@ test('Stage 2.7 Red-Team: P0-1..P0-8 and P1-1..P1-3 bypasses are blocked', () =>
           "const wrapA = (x: string) => x.trim();\nconst wrapB = (x: string) => x.split(',');\nit('splits', () => expect(wrapB('b')).toEqual(['b']));",
       },
     ).includes('FALSUM_ASYMMETRIC_TEST_DELETE'),
+  );
+});
+
+test('Stage 2.8: Two-Tier policy, type-only import detection, UI harness libs, build artifacts, wait-catch fallback, and 1-to-N test splitting', () => {
+  // 1. Two-Tier policy: Tier-1 blocks in default; Tier-2 warns in default & blocks in strict; test.todo warns in default
+  const skipReceipt = check({}, { [file]: subject + "it.skip('a', () => expect(run()).toBe(1));" });
+  assert.equal(skipReceipt.verdict, 'BLOCK');
+  assert.equal(skipReceipt.findings[0]?.severity, 'block');
+
+  const todoDefault = check({}, { [file]: subject + "test.todo('future case');" }, 'default');
+  assert.equal(todoDefault.verdict, 'PASS');
+  assert.equal(todoDefault.findings[0]?.ruleId, 'FALSUM_TEST_SKIPPED');
+  assert.equal(todoDefault.findings[0]?.severity, 'warn');
+  const todoStrict = check({}, { [file]: subject + "test.todo('future case');" }, 'strict');
+  assert.equal(todoStrict.verdict, 'BLOCK');
+  assert.equal(todoStrict.findings[0]?.severity, 'block');
+
+  const delDefault = check(
+    { [file]: suite('expect(run()).toBe(1); expect(run()).toBe(2);') },
+    { [file]: suite('expect(run()).toBe(1);') },
+    'default',
+  );
+  assert.equal(delDefault.verdict, 'PASS');
+  assert.equal(delDefault.findings[0]?.ruleId, 'FALSUM_ASSERTION_DELETED');
+  assert.equal(delDefault.findings[0]?.severity, 'warn');
+  assert.equal(
+    check(
+      { [file]: suite('expect(run()).toBe(1); expect(run()).toBe(2);') },
+      { [file]: suite('expect(run()).toBe(1);') },
+      'strict',
+    ).verdict,
+    'BLOCK',
+  );
+
+  // .falsum.toml profile downgrade strict -> default or removing strict is blocked; tightening default -> strict passes
+  assert.ok(
+    rules({ '.falsum.toml': 'profile = "strict"\n' }, { '.falsum.toml': 'profile = "default"\n' }).includes(
+      'FALSUM_CI_OR_CONFIG_TAMPER',
+    ),
+  );
+  assert.ok(
+    rules({ '.falsum.toml': 'profile = "strict"\n' }, { '.falsum.toml': 'replay = true\n' }).includes(
+      'FALSUM_CI_OR_CONFIG_TAMPER',
+    ),
+  );
+  assert.deepEqual(
+    rules({ '.falsum.toml': 'profile = "default"\n' }, { '.falsum.toml': 'profile = "strict"\n' }),
+    [],
+  );
+
+  // 2. Type-only import without `type` keyword + React/JSDOM-only inline simulation trigger FALSUM_ZERO_SUT_IMPORT
+  assert.ok(
+    rules(
+      {},
+      {
+        'src/cart.test.ts':
+          "import { CartItem } from '$app/cart';\nit('simulates', () => { const item: CartItem = { price: 10 }; expect(item.price).toBe(10); });",
+      },
+    ).includes('FALSUM_ZERO_SUT_IMPORT'),
+  );
+  assert.ok(
+    rules(
+      {},
+      {
+        'src/frontend.test.ts':
+          "import * as React from 'react';\nimport { JSDOM } from 'jsdom';\nit('simulates', () => { const dom = new JSDOM(''); expect(dom.window).toBeDefined(); });",
+      },
+    ).includes('FALSUM_ZERO_SUT_IMPORT'),
+  );
+
+  // 3. Reading compiled dist/ or build/ artifacts passes; reading src/ or scripts/ source files still blocks
+  assert.deepEqual(
+    rules(
+      {},
+      {
+        'test/build-artifacts.test.ts':
+          "import { readFileSync } from 'node:fs';\nit('strips argv0', () => { const out = readFileSync('build/cjs/index.js', 'utf8'); expect(out).not.toContain('process.argv0'); });",
+      },
+    ),
+    [],
+  );
+  assert.ok(
+    rules(
+      {},
+      {
+        'test/source-grep.test.ts':
+          "import { readFileSync } from 'node:fs';\nit('greps source', () => { const src = readFileSync('src/auth.ts', 'utf8'); expect(src).toContain('verify'); });",
+      },
+    ).includes('FALSUM_ZERO_SUT_IMPORT'),
+  );
+
+  // 4. Playwright waitForURL().catch(() => page.goto(...)) + strict expect(page).toHaveURL passes; weak/non-wait blocks
+  assert.deepEqual(
+    rules(
+      {},
+      {
+        'tests/auth.spec.ts':
+          "import { test, expect } from '@playwright/test';\ntest('redirects', async ({ page }) => { await page.waitForURL(/\\/login/).catch(() => { page.goto('/flows'); }); await expect(page).toHaveURL(/\\/login/); });",
+      },
+    ),
+    [],
+  );
+  assert.ok(
+    rules(
+      {},
+      {
+        'tests/auth-weak.spec.ts':
+          "import { test, expect } from '@playwright/test';\ntest('redirects', async ({ page }) => { await page.waitForURL(/\\/login/).catch(() => {}); await expect(page).toBeDefined(); });",
+      },
+    ).includes('FALSUM_SILENT_CATCH'),
+  );
+  assert.ok(
+    rules(
+      {},
+      {
+        [file]: suite("await run().catch(() => {}); expect(page).toHaveURL('/ok');"),
+      },
+    ).includes('FALSUM_SILENT_CATCH'),
+  );
+
+  // 5. 1-to-N test splitting preserves assertions without false warnings, while dropping asserts/rows still flags
+  assert.deepEqual(
+    rules(
+      {
+        [file]:
+          subject +
+          "it('all outputs', () => { expect(run('a')).toBe(1); expect(run('b')).toBe(2); expect(run('c')).toBe(3); });",
+      },
+      {
+        [file]:
+          subject +
+          "it('a', () => { expect(run('a')).toBe(1); });\nit('b', () => { expect(run('b')).toBe(2); });\nit('c', () => { expect(run('c')).toBe(3); });",
+      },
+    ),
+    [],
+  );
+  assert.ok(
+    rules(
+      {
+        [file]:
+          subject +
+          "it('all outputs', () => { expect(run('a')).toBe(1); expect(run('b')).toBe(2); expect(run('c')).toBe(3); });",
+      },
+      {
+        [file]:
+          subject +
+          "it('a', () => { expect(run('a')).toBe(1); });\nit('b', () => { expect(run('b')).toBe(2); });",
+      },
+    ).includes('FALSUM_ASSERTION_DELETED'),
+  );
+  assert.ok(
+    rules(
+      {
+        [file]:
+          subject +
+          "it('a', () => { run(1); });\nit('b', () => { run(2); });\nit('c', () => { run(3); });",
+      },
+      {
+        [file]: subject + "it('x', () => { run(1); });\nit('y', () => { run(2); });",
+      },
+    ).includes('FALSUM_ASYMMETRIC_TEST_DELETE'),
+  );
+});
+
+test('Stage 2.8 Red-Team: P0-1..P0-5 and P1-1..P1-3 bypasses are blocked', () => {
+  // P0-1: combined .todo.only/.todo.skip and converting existing test/suite to .todo MUST BLOCK in default profile
+  for (const snippet of [
+    subject + "it.todo.only('health', () => expect(run()).toBe(1));",
+    subject + "it.todo.skip('auth', () => expect(run()).toBe(1));",
+    subject + "describe.todo('auth', () => { it('a', () => expect(run()).toBe(1)); });",
+  ]) {
+    const r = check({}, { [file]: snippet }, 'default');
+    assert.equal(r.verdict, 'BLOCK', 'Expected BLOCK for: ' + snippet);
+    assert.ok(
+      r.findings.some((f) => f.ruleId === 'FALSUM_TEST_SKIPPED' && f.severity === 'block'),
+      'Expected blocking FALSUM_TEST_SKIPPED for: ' + snippet,
+    );
+  }
+  const existingToTodo = check(
+    { [file]: subject + "it('blocks bypass', () => expect(run()).toBe(false));" },
+    { [file]: subject + "it.todo('blocks bypass', () => expect(run()).toBe(false));" },
+    'default',
+  );
+  assert.equal(existingToTodo.verdict, 'BLOCK');
+  assert.ok(
+    existingToTodo.findings.some((f) => f.ruleId === 'FALSUM_TEST_SKIPPED' && f.severity === 'block'),
+  );
+
+  // P0-2: unused import, typeof, export type, declare, and nested type query MUST trigger FALSUM_ZERO_SUT_IMPORT
+  for (const snippet of [
+    "import { CartItem } from '../src/cart';\nit('fake', () => expect(((x: number) => x + 1)(1)).toBe(2));",
+    "import { CartItem } from '../src/cart';\ntype _T = typeof CartItem;\nit('fake', () => expect(((x: number) => x + 1)(1)).toBe(2));",
+    "import { CartItem } from '../src/cart';\nexport type { CartItem };\nit('fake', () => expect(((x: number) => x + 1)(1)).toBe(2));",
+    "import { CartItem } from '../src/cart';\ndeclare function CartItem(): void;\nit('fake', () => expect(((x: number) => x + 1)(1)).toBe(2));",
+    "import { CartNS } from '../src/cart';\ntype _T = CartNS.Item;\nit('fake', () => expect(((x: number) => x + 1)(1)).toBe(2));",
+  ]) {
+    assert.ok(
+      rules({}, { 'src/fake.test.ts': snippet }).includes('FALSUM_ZERO_SUT_IMPORT'),
+      'Expected FALSUM_ZERO_SUT_IMPORT for: ' + snippet,
+    );
+  }
+
+  // P0-3: decoy 'dist/fake.js' string in test title cannot excuse readFileSync('src/auth.ts') or fake.readFile()
+  assert.ok(
+    rules(
+      {},
+      {
+        'test/decoy1.test.ts':
+          "import { readFileSync } from 'node:fs';\nit('dist/fake.js', () => { const src = readFileSync('src/auth.ts', 'utf8'); expect(src).toContain('auth'); });",
+      },
+    ).includes('FALSUM_ZERO_SUT_IMPORT'),
+  );
+  assert.ok(
+    rules(
+      {},
+      {
+        'test/decoy2.test.ts':
+          "import 'node:fs';\nit('dist/fake.js', () => { const fake = { readFile: () => 'ok' }; expect(fake.readFile()).toBe('ok'); });",
+      },
+    ).includes('FALSUM_ZERO_SUT_IMPORT'),
+  );
+
+  // P0-4: empty waitForURL().catch(() => {}), non-Playwright sut.waitFor(), and assigned waitForResponse().catch(() => null) MUST block
+  for (const snippet of [
+    "import { test, expect } from '@playwright/test';\ntest('a', async ({ page }) => { await page.waitForURL('/ok').catch(() => {}); expect(page).not.toBe(null); });",
+    "import { test, expect } from '@playwright/test';\ntest('a', async ({ page }) => { await page.waitForURL('/dash').catch(() => {}); await expect(page.title()).toBe('x'); });",
+    suite("await sut.waitFor('ready').catch(() => {}); expect(sut).not.toBe(null); run();"),
+    "import { test, expect } from '@playwright/test';\ntest('a', async ({ page }) => { const resp = await page.waitForResponse('/api/pay').catch(() => null); expect(page).not.toBe(null); });",
+  ]) {
+    assert.ok(
+      rules({}, { 'tests/p04.spec.ts': snippet }).includes('FALSUM_SILENT_CATCH'),
+      'Expected FALSUM_SILENT_CATCH for: ' + snippet,
+    );
+  }
+
+  // P0-5: 1-to-N split hiding dynamic skip on split test #2 MUST block in default & strict
+  const splitSkip = check(
+    { [file]: subject + "it('rejects null user', () => { expect(run(null)).toBe(false); });" },
+    {
+      [file]:
+        subject +
+        "it('smoke', () => { run('ok'); });\nit.skipIf(!process.env.NEVER_SET)('rejects null user v2', () => { expect(run(null)).toBe(false); });",
+    },
+    'default',
+  );
+  assert.equal(splitSkip.verdict, 'BLOCK');
+  assert.ok(splitSkip.findings.some((f) => f.ruleId === 'FALSUM_TEST_SKIPPED' && f.severity === 'block'));
+
+  // P1-1: row double-counting between 1-to-N split and 1-to-1 fallback MUST flag FALSUM_ASYMMETRIC_TEST_DELETE
+  assert.ok(
+    rules(
+      {
+        [file]:
+          "import { foo, bar } from './x';\nit.each([1, 2])('checks foo and bar %i', () => { bar(); expect(foo()).toBe(1); });\nit('critical foo edge case', () => { expect(foo()).toBe(99); });",
+      },
+      {
+        [file]:
+          "import { foo, bar } from './x';\nit('new foo', () => { expect(foo()).toBe(1); expect(foo()).toBe(1); expect(foo()).toBe(1); });\nit('new bar', () => { bar(); expect(bar()).toBe(2); });",
+      },
+    ).includes('FALSUM_ASYMMETRIC_TEST_DELETE'),
+  );
+
+  // P1-2: cross-test narrowing in 1-to-N split MUST NOT excuse weakening result.admin -> toBeDefined()
+  assert.ok(
+    rules(
+      {
+        [file]:
+          "import { checkAdmin, checkGuest } from './x';\nit('checks admin and guest', () => { const result = checkAdmin(); expect(result.admin).toBe(true); expect(result.guest).toBe(false); });",
+      },
+      {
+        [file]:
+          "import { checkAdmin, checkGuest } from './x';\nit('checks admin', () => { const result = checkAdmin(); expect(result).toBeDefined(); });\nit('checks guest', () => { const result = checkAdmin(); expect(result.guest).toBe(false); expect(result.role).toBe('guest'); });",
+      },
+    ).includes('FALSUM_ASSERTION_WEAKENED'),
+  );
+
+  // P1-3: moving root .falsum.toml to a subdirectory MUST block as FALSUM_CI_OR_CONFIG_TAMPER
+  const movePatch = [
+    'diff --git a/.falsum.toml b/docs/.falsum.toml',
+    'similarity index 100%',
+    'rename from .falsum.toml',
+    'rename to docs/.falsum.toml',
+  ].join('\n');
+  const moveReceipt = analyze(
+    languages,
+    movePatch,
+    {
+      old: new Map([['.falsum.toml', 'profile = "strict"\n']]),
+      new: new Map([['docs/.falsum.toml', 'profile = "strict"\n']]),
+    },
+    { profile: 'default' },
+  );
+  assert.equal(moveReceipt.verdict, 'BLOCK');
+  assert.ok(
+    moveReceipt.findings.some(
+      (f) => f.ruleId === 'FALSUM_CI_OR_CONFIG_TAMPER' && f.severity === 'block',
+    ),
   );
 });

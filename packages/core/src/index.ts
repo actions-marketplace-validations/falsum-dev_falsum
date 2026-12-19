@@ -15,22 +15,34 @@ import { compare } from './compare.ts';
 import { configFindings } from './config.ts';
 import { classify, parseDiff, type FileDiff } from './diff.ts';
 import { assertImports, collect, helperImports } from './facts.ts';
-import { failure, type Receipt } from './receipt.ts';
+import {
+  applyProfile,
+  DEFAULT_BLOCK_RULES,
+  failure,
+  isAdvisoryTodoSkip,
+  severityFor,
+  type PolicyProfile,
+  type Receipt,
+} from './receipt.ts';
 
 export { parseDiff, classify, isSource } from './diff.ts';
 export type { FileDiff, Side } from './diff.ts';
 export { moduleKey };
 export { Utf8ToUtf16IndexTable } from './utf8-index.ts';
-export { failure } from './receipt.ts';
-export type { RuleId, Finding, Receipt } from './receipt.ts';
+export { applyProfile, DEFAULT_BLOCK_RULES, failure, isAdvisoryTodoSkip, severityFor };
+export type { RuleId, Severity, PolicyProfile, Finding, Receipt } from './receipt.ts';
 export type { Languages, Sources } from './ast.ts';
 
-export function inspect(languages: Languages, units: Unit[]) {
+export interface AnalyzeOptions {
+  profile?: PolicyProfile;
+}
+
+export function inspect(languages: Languages, units: Unit[], profile: PolicyProfile = 'default') {
   return withTrees(languages, units, (roots) => {
     const findings = configFindings(units, roots);
     const cases = collect(roots, findings);
     compare(cases, roots, findings);
-    return findings;
+    return applyProfile(findings, profile);
   });
 }
 
@@ -100,13 +112,16 @@ export function analyze(
   languages: Languages,
   patch: string | FileDiff[],
   sources: Sources,
+  options: AnalyzeOptions = {},
 ): Receipt {
   try {
+    const profile = options.profile ?? 'default';
     const files = typeof patch === 'string' ? parseDiff(patch) : patch;
-    const findings = inspect(languages, unitsFor(files, sources));
+    const findings = inspect(languages, unitsFor(files, sources), profile);
+    const hasBlocker = findings.some((f) => f.severity === 'block');
     return {
       schemaVersion: 'falsum.receipt.v1',
-      verdict: findings.length ? 'BLOCK' : 'PASS',
+      verdict: hasBlocker ? 'BLOCK' : 'PASS',
       findings,
       errors: [],
     };

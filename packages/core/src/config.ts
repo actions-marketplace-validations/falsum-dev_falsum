@@ -3,7 +3,7 @@ import { parse } from 'smol-toml';
 import { changed, children, descendants, field, line, literal, unwrap, type Unit } from './ast.ts';
 import { evalConstBool } from './assertions.ts';
 import { classify } from './diff.ts';
-import type { Finding } from './receipt.ts';
+import { severityFor, type Finding } from './receipt.ts';
 
 const THRESHOLD_KEYS = new Set([
   'lines',
@@ -125,10 +125,16 @@ function isBlanketOrTestEslintDisable(commentText: string): boolean {
 
 function validateFalsumToml(data: Record<string, unknown>) {
   for (const key of Object.keys(data)) {
-    if (!['ignore', 'replay', 'command', 'timeoutMs'].includes(key))
+    if (!['ignore', 'replay', 'command', 'timeoutMs', 'profile'].includes(key))
       throw new Error('Unknown .falsum.toml option: ' + key);
   }
-  const { ignore = [], replay = true, command = ['npm', 'test'], timeoutMs = 30000 } = data;
+  const {
+    ignore = [],
+    replay = true,
+    command = ['npm', 'test'],
+    timeoutMs = 30000,
+    profile = 'default',
+  } = data;
   const strings = (v: unknown): v is string[] =>
     Array.isArray(v) && v.every((x) => typeof x === 'string' && x.length > 0 && !x.includes('\0'));
   if (
@@ -139,7 +145,8 @@ function validateFalsumToml(data: Record<string, unknown>) {
     typeof timeoutMs !== 'number' ||
     !Number.isSafeInteger(timeoutMs) ||
     timeoutMs < 1 ||
-    timeoutMs > 2147483647
+    timeoutMs > 2147483647 ||
+    (profile !== 'default' && profile !== 'strict')
   ) {
     throw new Error('Invalid .falsum.toml policy');
   }
@@ -228,11 +235,13 @@ export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[]
   const seenNewGroups = new Set<string>();
 
   function report(u: Unit, row: number, reason: string) {
+    const ruleId = 'FALSUM_CI_OR_CONFIG_TAMPER' as const;
     findings.push({
       file: u.path,
       side: u.side,
       line: row,
-      ruleId: 'FALSUM_CI_OR_CONFIG_TAMPER',
+      ruleId,
+      severity: severityFor({ ruleId, reason }),
       reason,
     });
   }
@@ -289,6 +298,11 @@ export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[]
 
     const lowerPath = u.path.toLowerCase();
 
+    // Moving root `.falsum.toml` to a subdirectory disables pinned repo policy
+    if (u.side === 'old' && lowerPath === '.falsum.toml' && u.group.toLowerCase() !== '.falsum.toml') {
+      report(u, 1, 'Moved root .falsum.toml policy file');
+    }
+
     if (u.complete && lowerPath.endsWith('.falsum.toml')) {
       const policy = parse(u.source) as Record<string, unknown>;
       validateFalsumToml(policy);
@@ -306,6 +320,7 @@ export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[]
         const cmdStr = key === 'command' && Array.isArray(v) ? v.join(' ') : '';
         if (
           v === false ||
+          (key === 'profile' && base === '"strict"' && v === 'default') ||
           (key === 'ignore' &&
             Array.isArray(v) &&
             v.some((p) => !(JSON.parse(base ?? '[]') as unknown[]).includes(p))) ||
@@ -501,11 +516,16 @@ export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[]
     }
   }
 
-  for (const [, { u, row, keyPath }] of settings) {
+  for (const [, { u, row, keyPath, value }] of settings) {
     const leaf = keyPath.split('.').at(-1)!;
     const fileRemoved = !seenNewGroups.has(u.group);
     if (u.path.toLowerCase().endsWith('.falsum.toml')) {
-      if (fileRemoved || keyPath === 'command' || keyPath === 'timeoutMs') {
+      if (
+        fileRemoved ||
+        keyPath === 'command' ||
+        keyPath === 'timeoutMs' ||
+        (keyPath === 'profile' && value === '"strict"')
+      ) {
         report(u, row, 'Removed policy or test command: ' + keyPath);
       }
     } else if (keyPath === 'scripts.test' || keyPath.startsWith('scripts.test:')) {

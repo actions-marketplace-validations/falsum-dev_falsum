@@ -8,6 +8,7 @@ import {
   moduleKey,
   parseDiff,
   type FileDiff,
+  type PolicyProfile,
   type Receipt,
 } from '@falsum/core';
 import { blobs, git, grammars, paths, replay } from '@falsum/replay';
@@ -16,9 +17,15 @@ import type { Revision } from './repository.ts';
 function policy(text: string) {
   const data = parse(text);
   for (const key of Object.keys(data))
-    if (!['ignore', 'replay', 'command', 'timeoutMs'].includes(key))
+    if (!['ignore', 'replay', 'command', 'timeoutMs', 'profile'].includes(key))
       throw new Error('Unknown .falsum.toml option: ' + key);
-  const { ignore = [], replay = true, command = ['npm', 'test'], timeoutMs = 30000 } = data;
+  const {
+    ignore = [],
+    replay = true,
+    command = ['npm', 'test'],
+    timeoutMs = 30000,
+    profile = 'default',
+  } = data;
   function strings(value: unknown): value is string[] {
     return (
       Array.isArray(value) &&
@@ -33,10 +40,11 @@ function policy(text: string) {
     typeof timeoutMs !== 'number' ||
     !Number.isSafeInteger(timeoutMs) ||
     timeoutMs < 1 ||
-    timeoutMs > 2147483647
+    timeoutMs > 2147483647 ||
+    (profile !== 'default' && profile !== 'strict')
   )
     throw new Error('Invalid .falsum.toml policy');
-  return { ignore, replay, command, timeoutMs };
+  return { ignore, replay, command, timeoutMs, profile: profile as PolicyProfile };
 }
 
 function isPureDocumentationPath(path: string): boolean {
@@ -116,13 +124,14 @@ function candidateCallers(cwd: string, ancestor: string, unchangedTests: string[
 export interface CheckOptions {
   noReplay?: boolean;
   hook?: boolean;
+  strict?: boolean;
 }
 
 export async function check(
   { cwd, ancestor, tip, dependencyRoot = cwd }: Revision,
   options: boolean | CheckOptions = false,
 ): Promise<Receipt> {
-  const { noReplay = false, hook = false } =
+  const { noReplay = false, hook = false, strict = false } =
     typeof options === 'boolean' ? { noReplay: options } : options;
   const basePaths = paths(cwd, ancestor);
   const config = '.falsum.toml';
@@ -191,7 +200,8 @@ export async function check(
     for (const [path, blob] of blobs(cwd, old ? ancestor : tip, helpers))
       sources[side].set(path, blob);
   }
-  const result = analyze(languages, changes, sources);
+  const effectiveProfile: PolicyProfile = strict || pinned.profile === 'strict' ? 'strict' : 'default';
+  const result = analyze(languages, changes, sources, { profile: effectiveProfile });
   if (result.verdict !== 'PASS' || noReplay || !pinned.replay) return result;
   if (hook && !hasReplayRelevantChanges(allChanges)) {
     result.replay = { verdict: 'SKIPPED', reason: 'No code or config changes to replay' };

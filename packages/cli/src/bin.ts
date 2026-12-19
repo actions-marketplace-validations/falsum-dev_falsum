@@ -48,6 +48,7 @@ function compactError(message: string): string {
 function describe(result: Receipt): string {
   const lines = result.findings.map(
     (f) =>
+      (f.severity === 'warn' ? '[warn] ' : '') +
       f.file + ':' + f.line + ' ' + f.ruleId + ' ' + f.reason + (f.side === 'old' ? ' [base]' : ''),
   );
   if (result.replay?.verdict === 'CONTRACT_DRIFT')
@@ -63,16 +64,18 @@ async function execute(payload: HookPayload): Promise<Receipt> {
     if (!cursor && target !== 'claude-code')
       throw new Error('Expected hook claude-code or hook cursor');
   } else if (command !== 'check')
-    throw new Error('Usage: falsum check [--base <ref>] [--json] [--no-replay]');
+    throw new Error('Usage: falsum check [--base <ref>] [--json] [--no-replay] [--strict]');
   let base = 'main',
-    noReplay = false;
+    noReplay = false,
+    strict = false;
   while (options.length) {
     const option = options.shift();
     if (option === '--base') {
       const value = options.shift();
       if (!value || value.startsWith('-')) throw new Error('Expected a Git ref after --base');
       base = value;
-    } else if (!hook && option === '--no-replay') noReplay = true;
+    } else if (option === '--strict') strict = true;
+    else if (!hook && option === '--no-replay') noReplay = true;
     else if (hook || option !== '--json') throw new Error('Unknown option: ' + option);
   }
 
@@ -86,7 +89,7 @@ async function execute(payload: HookPayload): Promise<Receipt> {
     };
     let firstInfra: Receipt | undefined;
     for (const revision of snapshots) {
-      last = await check(revision, { noReplay, hook });
+      last = await check(revision, { noReplay, hook, strict });
       if (last.verdict === 'BLOCK') return last;
       if (last.verdict === 'INFRA_ERROR' && !firstInfra) firstInfra = last;
     }
@@ -112,7 +115,7 @@ if (cursor) {
   console.log(JSON.stringify(status ? { followup_message: describe(result) } : {}));
 } else {
   if (json) console.log(JSON.stringify(result));
-  else if (status) console.error(describe(result));
+  else if (status || (!hook && result.findings.length > 0)) console.error(describe(result));
   // Claude Code Stop hook loop-breaker: stop infinite retries on unfixable INFRA_ERROR
   // while ALWAYS blocking real cheats and CONTRACT_DRIFT even when stop_hook_active is true.
   const stopInfraLoop = hook && result.verdict === 'INFRA_ERROR' && payload.stop_hook_active === true;

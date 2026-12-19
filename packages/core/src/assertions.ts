@@ -36,6 +36,26 @@ const CLEANUP_METHODS = new Set([
   'cancel',
 ]);
 
+const WAIT_METHODS = new Set([
+  'waitForURL',
+  'waitForNavigation',
+  'waitForSelector',
+  'waitForLoadState',
+]);
+
+const PLAYWRIGHT_STATE_MATCHERS = new Set([
+  'toHaveURL',
+  'toBeVisible',
+  'toHaveText',
+  'toContainText',
+  'toHaveValue',
+  'toHaveAttribute',
+  'toHaveCount',
+  'toBeHidden',
+  'toBeEnabled',
+  'toBeDisabled',
+]);
+
 const ASSERT_METHODS = new Set([
   'assert',
   'ok',
@@ -756,6 +776,36 @@ function directAssignedTarget(call: Node): { stmt: Node; name: string } | undefi
   return undefined;
 }
 
+function hasPlaywrightWaitPostAssertion(
+  anchor: Node,
+  receiver: string,
+  assertBindings?: ReadonlyMap<string, string>,
+): boolean {
+  let next = anchor.nextNamedSibling;
+  let inspected = 0;
+  while (next && inspected < 4) {
+    if (next.type === 'comment') {
+      next = next.nextNamedSibling;
+      continue;
+    }
+    inspected += 1;
+    const post = directCall(next);
+    const check = post && assertion(post, assertBindings);
+    if (
+      check &&
+      check.positive &&
+      !check.weak &&
+      !check.identity &&
+      PLAYWRIGHT_STATE_MATCHERS.has(check.matcher) &&
+      (check.target === receiver || check.target.startsWith(receiver + '.'))
+    ) {
+      return true;
+    }
+    next = next.nextNamedSibling;
+  }
+  return false;
+}
+
 export function silentCatch(
   n: Node,
   callback?: Node,
@@ -862,6 +912,34 @@ export function silentPromiseCatch(
     return false;
   if (isInsideNamedNonTestHelper(call, callback)) return false;
   if (isNonTestFile && !callback) return false;
+
+  // Playwright navigation/DOM wait helpers with a real recovery action (e.g.
+  // `await page.waitForURL(...).catch(() => { page.goto(...); })`) followed immediately by a
+  // positive Playwright state assertion (`expect(page).toHaveURL(...)`) are safe.
+  // Empty catches and assigned return values still fall through to strict checks.
+  const hasCatchAction =
+    body.type === 'statement_block'
+      ? descendants(body, 'call_expression').length > 0
+      : body.type === 'call_expression';
+  if (
+    hasCatchAction &&
+    !directAssignedTarget(call) &&
+    targetCalls.length > 0 &&
+    targetCalls.every((c) => WAIT_METHODS.has(chain(c).at(-1)!))
+  ) {
+    const waitReceiver = obj ? chain(obj)[0] : undefined;
+    let waitAnchor: Node | null = call;
+    while (waitAnchor && waitAnchor.parent && waitAnchor.parent.type !== 'statement_block') {
+      waitAnchor = waitAnchor.parent;
+    }
+    if (
+      waitReceiver &&
+      waitAnchor &&
+      hasPlaywrightWaitPostAssertion(waitAnchor, waitReceiver, assertBindings)
+    ) {
+      return false;
+    }
+  }
 
   // Expression-bodied arrow: `.catch(e => e)` or `.catch(() => [])` directly assigned to a variable asserted strictly later
   if (body.type !== 'statement_block') {

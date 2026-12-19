@@ -8,23 +8,32 @@ with Node from a trusted checkout of Falsum.
 ```sh
 falsum check --base origin/main
 falsum check --base origin/main --json
+falsum check --base origin/main --strict
 falsum check --no-replay
 ```
 
 `check` compares the merge base with committed HEAD. The default base is
 `main`. Fetch the target branch and its history before running in CI.
-A green check is quiet. Findings use `file:line ruleId reason` on stderr.
+A green check with zero findings is quiet. Findings use `file:line ruleId reason`
+on stderr (non-blocking warnings are prefixed with `[warn] `).
 The `[base]` suffix locates removed code. JSON mode writes one
 `falsum.receipt.v1` object to stdout.
 
 | Exit | Meaning |
 | --- | --- |
-| 0 | Enabled checks passed |
-| 1 | Tier-A finding or CONTRACT_DRIFT |
-| 2 | INFRA_ERROR, including invalid policy, missing refs, parse or runner failure |
+| 0 | No blocking findings and replay passed (advisory `[warn]` findings may still be printed) |
+| 1 | Blocking static finding (`severity: "block"`) or `CONTRACT_DRIFT` |
+| 2 | `INFRA_ERROR`, including invalid policy, missing refs, parse or runner failure |
 
-Layer 1 blocks immediately on a finding. Replay runs on a clean Layer 1
-unless disabled by the base policy or `check --no-replay`. When the merge
+### Two-Tier Policy Profiles (`default` vs `strict`)
+
+- **`default` (recommended for CI & hooks):**
+  - **Hard blockers (`severity: "block"`, exit `1`):** deterministic anti-cheat rules (`FALSUM_TEST_SKIPPED` excluding `test.todo`, `FALSUM_TAUTOLOGY`, `FALSUM_MOCK_BYPASS`, `FALSUM_CI_OR_CONFIG_TAMPER`, `FALSUM_SILENT_CATCH`, `FALSUM_ZERO_SUT_IMPORT`) plus Engine 2 `CONTRACT_DRIFT`.
+  - **Advisory warnings (`severity: "warn"`, exit `0`):** diff-heuristic rules (`FALSUM_ASSERTION_DELETED`, `FALSUM_ASYMMETRIC_TEST_DELETE`, `FALSUM_ASSERTION_WEAKENED`, `test.todo`). Replay still runs automatically on warning-only PRs and upgrades to `BLOCK` (`CONTRACT_DRIFT`) if base tests fail against HEAD.
+- **`strict` (`--strict` or `profile = "strict"` in `.falsum.toml`):** promotes every rule (including diff heuristics and `test.todo`) to `severity: "block"`.
+
+Layer 1 blocks immediately on a `severity: "block"` finding. Replay runs whenever
+Layer 1 verdict is `PASS` unless disabled by the base policy or `check --no-replay`. When the merge
 base contains no test files yet (greenfield / first tests), replay reports
 `SKIPPED` while Layer 1 still enforces static checks. See
 [replay](../replay/README.md) for dependencies, runner output and isolation
@@ -37,6 +46,7 @@ change the running policy. Unknown keys or invalid values there fail closed.
 The defaults are shown below.
 
 ```toml
+profile = "default" # "default" | "strict"
 ignore = []
 replay = true
 command = ["npm", "test"]

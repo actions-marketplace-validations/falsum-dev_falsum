@@ -84,6 +84,13 @@ const TEST_FRAMEWORKS = new Set([
   'happy-dom',
   'jsdom',
   'expect',
+  'react',
+  'react-dom',
+  'react-test-renderer',
+  'preact',
+  'vue',
+  'svelte',
+  'solid-js',
 ]);
 
 const TEST_FRAMEWORK_PREFIXES = [
@@ -96,6 +103,9 @@ const TEST_FRAMEWORK_PREFIXES = [
   'msw/',
   'vitest/',
   'jest/',
+  'react-dom/',
+  'react/',
+  'preact/',
 ];
 
 export function children(n?: Node | null): Node[] {
@@ -175,6 +185,7 @@ export function isLocalAlias(spec: string): boolean {
     spec.startsWith('@/') ||
     spec.startsWith('~/') ||
     spec.startsWith('$lib/') ||
+    spec.startsWith('$app/') ||
     spec.startsWith('#') ||
     spec.startsWith('src/')
   );
@@ -193,7 +204,14 @@ export function resolveLocal(path: string, spec: string): string | undefined {
   const segments = relative ? path.split('/').slice(0, -1) : [];
   for (const part of spec.split('/')) {
     if (part === '..') segments.pop();
-    else if (part && part !== '.' && part !== '@' && part !== '~' && part !== '$lib')
+    else if (
+      part &&
+      part !== '.' &&
+      part !== '@' &&
+      part !== '~' &&
+      part !== '$lib' &&
+      part !== '$app'
+    )
       segments.push(part.startsWith('#') ? part.slice(1) : part);
   }
   return moduleKey(segments.join('/'));

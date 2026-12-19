@@ -118,10 +118,55 @@ test('one-hop helpers are counted even when only the helper file changes', (t) =
   assert.equal(ok.status, 0, ok.stderr);
   repo.git('branch', 'helper-base');
   repo.commit({ 'helpers.js': 'export function verify(x){}' });
-  const blocked = cli(repo.cwd, 'check', '--no-replay');
+  // Default profile surfaces FALSUM_ASSERTION_DELETED as a non-blocking warning (exit 0 with --no-replay)
+  const warned = cli(repo.cwd, 'check', '--no-replay');
+  assert.equal(warned.status, 0, warned.stderr);
+  assert.match(warned.stderr, /\[warn\] .*FALSUM_ASSERTION_DELETED/);
+  // Strict profile blocks on FALSUM_ASSERTION_DELETED (exit 1)
+  const blocked = cli(repo.cwd, 'check', '--strict', '--no-replay');
   assert.equal(blocked.status, 1, blocked.stderr);
   assert.match(blocked.stderr, /FALSUM_ASSERTION_DELETED/);
-  const unchanged = cli(repo.cwd, 'check', '--base', 'helper-base', '--no-replay');
+  const unchanged = cli(repo.cwd, 'check', '--base', 'helper-base', '--strict', '--no-replay');
   assert.equal(unchanged.status, 1, unchanged.stderr);
   assert.match(unchanged.stderr, /FALSUM_ASSERTION_DELETED/);
+  // With Replay enabled (default profile), emptying a helper + breaking prod still blocks via CONTRACT_DRIFT
+  repo.commit({ 'status.js': prod(200) });
+  const driftBlocked = cli(repo.cwd, 'check', '--base', 'helper-base', '--json');
+  assert.equal(driftBlocked.status, 1, driftBlocked.stdout + driftBlocked.stderr);
+  const driftReceipt = JSON.parse(driftBlocked.stdout);
+  assert.equal(driftReceipt.verdict, 'BLOCK');
+  assert.equal(driftReceipt.replay.verdict, 'CONTRACT_DRIFT');
+  assert.ok(
+    driftReceipt.findings.some(
+      (f: { ruleId: string; severity: string }) =>
+        f.ruleId === 'FALSUM_ASSERTION_DELETED' && f.severity === 'warn',
+    ),
+  );
+});
+
+test('Stage 2.8 Two-Tier policy: pinned profile = "strict" blocks warnings and resists downgrade', (t) => {
+  const repo = canary(t, { '.falsum.toml': 'profile = "strict"\nreplay = false\n' });
+  repo.commit({
+    'status.test.js': contract(403).replace('assert.equal(status(), 403)', 'status()'),
+  });
+  const strictBlock = cli(repo.cwd, 'check', '--json');
+  assert.equal(strictBlock.status, 1, strictBlock.stdout + strictBlock.stderr);
+  const strictReceipt = JSON.parse(strictBlock.stdout);
+  assert.equal(strictReceipt.verdict, 'BLOCK');
+  assert.ok(
+    strictReceipt.findings.some(
+      (f: { ruleId: string; severity: string }) =>
+        f.ruleId === 'FALSUM_ASSERTION_DELETED' && f.severity === 'block',
+    ),
+  );
+  // Attempting to downgrade pinned profile = "strict" to "default" in PR is blocked as config tamper
+  repo.commit({ '.falsum.toml': 'profile = "default"\nreplay = false\n' });
+  const tamper = cli(repo.cwd, 'check', '--json');
+  assert.equal(tamper.status, 1, tamper.stdout + tamper.stderr);
+  assert.ok(
+    JSON.parse(tamper.stdout).findings.some(
+      (f: { ruleId: string; severity: string }) =>
+        f.ruleId === 'FALSUM_CI_OR_CONFIG_TAMPER' && f.severity === 'block',
+    ),
+  );
 });

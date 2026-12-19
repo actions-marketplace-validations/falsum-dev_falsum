@@ -25,7 +25,7 @@ import {
   type Assertion,
 } from './assertions.ts';
 import { classify, isSource } from './diff.ts';
-import type { Finding, RuleId } from './receipt.ts';
+import { severityFor, type Finding, type RuleId } from './receipt.ts';
 
 export interface Case {
   u: Unit;
@@ -93,7 +93,14 @@ const GENERIC_TEST_TOKENS = new Set([
 ]);
 
 export function finding(u: Unit, n: Node, ruleId: RuleId, reason: string): Finding {
-  return { ruleId, file: u.path, line: line(u, n), side: u.side, reason };
+  return {
+    ruleId,
+    severity: severityFor({ ruleId, reason }),
+    file: u.path,
+    line: line(u, n),
+    side: u.side,
+    reason,
+  };
 }
 
 function runtimeImports(root: Node) {
@@ -161,6 +168,179 @@ export function assertImports(root: Node): Map<string, string> {
 
 export function helperImports(root: Node, path: string): string[] {
   return [...runtimeImports(root).keys()].flatMap((spec) => resolveLocal(path, spec) ?? []);
+}
+
+const NON_RUNTIME_ANCESTORS = new Set([
+  'import_statement',
+  'type_query',
+  'type_annotation',
+  'type_alias_declaration',
+  'interface_declaration',
+  'nested_type_identifier',
+  'generic_type',
+  'type_arguments',
+  'ambient_declaration',
+]);
+
+function runtimeValueIdentifiers(root: Node): Set<string> {
+  const runtime = new Set<string>();
+  for (const id of descendants(root, ['identifier', 'shorthand_property_identifier'])) {
+    const parent = id.parent;
+    if (
+      (parent?.type === 'variable_declarator' && field(parent, 'name')?.id === id.id) ||
+      (parent?.type === 'function_declaration' && field(parent, 'name')?.id === id.id) ||
+      (parent?.type === 'class_declaration' && field(parent, 'name')?.id === id.id) ||
+      (parent?.type === 'required_parameter' && field(parent, 'pattern')?.id === id.id) ||
+      (parent?.type === 'optional_parameter' && field(parent, 'pattern')?.id === id.id)
+    ) {
+      continue;
+    }
+    let nonRuntime = false;
+    for (let cur: Node | null = id, p = id.parent; p; cur = p, p = p.parent) {
+      if (NON_RUNTIME_ANCESTORS.has(p.type)) {
+        nonRuntime = true;
+        break;
+      }
+      if (
+        (p.type === 'export_statement' || p.type === 'export_specifier') &&
+        p.children.some((c) => c?.type === 'type')
+      ) {
+        nonRuntime = true;
+        break;
+      }
+      if (
+        (p.type === 'as_expression' || p.type === 'satisfies_expression') &&
+        field(p, 'type')?.id === cur.id
+      ) {
+        nonRuntime = true;
+        break;
+      }
+    }
+    if (!nonRuntime) runtime.add(id.text);
+  }
+  return runtime;
+}
+
+function isBuildArtifactPath(raw: string): boolean {
+  const norm = raw.replaceAll('\\', '/').toLowerCase();
+  const inBuildDir =
+    norm.startsWith('build/') ||
+    norm.startsWith('./build/') ||
+    norm.startsWith('../build/') ||
+    norm.includes('/build/') ||
+    norm.startsWith('dist/') ||
+    norm.startsWith('./dist/') ||
+    norm.startsWith('../dist/') ||
+    norm.includes('/dist/');
+  if (!inBuildDir) return false;
+  return ['.js', '.mjs', '.cjs', '.css', '.d.ts', '.d.mts', '.d.cts'].some((ext) =>
+    norm.endsWith(ext),
+  );
+}
+
+function resolveStaticStringsInNode(root: Node, expr: Node): string[] {
+  const out: string[] = [];
+  for (const s of descendants(expr, 'string')) out.push(literal(s));
+  if (expr.type === 'string') out.push(literal(expr));
+  for (const id of descendants(expr, 'identifier')) {
+    const decl = descendants(root, 'variable_declarator').find(
+      (n) => n.startIndex < expr.startIndex && field(n, 'name')?.text === id.text,
+    );
+    const val = decl && unwrap(field(decl, 'value'));
+    if (val?.type === 'string') out.push(literal(val));
+  }
+  if (expr.type === 'identifier') {
+    const decl = descendants(root, 'variable_declarator').find(
+      (n) => n.startIndex < expr.startIndex && field(n, 'name')?.text === expr.text,
+    );
+    const val = decl && unwrap(field(decl, 'value'));
+    if (val?.type === 'string') out.push(literal(val));
+  }
+  return out.filter(Boolean);
+}
+
+function readsBuildArtifact(
+  root: Node,
+  calls: Node[],
+  imports: ReturnType<typeof runtimeImports>,
+  hasStrictCheck: boolean,
+): boolean {
+  if (!hasStrictCheck) return false;
+  const fsSpecs = ['fs', 'node:fs', 'fs/promises', 'node:fs/promises'];
+  const directReadFns = new Set<string>();
+  const nsNames = new Set<string>();
+  for (const spec of fsSpecs) {
+    const bindings = imports.get(spec);
+    if (!bindings) continue;
+    for (const [localName, orig] of bindings) {
+      if (orig === 'readFileSync' || orig === 'readFile') directReadFns.add(localName);
+      if (orig === '*' || orig === 'default') nsNames.add(localName);
+    }
+  }
+  if (!directReadFns.size && !nsNames.size) return false;
+
+  const isFsReadCall = (c: Node) => {
+    const fnChain = chain(field(c, 'function'));
+    if (fnChain.length === 1 && directReadFns.has(fnChain[0]!)) return true;
+    if (
+      fnChain.length === 2 &&
+      nsNames.has(fnChain[0]!) &&
+      (fnChain[1] === 'readFileSync' || fnChain[1] === 'readFile')
+    ) {
+      return true;
+    }
+    if (
+      fnChain.length === 3 &&
+      nsNames.has(fnChain[0]!) &&
+      fnChain[1] === 'promises' &&
+      fnChain[2] === 'readFile'
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  const fsReadCalls = calls.filter(isFsReadCall);
+  if (!fsReadCalls.length) return false;
+
+  // Map local helper functions that invoke an fs read call so `readBuildFile('build/cjs/index.js')` resolves
+  const readHelpers = new Set<string>();
+  for (const f of descendants(root, ['function_declaration', 'arrow_function', 'function_expression'])) {
+    const nameNode =
+      field(f, 'name') ??
+      (f.parent?.type === 'variable_declarator' ? field(f.parent, 'name') : null);
+    if (!nameNode) continue;
+    if (fsReadCalls.some((c) => inside(f, c))) readHelpers.add(nameNode.text);
+  }
+
+  let verifiedArtifactPath = false;
+  for (const readCall of fsReadCalls) {
+    const pathArg = args(readCall)[0];
+    if (!pathArg) return false;
+    const directPaths = resolveStaticStringsInNode(root, pathArg);
+    if (directPaths.length > 0) {
+      if (!directPaths.some(isBuildArtifactPath)) return false;
+      verifiedArtifactPath = true;
+      continue;
+    }
+    // Check if the fs read call is inside a local helper whose callers pass build artifact paths
+    const enclosingHelper = [...readHelpers].find((name) =>
+      descendants(root, ['function_declaration', 'variable_declarator']).some((d) => {
+        const nm = field(d, 'name')?.text;
+        return nm === name && inside(d, readCall);
+      }),
+    );
+    if (!enclosingHelper) return false;
+    const helperCalls = calls.filter((c) => chain(field(c, 'function')).join('.') === enclosingHelper);
+    if (!helperCalls.length) return false;
+    for (const hc of helperCalls) {
+      const hArg = args(hc)[0];
+      const hPaths = hArg ? resolveStaticStringsInNode(root, hArg) : [];
+      if (!hPaths.length || !hPaths.some(isBuildArtifactPath)) return false;
+      verifiedArtifactPath = true;
+    }
+  }
+  return verifiedArtifactPath;
 }
 
 function executesLocalModule(
@@ -589,6 +769,7 @@ function localWrapperCallees(root: Node): Map<string, string[]> {
 
 interface SkipHistory {
   oldSkippedTitles: Map<string, Map<string, number>>;
+  oldActiveTitles: Map<string, Set<string>>;
   oldIfGuardedSkips: Map<string, number>;
   newIfGuardedSkips: Map<string, number>;
 }
@@ -755,6 +936,14 @@ function testDeclarations(
       (optionSkip !== undefined && !optionSkip.dynamic && changed(u, optionSkip.node));
 
     const titleText = literal(params[0]);
+    if (!disabled && u.side === 'old' && titleText) {
+      let active = history.oldActiveTitles.get(fk);
+      if (!active) {
+        active = new Set<string>();
+        history.oldActiveTitles.set(fk, active);
+      }
+      active.add(titleText);
+    }
     if (disabled && !isFocus && u.side === 'old') {
       if (titleText && headerOrOptionChanged) {
         let counts = history.oldSkippedTitles.get(fk);
@@ -792,12 +981,25 @@ function testDeclarations(
         }
       }
       if (!preExistingUnchangedSkip) {
+        const isPureNewTodo =
+          !isSuiteBlock &&
+          !isFocus &&
+          !name!.startsWith('x') &&
+          !name!.startsWith('f') &&
+          !optionSkip &&
+          path.at(-1) === 'todo' &&
+          !path.some((s) => ['only', 'skip', 'fixme', 'fail', 'fails', 'skipIf', 'runIf'].includes(s)) &&
+          !(titleText && history.oldActiveTitles.get(fk)?.has(titleText));
         findings.push(
           finding(
             u,
             c,
             'FALSUM_TEST_SKIPPED',
-            'Test exclusion or focus: ' + path.join('.') + (optionSkip ? ' ' + optionSkip.label : ''),
+            isPureNewTodo
+              ? 'Placeholder todo test: ' + path.join('.')
+              : 'Test exclusion or focus: ' +
+                  path.join('.') +
+                  (optionSkip ? ' ' + optionSkip.label : ''),
           ),
         );
       }
@@ -924,6 +1126,7 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
 
   const history: SkipHistory = {
     oldSkippedTitles: new Map(),
+    oldActiveTitles: new Map(),
     oldIfGuardedSkips: new Map(),
     newIfGuardedSkips: new Map(),
   };
@@ -948,10 +1151,18 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
     const importedLocalProdKeys = new Set<string>();
     let sut = false;
     let importsPlaywright = false;
+    const runtimeIds = u.complete ? runtimeValueIdentifiers(root) : undefined;
     for (const [spec, bindings] of imports) {
       if (spec === '@playwright/test' || spec === 'playwright' || spec === 'playwright-core') {
         importsPlaywright = true;
       }
+      // In complete files, imports with explicit bindings count as runtime SUT imports
+      // ONLY if at least one binding is referenced in runtime value position (not unused,
+      // type annotation, `typeof`, `export type`, or `declare`).
+      const hasRuntimeUse =
+        !runtimeIds ||
+        bindings.size === 0 ||
+        [...bindings.keys()].some((localName) => runtimeIds.has(localName));
       const key = resolveLocal(u.path, spec);
       if (key) {
         importedKeys.add(key);
@@ -962,7 +1173,7 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
           isEligibleHelper &&
           bindings.size > 0 &&
           [...bindings].every(([, orig]) => exported?.has(orig));
-        if (classify(key + '.ts') === 'prod' && !allBindingsAreHelpers) {
+        if (hasRuntimeUse && classify(key + '.ts') === 'prod' && !allBindingsAreHelpers) {
           sut = true;
           importedLocalProdKeys.add(key);
         }
@@ -974,7 +1185,7 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
               for (const [member, num] of exported) local.set(name + '.' + member, num);
           }
         }
-      } else if (!isTestFrameworkOrStdlib(spec)) {
+      } else if (hasRuntimeUse && !isTestFrameworkOrStdlib(spec)) {
         // Workspace package (e.g. @falsum/core, @acme/api) or runtime SUT module (e.g. "bun")
         sut = true;
       }
@@ -1108,14 +1319,21 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
       });
       const isExportedHelperModule =
         !testFile && !cases.length && descendants(root, 'export_statement').length > 0;
+      const hasStrictCheck =
+        outer.checks.some((a) => !a.weak && !a.identity) ||
+        cases.some((tc) => tc.checks.some((a) => !a.weak && !a.identity));
+      const onlyTodoStubs =
+        cases.length > 0 && cases.every((tc) => tc.disabled) && outer.checks.length === 0;
       if (
         u.added &&
         u.complete &&
         !sut &&
         !external &&
         !isExportedHelperModule &&
+        !onlyTodoStubs &&
         (testFile || cases.length || outer.checks.length) &&
-        !executesLocalModule(root, u.path, calls, imports)
+        !executesLocalModule(root, u.path, calls, imports) &&
+        !readsBuildArtifact(root, calls, imports, hasStrictCheck)
       ) {
         findings.push(
           finding(u, root, 'FALSUM_ZERO_SUT_IMPORT', 'New test imports no project implementation'),
