@@ -13,7 +13,9 @@
     "research/*"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit -p packages/core/tsconfig.json && tsc --noEmit -p research/stage1-recon/tsconfig.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p research/stage1-recon/tsconfig.json",
+    "test": "node --test \"packages/*/test/*.test.ts\" && npm run test:corpus",
+    "test:corpus": "node scripts/benchmark.ts",
     "verify:env": "node scripts/verify-env.ts",
     "corpus:validate": "node scripts/validate-corpus.ts",
     "recon:probe": "node research/stage1-recon/src/probe-schemas.ts",

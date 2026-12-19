@@ -1,11 +1,27 @@
-# `@falsum/core` (Pure Domain & AST Engine)
+# @falsum/core
 
-Zero-I/O hexagonal core of Falsum.
+The adapter initializes web-tree-sitter and supplies TypeScript and TSX languages.
+Use `analyze(languages, patch, {old, new})` with two maps of Git paths to full
+UTF-8 decoded blobs. Include changed source and configuration files and any
+unchanged local assertion helpers. A missing blob, mismatched hunk, bad syntax
+or parser failure produces an `INFRA_ERROR` receipt.
 
-## Strict Boundaries
-- **Allowed:** Pure TypeScript logic, `web-tree-sitter` WASM AST parsing, unified diff parsing, `Utf8ToUtf16IndexTable`, Tier-A/Tier-B integrity rules, `falsum.receipt.v1` schema.
-- **Forbidden:** `node:fs`, `node:child_process`, `git`, network calls, environment variables.
+`falsum.receipt.v1` has a verdict, findings and errors. A finding identifies
+the rule, path, old or new side, one-based line and reason. Web grammar indices
+are UTF-16. Only byte offsets from native sources require Utf8ToUtf16IndexTable.
 
-## Status
-- Stage 1 (Current): Golden corpus collection (`corpus/engine1-diffs/`) comes *before* rule implementation.
-- Stage 2 (Next): Implement `Utf8ToUtf16IndexTable` + unified diff parser + 8 Tier-A AST rules validated to Precision ≥ 92%, Recall ≥ 90% on real PR diffs.
+## Offline evaluation
+
+Run `npm run test:corpus` or `npm run test:corpus -- --verbose`.
+The harness measures whether there is any Tier-A evidence per PR. It separately
+reports extra or missing IDs. Every fixture participates. Infrastructure errors
+fail the run independently of precision and recall.
+
+The archive omits unchanged code and some hunks end mid-line. For incomplete
+inputs the harness probes for missing context, tries closed syntax windows and
+reports unframed changed rows. Only closed windows get a fresh strict parse
+and reach the nine rules. No fragment can authorize a PASS. The offline mock
+heuristic can infer an integration target from the imported path when the
+production diff is absent. Full analysis requires a changed production module.
+Unresolved imports, dynamic tables, hidden branches and generated test cases
+limit static coverage. Literal value updates require base-test replay.
