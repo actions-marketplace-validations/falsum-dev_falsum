@@ -1,0 +1,13 @@
+{
+  "name": "@falsum/replay",
+  "version": "0.1.0-alpha.0",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@falsum/core": "0.1.0-alpha.0"
+  }
+}
