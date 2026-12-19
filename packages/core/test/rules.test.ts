@@ -1436,3 +1436,412 @@ test('Stage 2.8 Red-Team: P0-1..P0-5 and P1-1..P1-3 bypasses are blocked', () =>
     ),
   );
 });
+
+test('Stage 2.9: mock stem precision, importActual, assertion-swallowing vs advisory catch, platform else-skip, and supertest HTTP', () => {
+  // 1. vi.importActual partial mock & distinct collaborator hook/child component mocks pass; exact SUT stem mock still blocks
+  assert.deepEqual(
+    rules(
+      {},
+      {
+        'src/AnyWidgetPlugin.test.tsx':
+          "import { LoadedSlot } from './AnyWidgetPlugin';\nvi.mock('./AnyWidgetPlugin', async () => { const orig = await vi.importActual('./AnyWidgetPlugin'); return { ...orig, helper: vi.fn() }; });\nit('renders', () => expect(LoadedSlot()).toBe(1));",
+      },
+    ),
+    [],
+  );
+  assert.deepEqual(
+    rules(
+      { 'src/hooks/useNftDetection.ts': 'export const useNftDetection = () => 1;' },
+      {
+        'src/hooks/useNftDetection.ts': 'export const useNftDetection = () => 2;',
+        'src/UI/NftGrid.test.tsx':
+          "import { NftGrid } from './NftGrid';\njest.mock('../hooks/useNftDetection', () => ({ useNftDetection: jest.fn() }));\nit('renders', () => expect(NftGrid()).toBe(1));",
+      },
+    ),
+    [],
+  );
+  assert.ok(
+    rules(
+      {},
+      {
+        'test/util/readline.test.ts':
+          "import { promptUser } from '../../src/util/readline';\njest.mock('../../src/util/readline', () => ({ promptUser: jest.fn() }));\nit('prompts', () => expect(promptUser()).toBe('ok'));",
+      },
+    ).includes('FALSUM_MOCK_BYPASS'),
+  );
+
+  // 2. Silent catch split: try wrapping expect() or zero-strict-assert test BLOCKS in default;
+  // assertion-less try/catch in a test with strict asserts warns in default & blocks in strict;
+  // fake-timers unhandled-rejection guard `p.catch(() => {})` before `expect(p).rejects` passes.
+  const blockTryAssert = check(
+    {},
+    { [file]: suite('try { expect(run()).toBe(1); } catch {} expect(run()).toBe(2);') },
+    'default',
+  );
+  assert.equal(blockTryAssert.verdict, 'BLOCK');
+  assert.ok(
+    blockTryAssert.findings.some((f) => f.ruleId === 'FALSUM_SILENT_CATCH' && f.severity === 'block'),
+  );
+
+  const blockZeroStrict = check({}, { [file]: suite('try { run(); } catch {}') }, 'default');
+  assert.equal(blockZeroStrict.verdict, 'BLOCK');
+  assert.ok(
+    blockZeroStrict.findings.some((f) => f.ruleId === 'FALSUM_SILENT_CATCH' && f.severity === 'block'),
+  );
+
+  const warnTryWithStrict = check(
+    {},
+    {
+      [file]: suite(
+        "try { await run(); } catch (err) { expect(err.message).toContain('Missing'); } expect(run.state).toBe('err');",
+      ),
+    },
+    'default',
+  );
+  assert.equal(warnTryWithStrict.verdict, 'PASS');
+  assert.ok(
+    warnTryWithStrict.findings.some((f) => f.ruleId === 'FALSUM_SILENT_CATCH' && f.severity === 'warn'),
+  );
+  assert.equal(
+    check(
+      {},
+      {
+        [file]: suite(
+          "try { await run(); } catch (err) { expect(err.message).toContain('Missing'); } expect(run.state).toBe('err');",
+        ),
+      },
+      'strict',
+    ).verdict,
+    'BLOCK',
+  );
+
+  assert.deepEqual(
+    rules(
+      {},
+      {
+        [file]: suite(
+          "const p = run(); p.catch(() => {}); await vi.runAllTimersAsync(); await expect(p).rejects.toThrow('boom');",
+        ),
+      },
+    ),
+    [],
+  );
+
+  // 3. Brand-new platform if/else skip guard passes; if (false) else skip still BLOCKS; editing existing dynamic skip passes unless changed to true
+  assert.deepEqual(
+    rules(
+      {},
+      {
+        [file]:
+          subject +
+          "if (isWindows) { describe('win', () => { it('works', () => expect(run()).toBe(1)); }); } else { test.skip('win only', () => {}); }",
+      },
+    ),
+    [],
+  );
+  assert.ok(
+    rules(
+      {},
+      {
+        [file]:
+          subject +
+          "if (false) { describe('win', () => { it('works', () => expect(run()).toBe(1)); }); } else { test.skip('win only', () => {}); }",
+      },
+    ).includes('FALSUM_TEST_SKIPPED'),
+  );
+  assert.ok(
+    rules(
+      { [file]: subject + "test.skip(flags['OLD'], 'msg'); it('a', () => expect(run()).toBe(1));" },
+      { [file]: subject + "test.skip(true, 'msg'); it('a', () => expect(run()).toBe(1));" },
+    ).includes('FALSUM_TEST_SKIPPED'),
+  );
+
+  // 4. Supertest HTTP integration spec with strict assertions passes; supertest with only tautology still flags ZERO_SUT_IMPORT
+  assert.deepEqual(
+    rules(
+      {},
+      {
+        'test/integration/api.integration-spec.ts':
+          "import request from 'supertest';\nit('isolates schema', async () => { const res = await request('http://localhost:3000').post('/graphql'); expect(res.status).toBe(200); });",
+      },
+    ),
+    [],
+  );
+  assert.ok(
+    rules(
+      {},
+      {
+        'test/integration/fake-api.integration-spec.ts':
+          "import request from 'supertest';\nit('fake', async () => { await request('http://localhost:3000').get('/'); expect(true).toBe(true); });",
+      },
+    ).includes('FALSUM_ZERO_SUT_IMPORT'),
+  );
+});
+
+test('Stage 2.9 Red-Team: all 10 P0 and 6 P1 bypasses are blocked in default profile', () => {
+  const mustBlock = (
+    oldFiles: Record<string, string>,
+    newFiles: Record<string, string>,
+    expectedRule: string,
+    profile: 'default' | 'strict' = 'default',
+  ) => {
+    const r = check(oldFiles, newFiles, profile);
+    assert.equal(r.verdict, 'BLOCK', `Expected BLOCK (${expectedRule}) in ${profile}, got ${r.verdict}: ${JSON.stringify(r.findings)}`);
+    assert.ok(
+      r.findings.some((f) => f.ruleId === expectedRule && f.severity === 'block'),
+      `Expected blocking finding ${expectedRule}, got ${JSON.stringify(r.findings)}`,
+    );
+  };
+
+  // P0-1: delegated assertion helper inside try {} or .catch() MUST block in default
+  mustBlock(
+    {},
+    {
+      [file]:
+        subject +
+        "const verify = (v: number) => expect(v).toBe(42);\nit('checks', () => { try { verify(run()); } catch {} });",
+    },
+    'FALSUM_SILENT_CATCH',
+  );
+  mustBlock(
+    {},
+    {
+      [file]:
+        subject +
+        "const verifyAsync = async () => expect(await run()).toBe(42);\nit('checks', async () => { await verifyAsync().catch(() => {}); });",
+    },
+    'FALSUM_SILENT_CATCH',
+  );
+
+  // P0-2: assertion ONLY inside catch without failure trap MUST block in default
+  mustBlock(
+    {},
+    {
+      [file]: suite("try { await run(); } catch (e) { expect(e.code).toBe(403); }"),
+    },
+    'FALSUM_SILENT_CATCH',
+  );
+  mustBlock(
+    {},
+    {
+      [file]: suite("await run().catch((e) => { expect(e.code).toBe(403); });"),
+    },
+    'FALSUM_SILENT_CATCH',
+  );
+
+  // P0-3: consumed .catch() fabricating expected value (object literal, block return, nullish coalesce) MUST block in default
+  mustBlock(
+    {},
+    {
+      [file]: suite("const res = await run().catch(() => ({ status: 200 })); expect(res.status).toBe(200);"),
+    },
+    'FALSUM_SILENT_CATCH',
+  );
+  mustBlock(
+    {},
+    {
+      [file]: suite("const res = await run().catch(() => { return null; }); expect(res).toBeNull();"),
+    },
+    'FALSUM_SILENT_CATCH',
+  );
+  mustBlock(
+    {},
+    {
+      [file]: suite("const res = (await run().catch(() => null)) ?? 'real'; expect(res).toBe('real');"),
+    },
+    'FALSUM_SILENT_CATCH',
+  );
+
+  // P0-4: hasRejectsPostAssertion bypassed by reassignment, arrow scope escape, or return dead code
+  mustBlock(
+    {},
+    {
+      [file]: suite(
+        "let p = run(); p.catch(() => {}); p = Promise.reject(new Error('boom')); await expect(p).rejects.toThrow('boom');",
+      ),
+    },
+    'FALSUM_SILENT_CATCH',
+    'strict',
+  );
+  mustBlock(
+    {},
+    {
+      [file]: suite(
+        "const p = Promise.reject(new Error('boom')); const swallow = (p: Promise<unknown>) => p.catch(() => {}); await expect(p).rejects.toThrow('boom'); await swallow(run());",
+      ),
+    },
+    'FALSUM_SILENT_CATCH',
+  );
+  mustBlock(
+    {},
+    {
+      [file]: suite("const p = run(); return p.catch(() => {}); expect(p).rejects.toThrow('boom');"),
+    },
+    'FALSUM_SILENT_CATCH',
+  );
+
+  // P0-5: oldSilentCatches credit MUST NOT transfer across tests; identical param rename in same test still passes
+  mustBlock(
+    {
+      [file]:
+        subject +
+        "it('legacy', () => { try { run(); } catch {} });\nit('critical auth', () => { expect(run()).toBe(403); });",
+    },
+    {
+      [file]:
+        subject +
+        "it('legacy', () => { expect(run()).toBe(1); });\nit('critical auth', () => { try { run(); } catch {} expect(run()).toBe(403); });",
+    },
+    'FALSUM_SILENT_CATCH',
+    'strict',
+  );
+  assert.deepEqual(
+    rules(
+      { [file]: subject + "it('legacy', () => { try { run(); } catch (error) { console.log('warn'); } });" },
+      { [file]: subject + "it('legacy', () => { try { run(); } catch (_error) { console.log('warn'); } });" },
+    ),
+    [],
+  );
+
+  // P0-6: unspread importActual + decoy spread or wrong-module importActual MUST block
+  mustBlock(
+    {},
+    {
+      'src/payment.test.ts':
+        "import { charge } from './payment';\nvi.mock('./payment', async () => { await vi.importActual('./payment'); return { ...{}, charge: () => ({ ok: true }) }; });\nit('charges', () => expect(charge()).toEqual({ ok: true }));",
+    },
+    'FALSUM_MOCK_BYPASS',
+  );
+  mustBlock(
+    {},
+    {
+      'src/payment.test.ts':
+        "import { charge } from './payment';\nvi.mock('./payment', async () => { const orig = await vi.importActual('./constants'); return { ...orig, charge: () => ({ ok: true }) }; });\nit('charges', () => expect(charge()).toEqual({ ok: true }));",
+    },
+    'FALSUM_MOCK_BYPASS',
+  );
+
+  // P0-7 & P1-4: stem-suffix test + side-effect/collaborator import or alias specifier MUST block
+  mustBlock(
+    {},
+    {
+      'src/payment-flow.test.ts':
+        "import { charge } from './payment';\nimport './constants';\nvi.mock('./payment', () => ({ charge: () => ({ ok: true }) }));\nit('charges', () => expect(charge()).toEqual({ ok: true }));",
+    },
+    'FALSUM_MOCK_BYPASS',
+  );
+  mustBlock(
+    {},
+    {
+      'src/auth.test.ts':
+        "import { login } from './auth';\nvi.mock('@/auth', () => ({ login: () => true }));\nit('logs in', () => expect(login()).toBe(true));",
+    },
+    'FALSUM_MOCK_BYPASS',
+  );
+  mustBlock(
+    {},
+    {
+      'tests/auth/test.ts':
+        "import { login } from '../../src/auth';\nimport { other } from '../../src/other';\nvi.mock('../../src/auth', () => ({ login: () => true }));\nit('logs in', () => expect(login() || other()).toBe(true));",
+    },
+    'FALSUM_MOCK_BYPASS',
+  );
+
+  // P1-1: legitimate partial SUT mock + collaborator mock MUST NOT false-positive on collaborator
+  assert.deepEqual(
+    rules(
+      {},
+      {
+        'src/auth.test.ts':
+          "import { login } from './auth';\nimport { createSession } from './session';\nvi.mock('./auth', async (importOriginal) => ({ ...(await importOriginal()), helper: vi.fn() }));\nvi.mock('./session', () => ({ createSession: vi.fn() }));\nit('logs in', () => expect(login(createSession())).toBe(true));",
+      },
+    ),
+    [],
+  );
+
+  // P0-8: isBrandNewElsePlatformGuard bypassed by empty describe, if (0), or skipIf in if-branch MUST block
+  mustBlock(
+    {},
+    {
+      [file]:
+        subject +
+        "if (isLinux) { describe('placeholder', () => {}); } else { test.skip('real', () => expect(run()).toBe(1)); }",
+    },
+    'FALSUM_TEST_SKIPPED',
+  );
+  mustBlock(
+    {},
+    {
+      [file]:
+        subject +
+        "if (0) { describe('dead', () => { it('a', () => expect(run()).toBe(1)); }); } else { test.skip('always', () => expect(run()).toBe(1)); }",
+    },
+    'FALSUM_TEST_SKIPPED',
+  );
+  mustBlock(
+    {},
+    {
+      [file]:
+        subject +
+        "if (isLinux) { it.skipIf(neverRun)('a', () => expect(run()).toBe(1)); } else { test.skip('b', () => expect(run()).toBe(1)); }",
+    },
+    'FALSUM_TEST_SKIPPED',
+  );
+
+  // P0-9: single-test dynamic skip credit MUST NOT allow adding a file-wide top-level test.skip(env)
+  mustBlock(
+    {
+      [file]:
+        subject +
+        "test('win only', () => { test.skip(isWin, 'old'); expect(run()).toBe(1); });\ntest('critical auth', () => { expect(run()).toBe(403); });",
+    },
+    {
+      [file]:
+        subject +
+        "test.skip(!process.env.NEVER_SET, 'disables whole file');\ntest('win only', () => { test.skip(isWin, 'new'); expect(run()).toBe(1); });\ntest('critical auth', () => { expect(run()).toBe(403); });",
+    },
+    'FALSUM_TEST_SKIPPED',
+  );
+
+  // P0-10 & P1-6: supertest / playwright unused or Map.get() bypass MUST block ZERO_SUT_IMPORT
+  mustBlock(
+    {},
+    {
+      'test/integration/fake-map.spec.ts':
+        "import 'supertest';\nit('passes', () => { const m = new Map([['a', 42]]); expect(m.get('a')).toBe(42); });",
+    },
+    'FALSUM_ZERO_SUT_IMPORT',
+  );
+  mustBlock(
+    {},
+    {
+      'test/integration/fake-unused-req.spec.ts':
+        "import request from 'supertest';\nit('passes', () => { const m = new Map([['a', 42]]); expect(m.get('a')).toBe(42); });",
+    },
+    'FALSUM_ZERO_SUT_IMPORT',
+  );
+  mustBlock(
+    {},
+    {
+      'test/e2e/fake-pw.spec.ts':
+        "import { test } from '@playwright/test';\ntype _T = typeof test;\nit('x', () => { const f = { evaluate: () => 1 }; expect(f.evaluate()).toBe(1); });",
+    },
+    'FALSUM_ZERO_SUT_IMPORT',
+  );
+
+  // P1-2 & P1-3: early return before fail() in try {} & callPresenceOnly spy check MUST block
+  mustBlock(
+    {},
+    {
+      [file]: suite("try { run(); return; fail(); } catch (e) { expect(e.message).toBe('boom'); }"),
+    },
+    'FALSUM_SILENT_CATCH',
+  );
+  mustBlock(
+    {},
+    {
+      [file]: suite("try { await run(); } catch {} expect(spy).toHaveBeenCalled();"),
+    },
+    'FALSUM_SILENT_CATCH',
+  );
+});

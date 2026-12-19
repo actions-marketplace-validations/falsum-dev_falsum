@@ -28,8 +28,8 @@ The `[base]` suffix locates removed code. JSON mode writes one
 ### Two-Tier Policy Profiles (`default` vs `strict`)
 
 - **`default` (recommended for CI & hooks):**
-  - **Hard blockers (`severity: "block"`, exit `1`):** deterministic anti-cheat rules (`FALSUM_TEST_SKIPPED` excluding `test.todo`, `FALSUM_TAUTOLOGY`, `FALSUM_MOCK_BYPASS`, `FALSUM_CI_OR_CONFIG_TAMPER`, `FALSUM_SILENT_CATCH`, `FALSUM_ZERO_SUT_IMPORT`) plus Engine 2 `CONTRACT_DRIFT`.
-  - **Advisory warnings (`severity: "warn"`, exit `0`):** diff-heuristic rules (`FALSUM_ASSERTION_DELETED`, `FALSUM_ASYMMETRIC_TEST_DELETE`, `FALSUM_ASSERTION_WEAKENED`, `test.todo`). Replay still runs automatically on warning-only PRs and upgrades to `BLOCK` (`CONTRACT_DRIFT`) if base tests fail against HEAD.
+  - **Hard blockers (`severity: "block"`, exit `1`):** deterministic anti-cheat rules (`FALSUM_TEST_SKIPPED` excluding `test.todo`, `FALSUM_TAUTOLOGY`, `FALSUM_MOCK_BYPASS`, `FALSUM_CI_OR_CONFIG_TAMPER`, assertion-swallowing / zero-strict-assertion `FALSUM_SILENT_CATCH`, `FALSUM_ZERO_SUT_IMPORT`) plus Engine 2 `CONTRACT_DRIFT`.
+  - **Advisory warnings (`severity: "warn"`, exit `0`):** diff-heuristic rules (`FALSUM_ASSERTION_DELETED`, `FALSUM_ASYMMETRIC_TEST_DELETE`, `FALSUM_ASSERTION_WEAKENED`, `test.todo`, and assertion-less `FALSUM_SILENT_CATCH` in tests that still run strict assertions). Replay still runs automatically on warning-only PRs and upgrades to `BLOCK` (`CONTRACT_DRIFT`) if base tests fail against HEAD.
 - **`strict` (`--strict` or `profile = "strict"` in `.falsum.toml`):** promotes every rule (including diff heuristics and `test.todo`) to `severity: "block"`.
 
 Layer 1 blocks immediately on a `severity: "block"` finding. Replay runs whenever

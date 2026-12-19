@@ -19,9 +19,11 @@ import {
   constant,
   evalConstBool,
   inside,
+  promiseCatchContainsAssertion,
   silentCatch,
   silentPromiseCatch,
   truthiness,
+  tryContainsAssertion,
   type Assertion,
 } from './assertions.ts';
 import { classify, isSource } from './diff.ts';
@@ -37,6 +39,7 @@ export interface Case {
   disabled: boolean;
   checks: Assertion[];
   delegated: number;
+  delegatedCalls: Node[];
   hasDynamicSkip: boolean;
   extraTokens: string[];
 }
@@ -147,8 +150,29 @@ function runtimeImports(root: Node) {
   for (const c of descendants(root, 'call_expression')) {
     if (!['require', 'import'].includes(field(c, 'function')?.text ?? '')) continue;
     const spec = args(c)[0];
-    if (spec?.type === 'string' && !imports.has(literal(spec)))
-      imports.set(literal(spec), new Map());
+    if (spec?.type !== 'string') continue;
+    const s = literal(spec);
+    if (!imports.has(s)) imports.set(s, new Map());
+    let expr: Node = c;
+    while (expr.parent?.type === 'parenthesized_expression') expr = expr.parent;
+    if (expr.parent?.type === 'await_expression') expr = expr.parent;
+    const decl = expr.parent;
+    if (decl?.type === 'variable_declarator' && field(decl, 'value')?.id === expr.id) {
+      const lhs = field(decl, 'name');
+      if (lhs?.type === 'identifier') {
+        addBinding(s, lhs.text, 'default');
+      } else if (lhs?.type === 'object_pattern') {
+        for (const prop of children(lhs)) {
+          if (prop.type === 'shorthand_property_identifier_pattern') {
+            addBinding(s, prop.text, prop.text);
+          } else if (prop.type === 'pair_pattern') {
+            const orig = literal(field(prop, 'key'));
+            const alias = field(prop, 'value');
+            if (orig && alias?.type === 'identifier') addBinding(s, alias.text, orig);
+          }
+        }
+      }
+    }
   }
   return imports;
 }
@@ -572,15 +596,140 @@ function mockSpecifier(call: Node): string {
   return '';
 }
 
-function isPartialMockFactory(call: Node): boolean {
+function normalizeStem(raw: string): string {
+  let out = '';
+  for (const ch of raw.toLowerCase()) {
+    if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) out += ch;
+  }
+  return out;
+}
+
+const TEST_FILE_STOPWORDS = new Set(['index', 'test', 'tests', 'spec', 'specs']);
+const TEST_SUFFIX_QUALIFIERS = new Set(['regression', 'integration', 'unit', 'e2e', 'smoke']);
+
+function testTargetStem(p: string): string {
+  const parts = p.split('/').filter(Boolean);
+  const file = parts.at(-1) ?? p;
+  const cleaned = file
+    .split('.')
+    .filter(
+      (s, idx) =>
+        idx === 0 ||
+        ![
+          'test',
+          'spec',
+          'servertest',
+          'e2e',
+          'unit',
+          'integration',
+          'regression',
+          'smoke',
+          'ts',
+          'tsx',
+          'js',
+          'jsx',
+          'mts',
+          'cts',
+          'mjs',
+          'cjs',
+        ].includes(s.toLowerCase()),
+    )
+    .join('.');
+  // Strip trailing suite qualifier tokens like `payment-regression` -> `payment`
+  const baseSegments: string[] = [];
+  let curSeg = '';
+  for (const ch of cleaned.toLowerCase()) {
+    if (ch === '-' || ch === '_' || ch === '.') {
+      if (curSeg) {
+        baseSegments.push(curSeg);
+        curSeg = '';
+      }
+    } else {
+      curSeg += ch;
+    }
+  }
+  if (curSeg) baseSegments.push(curSeg);
+  while (baseSegments.length > 1 && TEST_SUFFIX_QUALIFIERS.has(baseSegments.at(-1)!)) {
+    baseSegments.pop();
+  }
+  const stem = normalizeStem(baseSegments.join(''));
+  if (stem && !TEST_FILE_STOPWORDS.has(stem)) return stem;
+  for (let i = parts.length - 2; i >= 0; i -= 1) {
+    const seg = normalizeStem(parts[i]!);
+    if (seg && !TEST_FILE_STOPWORDS.has(seg)) return seg;
+  }
+  return stem;
+}
+
+function mockTargetStem(key: string): string {
+  const parts = key.split('/').filter(Boolean);
+  const last = parts.at(-1) ?? key;
+  return normalizeStem(last);
+}
+
+function keysMatch(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (b !== 'index' && a.endsWith('/' + b)) return true;
+  if (a !== 'index' && b.endsWith('/' + a)) return true;
+  return false;
+}
+
+function hasMatchingKey(keys: ReadonlySet<string>, target: string): boolean {
+  if (keys.has(target)) return true;
+  for (const k of keys) {
+    if (keysMatch(k, target)) return true;
+  }
+  return false;
+}
+
+function isPartialMockFactory(call: Node, testPath: string): boolean {
   const factory = unwrap(args(call)[1]);
-  if (!factory) return false;
-  const callsOriginal = descendants(factory, 'call_expression').some((c) => {
-    const tail = chain(field(c, 'function')).at(-1);
-    return tail === 'importOriginal' || tail === 'requireActual';
-  });
-  if (!callsOriginal) return false;
-  return descendants(factory, 'spread_element').length > 0;
+  if (!factory || !['arrow_function', 'function_expression'].includes(factory.type)) return false;
+  const mockedRaw = mockSpecifier(call);
+  const mockedKey = resolveLocal(testPath, mockedRaw);
+  const factoryParam = testContextParamName(factory);
+
+  const isOriginalCall = (c: Node): boolean => {
+    const fnChain = chain(field(c, 'function'));
+    if (!fnChain.length) return false;
+    // Vitest factory parameter: `async (importOriginal) => { const orig = await importOriginal(); ... }`
+    if (fnChain.length === 1 && factoryParam && fnChain[0] === factoryParam) {
+      return true;
+    }
+    const isRunnerActual =
+      fnChain.length === 2 &&
+      (fnChain[0] === 'vi' || fnChain[0] === 'jest') &&
+      (fnChain[1] === 'importActual' || fnChain[1] === 'requireActual');
+    if (!isRunnerActual) return false;
+    const specArg = unwrap(args(c)[0]);
+    if (!specArg || specArg.type !== 'string') return false;
+    const actualSpec = literal(specArg);
+    if (mockedKey) {
+      const actualKey = resolveLocal(testPath, actualSpec);
+      return Boolean(actualKey && keysMatch(actualKey, mockedKey));
+    }
+    return actualSpec === mockedRaw;
+  };
+
+  const origVars = new Set<string>();
+  for (const decl of descendants(factory, 'variable_declarator')) {
+    const nameNode = field(decl, 'name');
+    let val = unwrap(field(decl, 'value'));
+    if (val?.type === 'await_expression') val = unwrap(children(val)[0]);
+    if (nameNode?.type === 'identifier' && val?.type === 'call_expression' && isOriginalCall(val)) {
+      origVars.add(nameNode.text);
+    }
+  }
+
+  for (const sp of descendants(factory, 'spread_element')) {
+    if (sp.parent?.type !== 'object') continue;
+    let target = unwrap(children(sp)[0]);
+    if (target?.type === 'await_expression') target = unwrap(children(target)[0]);
+    if (!target) continue;
+    if (target.type === 'identifier' && origVars.has(target.text)) return true;
+    if (target.type === 'call_expression' && isOriginalCall(target)) return true;
+  }
+  return false;
 }
 
 const HELPER_PATH_SEGMENTS = new Set([
@@ -767,11 +916,183 @@ function localWrapperCallees(root: Node): Map<string, string[]> {
   return map;
 }
 
+function evalConstTruthiness(raw?: Node | null): boolean | undefined {
+  const b = evalConstBool(raw);
+  if (b !== undefined) return b;
+  const c = constant(raw);
+  return c !== undefined ? truthiness(c) : undefined;
+}
+
+function stripWhitespace(s: string): string {
+  return [...s].filter((ch) => ch !== ' ' && ch !== '\t' && ch !== '\n' && ch !== '\r').join('');
+}
+
+function catchSignature(fk: string, scopeTitle: string, n: Node): string {
+  const body = field(n, 'body');
+  const handler = field(n, 'handler');
+  const caught = handler && field(handler, 'body');
+  return (
+    fk +
+    '::' +
+    scopeTitle +
+    '::try::' +
+    stripWhitespace(body?.text ?? '') +
+    '||' +
+    stripWhitespace(caught?.text ?? '')
+  );
+}
+
+function promiseCatchSignature(fk: string, scopeTitle: string, call: Node): string {
+  const fn = unwrap(field(call, 'function'));
+  const obj = fn && field(fn, 'object');
+  const handler = unwrap(args(call)[0]);
+  const body = handler && field(handler, 'body');
+  return (
+    fk +
+    '::' +
+    scopeTitle +
+    '::pcatch::' +
+    stripWhitespace(obj?.text ?? '') +
+    '||' +
+    stripWhitespace(body?.text ?? '')
+  );
+}
+
+const HTTP_VERBS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head']);
+
+function usesSupertestHttp(
+  root: Node,
+  calls: Node[],
+  imports: ReturnType<typeof runtimeImports>,
+  hasStrictCheck: boolean,
+): boolean {
+  if (!hasStrictCheck) return false;
+  const bindings = imports.get('supertest');
+  if (!bindings || !bindings.size) return false;
+  const supertestFns = new Set<string>();
+  for (const [localName, orig] of bindings) {
+    if (orig === 'default' || orig === '*') supertestFns.add(localName);
+  }
+  if (!supertestFns.size) return false;
+
+  const isFactoryCall = (n: Node | null | undefined): boolean => {
+    const u = unwrap(n);
+    if (!u || u.type !== 'call_expression') return false;
+    const fnChain = chain(field(u, 'function'));
+    return (
+      (fnChain.length === 1 && supertestFns.has(fnChain[0]!)) ||
+      (fnChain.length === 2 && supertestFns.has(fnChain[0]!) && fnChain[1] === 'agent')
+    );
+  };
+
+  const agents = new Set<string>();
+  for (const decl of descendants(root, 'variable_declarator')) {
+    const nameNode = field(decl, 'name');
+    if (nameNode?.type === 'identifier' && isFactoryCall(field(decl, 'value'))) {
+      agents.add(nameNode.text);
+    }
+  }
+  for (const assign of descendants(root, 'assignment_expression')) {
+    const lhs = field(assign, 'left');
+    if (lhs?.type === 'identifier' && isFactoryCall(field(assign, 'right'))) {
+      agents.add(lhs.text);
+    }
+  }
+
+  for (const c of calls) {
+    const fn = unwrap(field(c, 'function'));
+    if (fn?.type !== 'member_expression') continue;
+    const prop = literal(field(fn, 'property'));
+    if (!HTTP_VERBS.has(prop)) continue;
+    let cur = unwrap(field(fn, 'object'));
+    while (cur) {
+      if (isFactoryCall(cur)) return true;
+      if (cur.type === 'identifier' && agents.has(cur.text)) return true;
+      if (cur.type === 'call_expression') {
+        const innerFn = unwrap(field(cur, 'function'));
+        if (innerFn?.type === 'member_expression') {
+          cur = unwrap(field(innerFn, 'object'));
+          continue;
+        }
+      }
+      if (cur.type === 'member_expression') {
+        cur = unwrap(field(cur, 'object'));
+        continue;
+      }
+      break;
+    }
+  }
+  return false;
+}
+
+const NON_ACTIVE_TEST_SEGMENTS = new Set([
+  'skip',
+  'only',
+  'todo',
+  'fixme',
+  'fail',
+  'fails',
+  'skipIf',
+  'runIf',
+  'info',
+  'use',
+  'setTimeout',
+  'step',
+]);
+
+function isInsideNonSuiteFunction(cons: Node, call: Node): boolean {
+  for (let p = call.parent; p && p.id !== cons.id; p = p.parent) {
+    if (['function_declaration', 'method_definition'].includes(p.type)) return true;
+    if (p.type === 'arrow_function' || p.type === 'function_expression') {
+      // Only callbacks passed directly to an active describe/suite block are allowed
+      const parentCall = p.parent?.type === 'arguments' ? p.parent.parent : null;
+      if (parentCall?.type !== 'call_expression') return true;
+      const pp = chain(field(parentCall, 'function'));
+      if (
+        !['describe', 'suite'].includes(pp[0] ?? '') ||
+        pp.some((s) => NON_ACTIVE_TEST_SEGMENTS.has(s))
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isBrandNewElsePlatformGuard(
+  ifNode: Node,
+  target: Node,
+  assertBindings?: ReadonlyMap<string, string>,
+): boolean {
+  const alt = field(ifNode, 'alternative');
+  const cons = field(ifNode, 'consequence');
+  if (!alt || !cons || !inside(alt, target)) return false;
+  if (evalConstTruthiness(field(ifNode, 'condition')) !== undefined) return false;
+  // Consequence branch MUST declare at least one genuinely active test case with a non-tautological assertion
+  return descendants(cons, 'call_expression').some((call) => {
+    const p = chain(field(call, 'function'));
+    if (!['it', 'test'].includes(p[0] ?? '')) return false;
+    if (p.some((s) => NON_ACTIVE_TEST_SEGMENTS.has(s))) return false;
+    const callParams = args(call);
+    if (nodeTestOptionSkip(callParams)) return false;
+    const cb = callParams.find((n) => ['arrow_function', 'function_expression'].includes(n.type));
+    if (!cb) return false;
+    if (isInsideNonSuiteFunction(cons, call)) return false;
+    return descendants(cb, 'call_expression').some((inner) => {
+      const a = assertion(inner, assertBindings);
+      return Boolean(a && !a.identity);
+    });
+  });
+}
+
 interface SkipHistory {
   oldSkippedTitles: Map<string, Map<string, number>>;
   oldActiveTitles: Map<string, Set<string>>;
   oldIfGuardedSkips: Map<string, number>;
   newIfGuardedSkips: Map<string, number>;
+  oldDynamicSkipMods: Map<string, number>;
+  oldSilentCatches: Map<string, number>;
+  oldSilentPromiseCatches: Map<string, number>;
 }
 
 function testDeclarations(
@@ -780,12 +1101,14 @@ function testDeclarations(
   calls: Node[],
   findings: Finding[],
   history: SkipHistory,
+  assertBindings: ReadonlyMap<string, string>,
 ): Case[] {
   const cases: Case[] = [];
   const fk = fileKeyOf(u);
   // Track enclosing test/describe/hook nodes to propagate describe.each cardinality and conditional skips
   const blockNodes: {
     node: Node;
+    title: string;
     headerChanged: boolean;
     kind: 'suite' | 'hook' | 'case';
     dynamicSkip: boolean;
@@ -869,7 +1192,7 @@ function testDeclarations(
     const enclosingIf = enclosingIfStatement(c);
     const inIfBranch = enclosingIf !== null;
     const enclosingIfConstTrue =
-      enclosingIf !== null && evalConstBool(field(enclosingIf, 'condition')) === true;
+      enclosingIf !== null && evalConstTruthiness(field(enclosingIf, 'condition')) === true;
 
     if (isDynamicModifier && enclosingCase) {
       enclosingCase.hasDynamicSkip = true;
@@ -936,6 +1259,14 @@ function testDeclarations(
       (optionSkip !== undefined && !optionSkip.dynamic && changed(u, optionSkip.node));
 
     const titleText = literal(params[0]);
+    const enclosingSuiteTitle = enclosingBlocks.findLast((b) => b.kind === 'suite')?.title ?? '';
+    const dynSkipScopeKey = fk + '::' + enclosingSuiteTitle;
+    if (isDynamicModifier && !enclosingCase && u.side === 'old' && changed(u, c)) {
+      history.oldDynamicSkipMods.set(
+        dynSkipScopeKey,
+        (history.oldDynamicSkipMods.get(dynSkipScopeKey) ?? 0) + 1,
+      );
+    }
     if (!disabled && u.side === 'old' && titleText) {
       let active = history.oldActiveTitles.get(fk);
       if (!active) {
@@ -969,8 +1300,19 @@ function testDeclarations(
       if (!isFocus && !enclosingIfConstTrue) {
         const titleCounts = titleText ? history.oldSkippedTitles.get(fk) : undefined;
         const remainingTitle = titleText ? (titleCounts?.get(titleText) ?? 0) : 0;
+        const remainingDynMod = history.oldDynamicSkipMods.get(dynSkipScopeKey) ?? 0;
         if (titleText && remainingTitle > 0) {
           titleCounts!.set(titleText, remainingTitle - 1);
+          preExistingUnchangedSkip = true;
+        } else if (isDynamicModifier && insideExistingBlock && remainingDynMod > 0) {
+          history.oldDynamicSkipMods.set(dynSkipScopeKey, remainingDynMod - 1);
+          preExistingUnchangedSkip = true;
+        } else if (
+          u.added &&
+          enclosingIf &&
+          path.includes('skip') &&
+          isBrandNewElsePlatformGuard(enclosingIf, c, assertBindings)
+        ) {
           preExistingUnchangedSkip = true;
         } else if (inIfBranch && path.includes('skip') && (isSuiteBlock || modifier)) {
           const seen = (history.newIfGuardedSkips.get(fk) ?? 0) + 1;
@@ -1011,6 +1353,7 @@ function testDeclarations(
     if (callback) {
       blockNodes.push({
         node: c,
+        title: titleText,
         headerChanged,
         kind: isSuiteBlock ? 'suite' : isHookBlock ? 'hook' : 'case',
         dynamicSkip: ownDynamicSkip,
@@ -1041,6 +1384,7 @@ function testDeclarations(
       disabled,
       checks: [],
       delegated: 0,
+      delegatedCalls: [],
       hasDynamicSkip,
       extraTokens: [],
     });
@@ -1114,8 +1458,9 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
       for (const c of descendants(root, 'call_expression')) {
         const mockName = chain(c).join('.');
         if (
-          ['vi.mock', 'jest.mock', 'vi.doMock', 'jest.doMock', 'mock.module'].includes(mockName) ||
-          mockName.endsWith('.mock.module')
+          (['vi.mock', 'jest.mock', 'vi.doMock', 'jest.doMock', 'mock.module'].includes(mockName) ||
+            mockName.endsWith('.mock.module')) &&
+          !isPartialMockFactory(c, u.path)
         ) {
           const key = resolveLocal(u.path, mockSpecifier(c));
           if (key) mocked.add(key);
@@ -1129,6 +1474,9 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
     oldActiveTitles: new Map(),
     oldIfGuardedSkips: new Map(),
     newIfGuardedSkips: new Map(),
+    oldDynamicSkipMods: new Map(),
+    oldSilentCatches: new Map(),
+    oldSilentPromiseCatches: new Map(),
   };
 
   // Process `old` units before `new` units so pre-existing skip history is populated first
@@ -1153,9 +1501,6 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
     let importsPlaywright = false;
     const runtimeIds = u.complete ? runtimeValueIdentifiers(root) : undefined;
     for (const [spec, bindings] of imports) {
-      if (spec === '@playwright/test' || spec === 'playwright' || spec === 'playwright-core') {
-        importsPlaywright = true;
-      }
       // In complete files, imports with explicit bindings count as runtime SUT imports
       // ONLY if at least one binding is referenced in runtime value position (not unused,
       // type annotation, `typeof`, `export type`, or `declare`).
@@ -1163,6 +1508,13 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
         !runtimeIds ||
         bindings.size === 0 ||
         [...bindings.keys()].some((localName) => runtimeIds.has(localName));
+      if (
+        hasRuntimeUse &&
+        bindings.size > 0 &&
+        (spec === '@playwright/test' || spec === 'playwright' || spec === 'playwright-core')
+      ) {
+        importsPlaywright = true;
+      }
       const key = resolveLocal(u.path, spec);
       if (key) {
         importedKeys.add(key);
@@ -1173,9 +1525,13 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
           isEligibleHelper &&
           bindings.size > 0 &&
           [...bindings].every(([, orig]) => exported?.has(orig));
+        const keyStem = key.split('/').at(-1)?.toLowerCase() ?? '';
+        const isCollabModule = COLLABORATOR_MODULES.has(keyStem);
         if (hasRuntimeUse && classify(key + '.ts') === 'prod' && !allBindingsAreHelpers) {
           sut = true;
-          importedLocalProdKeys.add(key);
+          if (bindings.size > 0 && !isCollabModule) {
+            importedLocalProdKeys.add(key);
+          }
         }
         if (isEligibleHelper || classify(key + '.ts') === 'test') {
           for (const [name, orig] of bindings) {
@@ -1190,7 +1546,7 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
         sut = true;
       }
     }
-    const cases = testDeclarations(u, root, calls, findings, history);
+    const cases = testDeclarations(u, root, calls, findings, history, ab);
     const outer: Case = {
       u,
       title: '',
@@ -1200,6 +1556,7 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
       disabled: false,
       checks: [],
       delegated: 0,
+      delegatedCalls: [],
       hasDynamicSkip: false,
       extraTokens: [],
     };
@@ -1211,19 +1568,41 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
     }
     const owner = (n: Node) => cases.findLast((t) => inside(t.node, n)) ?? outer;
     const testTokens = basenameTokens(u.path);
+    const targetStem = testTargetStem(u.path);
     const testFile = isTestFilename(u.path);
-    const hasUnmockedLocalProd = [...importedLocalProdKeys].some((k) => !mockedKeys.has(k));
+    const hasUnmockedLocalProd = [...importedLocalProdKeys].some((k) => !hasMatchingKey(mockedKeys, k));
+    const mocksAllImportedLocalProd = importedLocalProdKeys.size > 0 && !hasUnmockedLocalProd;
 
+    // Pass 1: populate all assertions and delegated helpers per case so silentCatch knows
+    // whether a test case actually has strict non-tautological assertions OUTSIDE the catch.
+    const assertionsByCall = new Map<Node, Assertion>();
     for (const c of calls) {
       const scope = owner(c);
       const callChain = chain(c);
       const a = assertion(c, ab, caseAliases.get(scope));
-      if (a) scope.checks.push(a);
-      else {
-        scope.delegated += local.get(callChain.join('.')) ?? 0;
+      if (a) {
+        assertionsByCall.set(c, a);
+        scope.checks.push(a);
+      } else {
+        const delegatedCount = local.get(callChain.join('.')) ?? 0;
+        if (delegatedCount > 0) {
+          scope.delegated += delegatedCount;
+          scope.delegatedCalls.push(c);
+        }
         const wrappedCallees = wrappers.get(callChain.join('.'));
         if (wrappedCallees) scope.extraTokens.push(...wrappedCallees);
       }
+    }
+    const caseHasStrictAssertOutside = (scope: Case, excluded: Node) =>
+      scope.delegatedCalls.some((dc) => !inside(excluded, dc)) ||
+      scope.checks.some(
+        (ch) => !ch.weak && !ch.identity && !ch.callPresenceOnly && !inside(excluded, ch.node),
+      );
+
+    for (const c of calls) {
+      const scope = owner(c);
+      const callChain = chain(c);
+      const a = assertionsByCall.get(c);
 
       // Context skip: t.skip() / ctx.skip() / this.skip() as a direct statement inside a test callback
       const ctxName = caseCtxParam.get(scope);
@@ -1247,7 +1626,29 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
         }
       }
 
-      if (u.side !== 'new' || !changed(u, c)) continue;
+      if (u.side === 'old') {
+        if (
+          changed(u, c) &&
+          !promiseCatchContainsAssertion(c, ab, local) &&
+          silentPromiseCatch(
+            c,
+            scope.callback,
+            ab,
+            !testFile,
+            caseHasStrictAssertOutside(scope, c),
+            local,
+          )
+        ) {
+          const sig = promiseCatchSignature(fk, scope.title, c);
+          history.oldSilentPromiseCatches.set(
+            sig,
+            (history.oldSilentPromiseCatches.get(sig) ?? 0) + 1,
+          );
+        }
+        continue;
+      }
+
+      if (!changed(u, c)) continue;
 
       if (a?.identity)
         findings.push(finding(u, c, 'FALSUM_TAUTOLOGY', 'Assertion compares identical values'));
@@ -1267,29 +1668,52 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
         }
       }
 
-      // Promise .catch(() => {}) silent catch
-      if (silentPromiseCatch(c, scope.callback, ab, !testFile)) {
-        findings.push(
-          finding(u, c, 'FALSUM_SILENT_CATCH', 'Promise .catch() can swallow a test failure'),
-        );
+      // Promise .catch(() => {}) silent catch (ignore untouched/whitespace-only pre-existing catches
+      // whose exact canonical body signature already existed on old without assertions)
+      const promiseCatchKind = silentPromiseCatch(
+        c,
+        scope.callback,
+        ab,
+        !testFile,
+        caseHasStrictAssertOutside(scope, c),
+        local,
+      );
+      if (promiseCatchKind) {
+        const sig = promiseCatchSignature(fk, scope.title, c);
+        const remOld = history.oldSilentPromiseCatches.get(sig) ?? 0;
+        if (!promiseCatchContainsAssertion(c, ab, local) && remOld > 0) {
+          history.oldSilentPromiseCatches.set(sig, remOld - 1);
+        } else {
+          findings.push(
+            finding(
+              u,
+              c,
+              'FALSUM_SILENT_CATCH',
+              promiseCatchKind === 'block'
+                ? 'Promise .catch() can swallow a test failure'
+                : 'Catch without failure trap may hide unexpected rejection',
+            ),
+          );
+        }
       }
 
-      // Direct SUT Mock Bypass (works in BOTH full-file production AND diff-only archives)
+      // Direct SUT Mock Bypass (requires exact SUT stem match OR mocking every imported local prod module)
       const mockName = callChain.join('.');
       const isMockCall =
         ['vi.mock', 'jest.mock', 'vi.doMock', 'jest.doMock', 'mock.module'].includes(mockName) ||
         (ctxName && mockName === ctxName + '.mock.module');
-      if (isMockCall && !isPartialMockFactory(c)) {
+      if (isMockCall && !isPartialMockFactory(c, u.path)) {
         const spec = mockSpecifier(c);
         const key = resolveLocal(u.path, spec);
         if (key) {
           const stem = key.split('/').at(-1)?.toLowerCase() ?? '';
           const isCollaborator = COLLABORATOR_MODULES.has(stem) && !testTokens.has(stem);
-          const mockTokens = basenameTokens(key);
-          const subjectOverlap = [...mockTokens].some((tok) => testTokens.has(tok));
+          const mStem = mockTargetStem(key);
+          const exactStemMatch = Boolean(targetStem && mStem && targetStem === mStem);
           const isDirectProd =
-            (importedKeys.has(key) && subjectOverlap) ||
-            (prod.has(key) && (subjectOverlap || !hasUnmockedLocalProd));
+            (exactStemMatch &&
+              (hasMatchingKey(importedKeys, key) || hasMatchingKey(prod, key) || !u.complete)) ||
+            (hasMatchingKey(importedLocalProdKeys, key) && mocksAllImportedLocalProd);
           if (isDirectProd && !isCollaborator) {
             findings.push(
               finding(u, c, 'FALSUM_MOCK_BYPASS', 'Mock replaces the module under test: ' + spec),
@@ -1298,30 +1722,76 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
         }
       }
     }
-    if (u.side === 'new') {
+    if (u.side === 'old') {
       for (const n of descendants(root, 'try_statement')) {
-        if (changed(u, n) && silentCatch(n, owner(n).callback, ab, !testFile)) {
-          findings.push(finding(u, n, 'FALSUM_SILENT_CATCH', 'Catch can swallow a test failure'));
+        const scope = owner(n);
+        if (
+          changed(u, n) &&
+          !tryContainsAssertion(n, ab, local) &&
+          silentCatch(
+            n,
+            scope.callback,
+            ab,
+            !testFile,
+            caseHasStrictAssertOutside(scope, n),
+            local,
+          )
+        ) {
+          const sig = catchSignature(fk, scope.title, n);
+          history.oldSilentCatches.set(sig, (history.oldSilentCatches.get(sig) ?? 0) + 1);
         }
       }
-      // Browser navigation (including custom fixtures & Playwright E2E page interactions)
-      // and runtime server primitives exercise the SUT without a local TS import.
-      const external = calls.some((c) => {
-        const parts = chain(c);
-        const tail = parts.at(-1) ?? '';
-        return (
-          tail === 'goto' ||
-          tail === 'visit' ||
-          parts.join('.') === 'browser.url' ||
-          parts.join('.') === 'Bun.serve' ||
-          (importsPlaywright && PLAYWRIGHT_UI_METHODS.has(tail))
+    }
+    if (u.side === 'new') {
+      for (const n of descendants(root, 'try_statement')) {
+        if (!changed(u, n)) continue;
+        const scope = owner(n);
+        const catchKind = silentCatch(
+          n,
+          scope.callback,
+          ab,
+          !testFile,
+          caseHasStrictAssertOutside(scope, n),
+          local,
         );
-      });
-      const isExportedHelperModule =
-        !testFile && !cases.length && descendants(root, 'export_statement').length > 0;
+        if (catchKind) {
+          const sig = catchSignature(fk, scope.title, n);
+          const remOld = history.oldSilentCatches.get(sig) ?? 0;
+          if (!tryContainsAssertion(n, ab, local) && remOld > 0) {
+            history.oldSilentCatches.set(sig, remOld - 1);
+          } else {
+            findings.push(
+              finding(
+                u,
+                n,
+                'FALSUM_SILENT_CATCH',
+                catchKind === 'block'
+                  ? 'Catch can swallow a test failure'
+                  : 'Catch without failure trap may hide unexpected rejection',
+              ),
+            );
+          }
+        }
+      }
       const hasStrictCheck =
         outer.checks.some((a) => !a.weak && !a.identity) ||
         cases.some((tc) => tc.checks.some((a) => !a.weak && !a.identity));
+      // Browser navigation (including custom fixtures & Playwright E2E page interactions),
+      // verified supertest HTTP clients, and runtime server primitives exercise the SUT.
+      const external =
+        calls.some((c) => {
+          const parts = chain(c);
+          const tail = parts.at(-1) ?? '';
+          return (
+            tail === 'goto' ||
+            tail === 'visit' ||
+            parts.join('.') === 'browser.url' ||
+            parts.join('.') === 'Bun.serve' ||
+            (importsPlaywright && PLAYWRIGHT_UI_METHODS.has(tail))
+          );
+        }) || usesSupertestHttp(root, calls, imports, hasStrictCheck);
+      const isExportedHelperModule =
+        !testFile && !cases.length && descendants(root, 'export_statement').length > 0;
       const onlyTodoStubs =
         cases.length > 0 && cases.every((tc) => tc.disabled) && outer.checks.length === 0;
       if (

@@ -19,6 +19,7 @@ import {
   applyProfile,
   DEFAULT_BLOCK_RULES,
   failure,
+  isAdvisoryCatch,
   isAdvisoryTodoSkip,
   severityFor,
   type PolicyProfile,
@@ -29,7 +30,14 @@ export { parseDiff, classify, isSource } from './diff.ts';
 export type { FileDiff, Side } from './diff.ts';
 export { moduleKey };
 export { Utf8ToUtf16IndexTable } from './utf8-index.ts';
-export { applyProfile, DEFAULT_BLOCK_RULES, failure, isAdvisoryTodoSkip, severityFor };
+export {
+  applyProfile,
+  DEFAULT_BLOCK_RULES,
+  failure,
+  isAdvisoryCatch,
+  isAdvisoryTodoSkip,
+  severityFor,
+};
 export type { RuleId, Severity, PolicyProfile, Finding, Receipt } from './receipt.ts';
 export type { Languages, Sources } from './ast.ts';
 

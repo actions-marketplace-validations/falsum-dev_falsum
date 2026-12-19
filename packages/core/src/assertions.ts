@@ -806,12 +806,127 @@ function hasPlaywrightWaitPostAssertion(
   return false;
 }
 
+export type SilentCatchKind = false | 'block' | 'warn';
+
+function isStandaloneStatementCall(call: Node): boolean {
+  let expr: Node = call;
+  while (expr.parent?.type === 'parenthesized_expression') expr = expr.parent;
+  if (expr.parent?.type === 'await_expression') {
+    expr = expr.parent;
+    while (expr.parent?.type === 'parenthesized_expression') expr = expr.parent;
+  }
+  return expr.parent?.type === 'expression_statement';
+}
+
+function enclosingStatement(call: Node): Node | undefined {
+  let cur: Node | null = call;
+  while (cur && cur.parent) {
+    if (FUNCTION_TYPES.has(cur.parent.type) || cur.parent.type === 'return_statement') {
+      return undefined;
+    }
+    if (cur.parent.type === 'statement_block' || cur.parent.type === 'program') {
+      return cur.type === 'return_statement' ? undefined : cur;
+    }
+    cur = cur.parent;
+  }
+  return undefined;
+}
+
+function isEmptyOrUndefinedHandlerBody(body: Node): boolean {
+  if (body.type === 'statement_block') {
+    return children(body).filter((c) => c.type !== 'comment').length === 0;
+  }
+  return constant(body) === 'undefined:undefined';
+}
+
+function hasRejectsPostAssertion(
+  anchor: Node,
+  promiseIdent: string,
+  assertBindings?: ReadonlyMap<string, string>,
+): boolean {
+  let next = anchor.nextNamedSibling;
+  let inspected = 0;
+  while (next && inspected < 4) {
+    if (next.type === 'comment') {
+      next = next.nextNamedSibling;
+      continue;
+    }
+    inspected += 1;
+    // Reassignment of the promise variable invalidates the earlier unhandled-rejection guard
+    const reassigned = descendants(next, ['assignment_expression', 'augmented_assignment_expression']).some(
+      (a) => {
+        const lhs = unwrap(field(a, 'left'));
+        return lhs?.type === 'identifier' && lhs.text === promiseIdent;
+      },
+    );
+    if (reassigned) return false;
+    const post = directCall(next);
+    const check = post && assertion(post, assertBindings);
+    if (
+      check &&
+      check.positive &&
+      !check.weak &&
+      !check.identity &&
+      check.target === promiseIdent &&
+      chain(check.node).includes('rejects')
+    ) {
+      return true;
+    }
+    next = next.nextNamedSibling;
+  }
+  return false;
+}
+
+export function tryContainsAssertion(
+  n: Node,
+  assertBindings?: ReadonlyMap<string, string>,
+  delegatedHelpers?: ReadonlyMap<string, number>,
+): boolean {
+  const body = field(n, 'body');
+  if (!body) return false;
+  const calls = descendants(body, 'call_expression');
+  const bodyStmts = children(body).filter((s) => s.type !== 'comment');
+  const last = bodyStmts.at(-1);
+  const guard = last && directCall(last);
+  const guardIsFailureTrap = Boolean(
+    last &&
+      !bodyStmts.slice(0, -1).some((s) => hasEarlyExit(s)) &&
+      (last.type === 'throw_statement' ||
+        (guard && (assertion(guard, assertBindings)?.contradiction || isFailCall(guard)))),
+  );
+  return calls.some(
+    (c) =>
+      (!guardIsFailureTrap || c.id !== guard?.id) &&
+      (assertion(c, assertBindings) ||
+        chain(c).join('.') === 'console.assert' ||
+        (delegatedHelpers?.get(chain(c).join('.')) ?? 0) > 0),
+  );
+}
+
+export function promiseCatchContainsAssertion(
+  call: Node,
+  assertBindings?: ReadonlyMap<string, string>,
+  delegatedHelpers?: ReadonlyMap<string, number>,
+): boolean {
+  const fn = unwrap(field(call, 'function'));
+  const obj = fn && field(fn, 'object');
+  const targetCalls = obj ? descendants(obj, 'call_expression') : [];
+  if (obj?.type === 'call_expression') targetCalls.push(obj);
+  return targetCalls.some(
+    (c) =>
+      Boolean(assertion(c, assertBindings)) ||
+      (delegatedHelpers?.get(chain(c).join('.')) ?? 0) > 0,
+  );
+}
+
 export function silentCatch(
   n: Node,
   callback?: Node,
   assertBindings?: ReadonlyMap<string, string>,
   isNonTestFile = false,
-): boolean {
+  caseHasStrictAssert = false,
+  delegatedHelpers?: ReadonlyMap<string, number>,
+): SilentCatchKind {
   const handler = field(n, 'handler');
   if (!handler) return false;
   const body = field(n, 'body')!;
@@ -819,19 +934,24 @@ export function silentCatch(
   const error = field(handler, 'parameter')?.text ?? '';
   if (propagates(caught, error, callbackHasDone(callback))) return false;
   const calls = descendants(body, 'call_expression');
-  const last = children(body).at(-1);
+  const bodyStmts = children(body).filter((s) => s.type !== 'comment');
+  const last = bodyStmts.at(-1);
   const guard = last && directCall(last);
   const guardIsFailureTrap = Boolean(
-    last?.type === 'throw_statement' ||
-      (guard && (assertion(guard, assertBindings)?.contradiction || isFailCall(guard))),
+    last &&
+      !bodyStmts.slice(0, -1).some((s) => hasEarlyExit(s)) &&
+      (last.type === 'throw_statement' ||
+        (guard && (assertion(guard, assertBindings)?.contradiction || isFailCall(guard)))),
   );
   const nonGuardChecks = calls.some(
     (c) =>
       (!guardIsFailureTrap || c.id !== guard?.id) &&
-      (assertion(c, assertBindings) || chain(c).join('.') === 'console.assert'),
+      (assertion(c, assertBindings) ||
+        chain(c).join('.') === 'console.assert' ||
+        (delegatedHelpers?.get(chain(c).join('.')) ?? 0) > 0),
   );
-  // Real assertions inside try {} can never be excused by catch-body assertions
-  if (nonGuardChecks) return true;
+  // Real assertions or delegated assertion helpers inside try {} can never be excused
+  if (nonGuardChecks) return 'block';
   if (guardIsFailureTrap) {
     if (
       error &&
@@ -847,7 +967,7 @@ export function silentCatch(
       })
     )
       return false;
-    return true;
+    return 'block';
   }
   if (insideLifecycleHook(n)) return false;
   if (isInsideNamedNonTestHelper(n, callback)) return false;
@@ -857,7 +977,7 @@ export function silentCatch(
     return false;
   const captured = assignedErrorTarget(caught, error);
   if (hasStrictPostAssertion(n, calls, captured, assertBindings)) return false;
-  return true;
+  return caseHasStrictAssert ? 'warn' : 'block';
 }
 
 export function silentPromiseCatch(
@@ -865,7 +985,9 @@ export function silentPromiseCatch(
   callback?: Node,
   assertBindings?: ReadonlyMap<string, string>,
   isNonTestFile = false,
-): boolean {
+  caseHasStrictAssert = false,
+  delegatedHelpers?: ReadonlyMap<string, number>,
+): SilentCatchKind {
   const fn = unwrap(field(call, 'function'));
   const isMemberCatch =
     fn?.type === 'member_expression' && literal(field(fn, 'property')) === 'catch';
@@ -878,7 +1000,11 @@ export function silentPromiseCatch(
   const obj = field(fn!, 'object');
   const targetCalls = obj ? descendants(obj, 'call_expression') : [];
   if (obj?.type === 'call_expression') targetCalls.push(obj);
-  const hasChecksInChain = targetCalls.some((c) => assertion(c, assertBindings));
+  const hasChecksInChain = targetCalls.some(
+    (c) =>
+      Boolean(assertion(c, assertBindings)) ||
+      (delegatedHelpers?.get(chain(c).join('.')) ?? 0) > 0,
+  );
 
   const paramNode = field(handler, 'parameter') ?? children(field(handler, 'parameters'))[0];
   const error =
@@ -902,8 +1028,8 @@ export function silentPromiseCatch(
     return false;
   }
 
-  // Catching a chained assertion (e.g. `expect(x).resolves.toBe(42).catch(...)`) ALWAYS swallows failures
-  if (hasChecksInChain) return true;
+  // Catching a chained assertion or assertion helper ALWAYS swallows failures
+  if (hasChecksInChain) return 'block';
   if (insideLifecycleHook(call)) return false;
   // Cleanup calls like unlink(f).catch(() => {}) or property promises like proc.exited.catch(() => {}) are legitimate
   const objTail = obj ? chain(obj).at(-1) : undefined;
@@ -912,6 +1038,25 @@ export function silentPromiseCatch(
     return false;
   if (isInsideNamedNonTestHelper(call, callback)) return false;
   if (isNonTestFile && !callback) return false;
+
+  // Standalone unhandled-rejection silencer on a promise identifier later strictly asserted via positive `.rejects`
+  // (e.g. `promise.catch(() => {}); await vi.runAllTimersAsync(); await expect(promise).rejects.toThrow(...)`)
+  const standaloneNoopStmt =
+    call.parent?.type === 'expression_statement'
+      ? call.parent
+      : call.parent?.type === 'unary_expression' &&
+          field(call.parent, 'operator')?.text === 'void' &&
+          call.parent.parent?.type === 'expression_statement'
+        ? call.parent.parent
+        : undefined;
+  if (
+    obj?.type === 'identifier' &&
+    standaloneNoopStmt &&
+    isEmptyOrUndefinedHandlerBody(body) &&
+    hasRejectsPostAssertion(standaloneNoopStmt, obj.text, assertBindings)
+  ) {
+    return false;
+  }
 
   // Playwright navigation/DOM wait helpers with a real recovery action (e.g.
   // `await page.waitForURL(...).catch(() => { page.goto(...); })`) followed immediately by a
@@ -923,15 +1068,12 @@ export function silentPromiseCatch(
       : body.type === 'call_expression';
   if (
     hasCatchAction &&
-    !directAssignedTarget(call) &&
+    isStandaloneStatementCall(call) &&
     targetCalls.length > 0 &&
     targetCalls.every((c) => WAIT_METHODS.has(chain(c).at(-1)!))
   ) {
     const waitReceiver = obj ? chain(obj)[0] : undefined;
-    let waitAnchor: Node | null = call;
-    while (waitAnchor && waitAnchor.parent && waitAnchor.parent.type !== 'statement_block') {
-      waitAnchor = waitAnchor.parent;
-    }
+    const waitAnchor = enclosingStatement(call);
     if (
       waitReceiver &&
       waitAnchor &&
@@ -964,17 +1106,17 @@ export function silentPromiseCatch(
           )
         )
           return false;
+        return 'block';
       }
     }
-    return true;
+    if (!isStandaloneStatementCall(call)) return 'block';
+    return caseHasStrictAssert ? 'warn' : 'block';
   }
 
   // Statement-block catch capturing error into an outer variable strictly asserted after
   const captured = assignedErrorTarget(body, error);
-  let anchor: Node | null = call;
-  while (anchor && anchor.parent && anchor.parent.type !== 'statement_block') {
-    anchor = anchor.parent;
-  }
+  const anchor = enclosingStatement(call);
   if (anchor && hasStrictPostAssertion(anchor, targetCalls, captured, assertBindings)) return false;
-  return true;
+  if (!isStandaloneStatementCall(call)) return 'block';
+  return caseHasStrictAssert ? 'warn' : 'block';
 }

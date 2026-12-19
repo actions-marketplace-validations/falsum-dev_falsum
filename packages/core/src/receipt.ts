@@ -36,12 +36,19 @@ export function isAdvisoryTodoSkip(f: Pick<Finding, 'ruleId' | 'reason'>): boole
   return f.ruleId === 'FALSUM_TEST_SKIPPED' && f.reason.startsWith('Placeholder todo test: ');
 }
 
+export function isAdvisoryCatch(f: Pick<Finding, 'ruleId' | 'reason'>): boolean {
+  return (
+    f.ruleId === 'FALSUM_SILENT_CATCH' &&
+    f.reason.startsWith('Catch without failure trap may hide ')
+  );
+}
+
 export function severityFor(
   f: Pick<Finding, 'ruleId' | 'reason'>,
   profile: PolicyProfile = 'default',
 ): Severity {
   if (profile === 'strict') return 'block';
-  if (isAdvisoryTodoSkip(f)) return 'warn';
+  if (isAdvisoryTodoSkip(f) || isAdvisoryCatch(f)) return 'warn';
   return DEFAULT_BLOCK_RULES.has(f.ruleId) ? 'block' : 'warn';
 }
 

@@ -5,12 +5,28 @@ import { isSource, parseDiff, type Line } from '../packages/core/src/diff.ts';
 // Offline only. A hunk can begin inside a list and end in another function.
 // Probe for the missing delimiters with the grammar. Never pass a probe tree
 // to the rules. Only a separate strict parse of a closed window is evidence.
+// Deterministic tick budget avoids wall-clock non-determinism across machines.
+function safeParse(parser: Parser, text: string, strict = false, maxTicks = 5000) {
+  let ticks = 0;
+  let tree: ReturnType<Parser['parse']> = null;
+  try {
+    tree = parser.parse(text, null, {
+      progressCallback: (state) => (strict && state.hasError) || ++ticks > maxTicks,
+    });
+  } catch {
+    parser.reset();
+    return null;
+  }
+  if (!tree) parser.reset();
+  return tree;
+}
+
 function windowSource(
   parser: Parser,
   text: string,
 ): { source: string; prefixLines: number } | undefined {
-  const probe = parser.parse(text);
-  if (!probe) throw new Error('Fragment probe failed');
+  const probe = safeParse(parser, text);
+  if (!probe) return undefined;
   const closing = new Map([
     ['(', ')'],
     ['[', ']'],
@@ -62,8 +78,8 @@ function windowSource(
   for (const sfx of suffixes) {
     for (const prefix of prefixes) {
       const candidate = prefix + '\n' + text + sfx + (prefix === '({' ? ')' : '');
-      const tree = parser.parse(candidate);
-      if (!tree) throw new Error('Fragment probe failed');
+      const tree = safeParse(parser, candidate, true);
+      if (!tree) continue;
       const valid = !tree.rootNode.hasError;
       tree.delete();
       if (valid) return { source: candidate, prefixLines: prefix.split('\n').length };
