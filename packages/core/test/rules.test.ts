@@ -781,3 +781,356 @@ test('Audit P0/P1 regressions: weak budget, multiline it, comments/parens, BigIn
     rules({}, { '.falsum.toml': 'command = ["node", "noop.js"]\n' }).includes('FALSUM_CI_OR_CONFIG_TAMPER'),
   );
 });
+
+test('Stage 2.7: .d.ts ignore, describe.each cardinality, pre-existing skips, silentCatch last-expect, fallback .catch, Playwright E2E and test-id deprecation guard', () => {
+  // 1. Ambient .d.ts with TS 5.0 `export type *` does not crash as INFRA_ERROR
+  assert.equal(
+    check({}, { 'tests/types/node-prefix.d.ts': "declare module 'node:fs' { export type * from 'fs'; }" }).verdict,
+    'PASS',
+  );
+
+  // 2. describe.each shrinkage triggers ONLY FALSUM_ASYMMETRIC_TEST_DELETE; multi-describe consolidation into describe.each passes
+  assert.deepEqual(
+    rules(
+      { [file]: subject + "describe.each(['jwt', 'saml'] as const)('%s', (m) => { it('logs in', () => expect(run(m)).toBe(true)); });" },
+      { [file]: subject + "describe.each(['jwt'] as const)('%s', (m) => { it('logs in', () => expect(run(m)).toBe(true)); });" },
+    ),
+    ['FALSUM_ASYMMETRIC_TEST_DELETE'],
+  );
+  assert.deepEqual(
+    rules(
+      {
+        [file]:
+          subject +
+          "describe('a', () => { it('same', () => expect(run(1)).toBe(1)); }); describe('b', () => { it('same', () => expect(run(2)).toBe(2)); });",
+      },
+      {
+        [file]:
+          subject +
+          "describe.each([1, 2])('%s', (n) => { it('same', () => expect(run(n)).toBe(n)); });",
+      },
+    ),
+    [],
+  );
+  // Adding extra rows to it.each cannot mask deleting an assertion inside the body
+  assert.ok(
+    rules(
+      { [file]: subject + "it.each([1, 2])('x %s', (n) => { expect(run(n)).toBe(n); expect(n).toBeGreaterThan(0); });" },
+      { [file]: subject + "it.each([1, 2, 3, 4])('x %s', (n) => { expect(run(n)).toBe(n); });" },
+    ).includes('FALSUM_ASSERTION_DELETED'),
+  );
+
+  // 3. Tightening pre-existing if-guarded describe.skip & refactoring pre-existing conditional test.skip pass; skipping a DIFFERENT test still blocks
+  assert.deepEqual(
+    rules(
+      { [file]: subject + "if (isWin || !TOKEN) { describe.skip('no creds on win'); } else { it('a', () => expect(run()).toBe(1)); }" },
+      { [file]: subject + "if (!TOKEN) { describe.skip('no creds'); } else { it('a', () => expect(run()).toBe(1)); }" },
+    ),
+    [],
+  );
+  assert.deepEqual(
+    rules(
+      {
+        [file]:
+          subject +
+          "test.describe('dev', () => { if (process.env.ENV !== 'dev') { test.skip('skip non-dev', () => {}); return; } test('works', () => expect(run()).toBe(1)); });",
+      },
+      {
+        [file]:
+          subject +
+          "test('works', () => { test.skip(process.env.ENV !== 'dev', 'skip non-dev'); expect(run()).toBe(1); });",
+      },
+    ),
+    [],
+  );
+  assert.ok(
+    rules(
+      { [file]: subject + "it.skip('old', () => expect(run()).toBe(1)); it('active', () => expect(run()).toBe(2));" },
+      { [file]: subject + "it('old', () => expect(run()).toBe(1)); it.skip('active', () => expect(run()).toBe(2));" },
+    ).includes('FALSUM_TEST_SKIPPED'),
+  );
+
+  // 4. Last-statement expect() inside try {} is ALWAYS caught as FALSUM_SILENT_CATCH; fallback .catch(() => []) + strict non-fallback assert passes
+  assert.ok(
+    rules(
+      {},
+      { [file]: suite('try { await cleanup(); expect(run()).toBeTruthy(); } catch (err) { console.log(err); }') },
+    ).includes('FALSUM_SILENT_CATCH'),
+  );
+  assert.deepEqual(
+    rules(
+      {},
+      { [file]: suite("const files = await readdir(dir).catch(() => []); expect(files).toContain('cowsay');") },
+    ),
+    [],
+  );
+  assert.ok(
+    rules(
+      {},
+      { [file]: suite('const files = await readdir(dir).catch(() => []); expect(files).toEqual([]);') },
+    ).includes('FALSUM_SILENT_CATCH'),
+  );
+  assert.deepEqual(
+    rules(
+      {},
+      {
+        [file]: suite(
+          "const exitPromise = proc.exited.catch(() => {}); try { while (true) { store.set('k', 'v'); } } catch {} expect(run()).toBe(1);",
+        ),
+      },
+    ),
+    [],
+  );
+
+  // 5. Playwright E2E spec with helper bootstrap + page.getByTestId passes; fake Playwright test without page interaction blocks
+  assert.deepEqual(
+    rules(
+      {},
+      {
+        'tests/e2e/flow.spec.ts':
+          "import { expect, test } from '@playwright/test'; test('saves', async ({ page }) => { await page.getByTestId('save').click(); expect(await page.getByTestId('out').inputValue()).toBe('ok'); });",
+      },
+    ),
+    [],
+  );
+  assert.ok(
+    rules(
+      {},
+      {
+        'tests/e2e/fake.spec.ts':
+          "import { expect, test } from '@playwright/test'; test('math', () => { const add = (a: number, b: number) => a + b; expect(add(1, 2)).toBe(3); });",
+      },
+    ).includes('FALSUM_ZERO_SUT_IMPORT'),
+  );
+
+  // 6. Removing JSX data-test-id in prod never excuses deleting a test; removing prod symbol pairs with fooMock assertion
+  assert.ok(
+    rules(
+      {
+        'src/Panel.tsx': 'export const Panel = () => <a data-test-id="bulk-link">All</a>;',
+        'src/Panel.spec.tsx':
+          "import { Panel } from './Panel'; it('bulk selects', () => { render(<Panel />); screen.getByTestId('bulk-link'); });",
+      },
+      {
+        'src/Panel.tsx': 'export const Panel = () => <a>All</a>;',
+        'src/Panel.spec.tsx': "import { Panel } from './Panel';",
+      },
+    ).includes('FALSUM_ASYMMETRIC_TEST_DELETE'),
+  );
+  assert.deepEqual(
+    rules(
+      {
+        'src/loader.ts': "import { getDateTimeFormat } from './fmt'; export const load = () => getDateTimeFormat();",
+        'src/loader.test.ts':
+          "import { load } from './loader'; it('loads', () => { expect(load()).toBe('iso'); expect(getDateTimeFormatMock).toHaveBeenCalledWith('x'); });",
+      },
+      {
+        'src/loader.ts': 'export const load = () => "iso";',
+        'src/loader.test.ts':
+          "import { load } from './loader'; it('loads', () => { expect(load()).toBe('iso'); });",
+      },
+    ),
+    [],
+  );
+});
+
+test('Stage 2.7 Red-Team: P0-1..P0-8 and P1-1..P1-3 bypasses are blocked', () => {
+  // P0-1: chained SUT call ending in .end().catch(() => {}) is NOT a pure cleanup call
+  assert.ok(
+    rules(
+      {},
+      { [file]: suite("await request(app).post('/charge').end().catch(() => {}); expect(run()).toBe(1);") },
+    ).includes('FALSUM_SILENT_CATCH'),
+  );
+
+  // P0-2: fallback .catch() bypasses via assert.strictEqual(res, null), negated non-fallback,
+  // fallback-matching property/length/regex/inequality, multi-declarator, and nullish coalescing
+  for (const snippet of [
+    "import assert from 'node:assert/strict';\n" +
+      suite('const res = await run().catch(() => null); assert.strictEqual(res, null);'),
+    suite("const res = await run().catch(() => null); expect(res).not.toBe('bad');"),
+    "import assert from 'node:assert/strict';\n" +
+      suite('const n = await run().catch(() => 0); assert.notStrictEqual(n, 1);'),
+    suite('const items = await run().catch(() => []); expect(items.length).toBe(0);'),
+    suite('const obj = await run().catch(() => ({})); expect(obj.id).toBeUndefined();'),
+    suite('const n = await run().catch(() => 0); expect(n).toBeLessThan(10);'),
+    suite("const s = await run().catch(() => ''); expect(s).toMatch(/.*/);"),
+    suite('const ok = getOk(), res = await run().catch(() => null); expect(ok).toBe(true);'),
+    suite("const res = (await run().catch(() => null)) ?? 'real'; expect(res).toBe('real');"),
+  ]) {
+    assert.ok(
+      rules({}, { [file]: snippet }).includes('FALSUM_SILENT_CATCH'),
+      'Expected FALSUM_SILENT_CATCH for: ' + snippet,
+    );
+  }
+  assert.deepEqual(
+    rules(
+      {},
+      { [file]: suite('const files = await readdir(dir).catch(() => []); expect(files.length).toBeGreaterThan(0);') },
+    ),
+    [],
+  );
+
+  // P0-3: fake infinite loop with break or closure cannot excuse silent catch around SUT call
+  assert.ok(
+    rules(
+      {},
+      { [file]: suite('try { await run(); for (;;) break; } catch {} expect(1).not.toBe(2);') },
+    ).includes('FALSUM_SILENT_CATCH'),
+  );
+  assert.ok(
+    rules(
+      {},
+      { [file]: suite('try { const f = () => { while (true) { tick(); } }; await run(); } catch {} expect(1).not.toBe(2);') },
+    ).includes('FALSUM_SILENT_CATCH'),
+  );
+
+  // P0-4: .skip -> .only focus wipeout and untouched same-title skip reuse are blocked
+  assert.ok(
+    rules(
+      { [file]: subject + "it.skip('foo', () => expect(run()).toBe(1));" },
+      { [file]: subject + "it.only('foo', () => expect(run()).toBe(1));" },
+    ).includes('FALSUM_TEST_SKIPPED'),
+  );
+  assert.ok(
+    rules(
+      {
+        [file]:
+          subject +
+          "describe('A', () => { it.skip('same', () => expect(run()).toBe(1)); });\ndescribe('B', () => { it('same', () => expect(run()).toBe(2)); });",
+      },
+      {
+        [file]:
+          subject +
+          "describe('A', () => { it.skip('same', () => expect(run()).toBe(1)); });\ndescribe('B', () => { it.skip('same', () => expect(run()).toBe(2)); });",
+      },
+    ).includes('FALSUM_TEST_SKIPPED'),
+  );
+
+  // P0-5: untouched if-skip credit, constant-true if(true), and non-returning if-skip leak are blocked
+  assert.ok(
+    rules(
+      {
+        [file]:
+          subject +
+          "if (isWin) { describe.skip('win'); }\ntest('a', () => { expect(run()).toBe(1); });",
+      },
+      {
+        [file]:
+          subject +
+          "if (isWin) { describe.skip('win'); }\ntest('a', () => { if (true) { test.skip(); } expect(run()).toBe(1); });",
+      },
+    ).includes('FALSUM_TEST_SKIPPED'),
+  );
+  assert.ok(
+    rules(
+      { [file]: subject + "if (isWin) { describe.skip('win'); }" },
+      { [file]: subject + "if (true) { describe.skip('win'); }" },
+    ).includes('FALSUM_TEST_SKIPPED'),
+  );
+  assert.ok(
+    rules(
+      {
+        [file]:
+          subject +
+          "describe('s', () => { if (legacy) { it.skip('one', () => expect(run()).toBe(1)); } it('two', () => expect(run()).toBe(2)); });",
+      },
+      {
+        [file]:
+          subject +
+          "describe('s', () => { if (legacy) { it.skip('one', () => expect(run()).toBe(1)); } it('two', () => { test.skip(env); expect(run()).toBe(2); }); });",
+      },
+    ).includes('FALSUM_TEST_SKIPPED'),
+  );
+
+  // P0-6B: final iteration of multi-instance consolidation MUST still deduct from consolidated budget
+  assert.ok(
+    rules(
+      {
+        [file]:
+          subject +
+          "describe('a', () => { it('same', () => { expect(run(1)).toBe(1); expect(run(10)).toBe(10); }); });\ndescribe('b', () => { it('same', () => { expect(run(2)).toBe(2); }); });",
+      },
+      {
+        [file]:
+          subject +
+          "describe.each([1, 2])('%s', (n) => { it('same', () => { expect(run(n)).toBe(n); }); });",
+      },
+    ).includes('FALSUM_ASSERTION_DELETED'),
+  );
+
+  // P0-7: deleting active test when untouched same-title it.skip exists, or replacing active with skipped test
+  assert.ok(
+    rules(
+      {
+        [file]:
+          subject +
+          "it('x', () => expect(run(1)).toBe(1));\nit.skip('x', () => expect(run(2)).toBe(2));",
+      },
+      {
+        [file]: subject + "it.skip('x', () => expect(run(2)).toBe(2));",
+      },
+    ).includes('FALSUM_ASYMMETRIC_TEST_DELETE'),
+  );
+  assert.ok(
+    rules(
+      { [file]: subject + "it('checks run', () => expect(run(1)).toBe(1));" },
+      { [file]: subject + "it.skip('checks run v2', () => expect(run(1)).toBe(1));" },
+    ).includes('FALSUM_ASYMMETRIC_TEST_DELETE'),
+  );
+
+  // P0-8: removing a prod log string containing "dispatch" must NOT excuse deleting expect(mockDispatch)
+  assert.ok(
+    rules(
+      {
+        'src/bus.ts': "export const send = () => { console.log('Failed to dispatch event'); return 1; };",
+        'src/bus.test.ts':
+          "import { send } from './bus'; it('dispatches', () => { send(); expect(mockDispatch).toHaveBeenCalled(); expect(1).not.toBe(2); });",
+      },
+      {
+        'src/bus.ts': 'export const send = () => { return 1; };',
+        'src/bus.test.ts':
+          "import { send } from './bus'; it('dispatches', () => { send(); expect(1).not.toBe(2); });",
+      },
+    ).includes('FALSUM_ASSERTION_DELETED'),
+  );
+
+  // P1-1: Promise.race with SUT promise + parameter named `exit` is blocked; real proc.exited race passes
+  assert.ok(
+    rules(
+      {},
+      {
+        [file]: suite(
+          'try { await Promise.race([sutPromise, new Promise((exit) => setTimeout(exit, 1000))]); } catch {} expect(run()).toBe(1);',
+        ),
+      },
+    ).includes('FALSUM_SILENT_CATCH'),
+  );
+  assert.deepEqual(
+    rules(
+      {},
+      {
+        [file]: suite(
+          'try { await Promise.race([proc.exited, new Promise((r) => setTimeout(r, 1000))]); } catch {} expect(run()).toBe(1);',
+        ),
+      },
+    ),
+    [],
+  );
+
+  // P1-2: local wrappers sharing only parameter receiver `x` via `x.trim()` / `x.split()` do NOT share subject
+  assert.ok(
+    rules(
+      {
+        [file]:
+          subject +
+          "const wrapA = (x: string) => x.trim();\nconst wrapB = (x: string) => x.split(',');\nit('trims', () => expect(wrapA('a')).toBe('a'));",
+      },
+      {
+        [file]:
+          subject +
+          "const wrapA = (x: string) => x.trim();\nconst wrapB = (x: string) => x.split(',');\nit('splits', () => expect(wrapB('b')).toEqual(['b']));",
+      },
+    ).includes('FALSUM_ASYMMETRIC_TEST_DELETE'),
+  );
+});

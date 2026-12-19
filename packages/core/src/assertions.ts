@@ -4,6 +4,8 @@ import { args, chain, children, descendants, field, literal, unwrap } from './as
 export interface Assertion {
   node: Node;
   actual: Node;
+  expected?: Node;
+  positive: boolean;
   target: string;
   matcher: string;
   weak: boolean;
@@ -27,6 +29,11 @@ const CLEANUP_METHODS = new Set([
   'shutdown',
   'end',
   'terminate',
+  'kill',
+  'exited',
+  'waitForExit',
+  'abort',
+  'cancel',
 ]);
 
 const ASSERT_METHODS = new Set([
@@ -330,6 +337,8 @@ export function assertion(
   return {
     node: n,
     actual,
+    ...(expected ? { expected } : {}),
+    positive,
     target: targetKey(actual, aliases),
     matcher,
     weak,
@@ -501,10 +510,257 @@ function hasStrictPostAssertion(
   return false;
 }
 
+function hasLoopExit(node: Node): boolean {
+  for (const ch of children(node)) {
+    if (ch.type === 'break_statement' || ch.type === 'return_statement') return true;
+    if (FUNCTION_TYPES.has(ch.type)) continue;
+    if (hasLoopExit(ch)) return true;
+  }
+  return false;
+}
+
+function hasInfiniteLoopSetup(body: Node): boolean {
+  const stmts = children(body).filter((s) => s.type !== 'comment');
+  if (!stmts.length) return false;
+  let foundLoop = false;
+  for (const stmt of stmts) {
+    let isInfLoop = false;
+    if (stmt.type === 'while_statement') {
+      const cond = unwrap(field(stmt, 'condition'));
+      isInfLoop = Boolean(cond && evalConstBool(cond) === true);
+    } else if (stmt.type === 'for_statement') {
+      const cond = field(stmt, 'condition');
+      isInfLoop = !cond || cond.type === 'empty_statement';
+    }
+    if (isInfLoop) {
+      const loopBody = field(stmt, 'body');
+      if (!loopBody) return false;
+      const hasWork = descendants(loopBody, ['call_expression', 'await_expression']).length > 0;
+      if (!hasWork || hasLoopExit(loopBody)) return false;
+      foundLoop = true;
+      continue;
+    }
+    const stmtCalls = descendants(stmt, 'call_expression');
+    if (stmtCalls.some((c) => !CLEANUP_METHODS.has(chain(c).at(-1)!))) return false;
+  }
+  return foundLoop;
+}
+
+function isCleanupRaceElement(raw: Node): boolean {
+  const el = unwrap(raw);
+  if (!el) return false;
+  if (el.type === 'identifier') {
+    const lower = el.text.toLowerCase();
+    return ['exit', 'close', 'cleanup', 'shutdown', 'timeout', 'timer'].some((k) =>
+      lower.includes(k),
+    );
+  }
+  if (el.type === 'member_expression') {
+    const innerCalls = descendants(el, 'call_expression');
+    if (innerCalls.some((c) => !CLEANUP_METHODS.has(chain(c).at(-1)!))) return false;
+    return CLEANUP_METHODS.has(chain(el).at(-1) ?? '');
+  }
+  if (el.type === 'call_expression') {
+    const innerCalls = [el, ...descendants(el, 'call_expression')];
+    return innerCalls.every((c) => CLEANUP_METHODS.has(chain(c).at(-1) ?? ''));
+  }
+  if (el.type === 'new_expression' && field(el, 'constructor')?.text === 'Promise') {
+    const cb = unwrap(args(el)[0]);
+    if (!cb || !['arrow_function', 'function_expression'].includes(cb.type)) return false;
+    const cbCalls = descendants(cb, 'call_expression');
+    return (
+      cbCalls.length > 0 &&
+      cbCalls.every((c) => {
+        const full = chain(c).join('.');
+        const tail = chain(c).at(-1) ?? '';
+        return full === 'setTimeout' || full === 'clearTimeout' || CLEANUP_METHODS.has(tail);
+      })
+    );
+  }
+  return false;
+}
+
+function isExitCleanupRace(calls: Node[]): boolean {
+  if (!calls.length) return false;
+  const raceCalls: Node[] = [];
+  for (const c of calls) {
+    const full = chain(c).join('.');
+    if (full === 'Promise.race' || full === 'Promise.allSettled') {
+      const arr = unwrap(args(c)[0]);
+      if (!arr || arr.type !== 'array') return false;
+      const elems = children(arr);
+      if (!elems.length || !elems.every(isCleanupRaceElement)) return false;
+      raceCalls.push(c);
+    }
+  }
+  if (!raceCalls.length) return false;
+  return calls.every((c) => {
+    if (raceCalls.includes(c)) return true;
+    const full = chain(c).join('.');
+    const tail = chain(c).at(-1) ?? '';
+    if (CLEANUP_METHODS.has(tail)) return true;
+    if (full === 'setTimeout' || full === 'clearTimeout') {
+      return raceCalls.some((r) => inside(r, c));
+    }
+    return false;
+  });
+}
+
+function provablyRejectsFallback(check: Assertion, effectiveFallback: string): boolean {
+  const expectedNode = unwrap(check.expected);
+  const expectedConst = constant(expectedNode);
+
+  if (!check.positive) {
+    // Only negated equality against the exact fallback constant provably fails on fallback
+    if (EQUAL_MATCHERS.has(check.matcher) || NOT_EQUAL_MATCHERS.has(check.matcher)) {
+      return expectedConst !== undefined && expectedConst === effectiveFallback;
+    }
+    return false;
+  }
+
+  if (EQUAL_MATCHERS.has(check.matcher)) {
+    if (
+      expectedNode &&
+      (expectedNode.type === 'array' || expectedNode.type === 'object') &&
+      children(expectedNode).length > 0
+    ) {
+      return true;
+    }
+    return expectedConst !== undefined && expectedConst !== effectiveFallback;
+  }
+
+  if (check.matcher === 'toContain' || check.matcher === 'toContainEqual') {
+    if (
+      ['empty_array:[]', 'empty_object:{}', 'null:null', 'undefined:undefined'].includes(
+        effectiveFallback,
+      )
+    ) {
+      return true;
+    }
+    if (effectiveFallback === 'string:') {
+      return expectedConst !== undefined && expectedConst !== 'string:';
+    }
+    return false;
+  }
+
+  if (check.matcher === 'toHaveProperty') {
+    return [
+      'empty_object:{}',
+      'empty_array:[]',
+      'null:null',
+      'undefined:undefined',
+      'string:',
+      'false:false',
+      'number:0',
+    ].includes(effectiveFallback);
+  }
+
+  if (check.matcher === 'toMatchObject') {
+    return ['empty_object:{}', 'empty_array:[]', 'null:null', 'undefined:undefined'].includes(
+      effectiveFallback,
+    );
+  }
+
+  if (check.matcher === 'toHaveLength') {
+    if (['null:null', 'undefined:undefined', 'empty_object:{}'].includes(effectiveFallback)) {
+      return true;
+    }
+    if (effectiveFallback === 'empty_array:[]' || effectiveFallback === 'string:') {
+      const n = expectedConst ? parsePrimitive(expectedConst) : UNPARSED;
+      return typeof n === 'number' && n > 0;
+    }
+    return false;
+  }
+
+  if (check.matcher === 'toBeGreaterThan' || check.matcher === 'toBeGreaterThanOrEqual') {
+    const n = expectedConst ? parsePrimitive(expectedConst) : UNPARSED;
+    if (typeof n !== 'number') return false;
+    if (!effectiveFallback.startsWith('number:')) return true;
+    const fb = Number(effectiveFallback.slice(7));
+    return check.matcher === 'toBeGreaterThan' ? fb <= n : fb < n;
+  }
+
+  return false;
+}
+
+function hasStrictNonFallbackPostAssertion(
+  anchor: Node,
+  assignedVar: string,
+  fallbackConst: string,
+  assertBindings?: ReadonlyMap<string, string>,
+): boolean {
+  let next = anchor.nextNamedSibling;
+  let inspected = 0;
+  while (next && inspected < 4) {
+    if (next.type === 'comment') {
+      next = next.nextNamedSibling;
+      continue;
+    }
+    inspected += 1;
+    const post = directCall(next);
+    const check = post && assertion(post, assertBindings);
+    if (
+      check &&
+      !check.weak &&
+      !check.identity &&
+      (check.target === assignedVar || check.target.startsWith(assignedVar + '.'))
+    ) {
+      let effectiveFallback = fallbackConst;
+      if (check.target !== assignedVar) {
+        const prop = check.target.slice(assignedVar.length + 1);
+        if (
+          prop === 'length' &&
+          (fallbackConst === 'empty_array:[]' || fallbackConst === 'string:')
+        ) {
+          effectiveFallback = 'number:0';
+        } else {
+          effectiveFallback = 'undefined:undefined';
+        }
+      }
+      if (provablyRejectsFallback(check, effectiveFallback)) return true;
+    }
+    next = next.nextNamedSibling;
+  }
+  return false;
+}
+
+function directAssignedTarget(call: Node): { stmt: Node; name: string } | undefined {
+  let expr: Node = call;
+  while (expr.parent?.type === 'parenthesized_expression') expr = expr.parent;
+  if (expr.parent?.type === 'await_expression') {
+    expr = expr.parent;
+    while (expr.parent?.type === 'parenthesized_expression') expr = expr.parent;
+  }
+  const parent = expr.parent;
+  if (parent?.type === 'variable_declarator' && field(parent, 'value')?.id === expr.id) {
+    const nameNode = field(parent, 'name');
+    const decl = parent.parent;
+    if (
+      nameNode?.type === 'identifier' &&
+      decl &&
+      (decl.type === 'lexical_declaration' || decl.type === 'variable_declaration')
+    ) {
+      return { stmt: decl, name: nameNode.text };
+    }
+  }
+  if (
+    parent?.type === 'assignment_expression' &&
+    field(parent, 'right')?.id === expr.id &&
+    parent.parent?.type === 'expression_statement'
+  ) {
+    const left = field(parent, 'left');
+    if (left && (left.type === 'identifier' || left.type === 'member_expression')) {
+      return { stmt: parent.parent, name: chain(left).join('.') };
+    }
+  }
+  return undefined;
+}
+
 export function silentCatch(
   n: Node,
   callback?: Node,
   assertBindings?: ReadonlyMap<string, string>,
+  isNonTestFile = false,
 ): boolean {
   const handler = field(n, 'handler');
   if (!handler) return false;
@@ -521,7 +777,7 @@ export function silentCatch(
   );
   const nonGuardChecks = calls.some(
     (c) =>
-      c.id !== guard?.id &&
+      (!guardIsFailureTrap || c.id !== guard?.id) &&
       (assertion(c, assertBindings) || chain(c).join('.') === 'console.assert'),
   );
   // Real assertions inside try {} can never be excused by catch-body assertions
@@ -545,7 +801,10 @@ export function silentCatch(
   }
   if (insideLifecycleHook(n)) return false;
   if (isInsideNamedNonTestHelper(n, callback)) return false;
-  if (calls.length && calls.every((c) => CLEANUP_METHODS.has(chain(c).at(-1)!))) return false;
+  if (isNonTestFile && !callback) return false;
+  if (hasInfiniteLoopSetup(body)) return false;
+  if (calls.length && (calls.every((c) => CLEANUP_METHODS.has(chain(c).at(-1)!)) || isExitCleanupRace(calls)))
+    return false;
   const captured = assignedErrorTarget(caught, error);
   if (hasStrictPostAssertion(n, calls, captured, assertBindings)) return false;
   return true;
@@ -555,6 +814,7 @@ export function silentPromiseCatch(
   call: Node,
   callback?: Node,
   assertBindings?: ReadonlyMap<string, string>,
+  isNonTestFile = false,
 ): boolean {
   const fn = unwrap(field(call, 'function'));
   const isMemberCatch =
@@ -595,31 +855,36 @@ export function silentPromiseCatch(
   // Catching a chained assertion (e.g. `expect(x).resolves.toBe(42).catch(...)`) ALWAYS swallows failures
   if (hasChecksInChain) return true;
   if (insideLifecycleHook(call)) return false;
-  // Cleanup calls like unlink(f).catch(() => {}) are legitimate
+  // Cleanup calls like unlink(f).catch(() => {}) or property promises like proc.exited.catch(() => {}) are legitimate
+  const objTail = obj ? chain(obj).at(-1) : undefined;
+  if (targetCalls.length === 0 && objTail && CLEANUP_METHODS.has(objTail)) return false;
   if (targetCalls.length > 0 && targetCalls.every((c) => CLEANUP_METHODS.has(chain(c).at(-1)!)))
     return false;
   if (isInsideNamedNonTestHelper(call, callback)) return false;
+  if (isNonTestFile && !callback) return false;
 
-  // Expression-bodied arrow: `.catch(e => e)` assigned to a variable asserted strictly later
-  // (runs even if promise resolves, proving rejection actually occurred)
+  // Expression-bodied arrow: `.catch(e => e)` or `.catch(() => [])` directly assigned to a variable asserted strictly later
   if (body.type !== 'statement_block') {
-    if (error && unwrap(body)?.text === error) {
-      let stmt: Node | null = call.parent;
-      while (
-        stmt &&
-        !['variable_declaration', 'lexical_declaration', 'expression_statement'].includes(stmt.type)
-      ) {
-        stmt = stmt.parent;
-      }
-      if (stmt) {
-        const decl = descendants(stmt, 'variable_declarator')[0];
-        const assign = descendants(stmt, 'assignment_expression')[0];
-        const assignedName = decl
-          ? field(decl, 'name')?.text
-          : assign
-            ? chain(field(assign, 'left')).join('.')
-            : undefined;
-        if (assignedName && hasStrictPostAssertion(stmt, targetCalls, assignedName, assertBindings))
+    const unwrappedBody = unwrap(body);
+    const fallbackConst = constant(unwrappedBody);
+    const isErrorPassthrough = Boolean(error && unwrappedBody?.text === error);
+    if (isErrorPassthrough || fallbackConst !== undefined) {
+      const target = directAssignedTarget(call);
+      if (target) {
+        if (
+          isErrorPassthrough &&
+          hasStrictPostAssertion(target.stmt, targetCalls, target.name, assertBindings)
+        )
+          return false;
+        if (
+          fallbackConst !== undefined &&
+          hasStrictNonFallbackPostAssertion(
+            target.stmt,
+            target.name,
+            fallbackConst,
+            assertBindings,
+          )
+        )
           return false;
       }
     }

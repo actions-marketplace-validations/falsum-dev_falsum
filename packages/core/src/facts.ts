@@ -33,9 +33,26 @@ export interface Case {
   node: Node;
   callback?: Node;
   rows: number;
+  fromTable: boolean;
+  disabled: boolean;
   checks: Assertion[];
   delegated: number;
   hasDynamicSkip: boolean;
+  extraTokens: string[];
+}
+
+export function fileKeyOf(u: Unit): string {
+  const hash = u.group.lastIndexOf('#');
+  return hash >= 0 ? u.group.slice(0, hash) : u.group;
+}
+
+function isTestFilename(path: string): boolean {
+  return path
+    .toLowerCase()
+    .split('/')
+    .at(-1)!
+    .split('.')
+    .some((s) => ['test', 'spec', 'servertest', 'e2e'].includes(s));
 }
 
 const COLLABORATOR_MODULES = new Set([
@@ -420,14 +437,179 @@ function importsTestFramework(root: Node): boolean {
   return false;
 }
 
-function testDeclarations(u: Unit, root: Node, calls: Node[], findings: Finding[]): Case[] {
+const PLAYWRIGHT_UI_METHODS = new Set([
+  'goto',
+  'getByTestId',
+  'getByRole',
+  'getByText',
+  'getByLabel',
+  'getByPlaceholder',
+  'locator',
+  'waitForSelector',
+  'waitForLoadState',
+  'evaluate',
+]);
+
+function enclosingIfStatement(n: Node): Node | null {
+  for (let p = n.parent; p; p = p.parent) {
+    if (p.type === 'if_statement') return p;
+    if (['arrow_function', 'function_expression', 'function_declaration'].includes(p.type)) {
+      return null;
+    }
+  }
+  return null;
+}
+
+function ifBranchReturnsEarly(ifNode: Node, target: Node): boolean {
+  const cons = field(ifNode, 'consequence');
+  const alt = field(ifNode, 'alternative');
+  const branch = cons && inside(cons, target) ? cons : alt && inside(alt, target) ? alt : null;
+  if (!branch || branch.type !== 'statement_block') return false;
+  return children(branch).some((stmt) => stmt.type === 'return_statement');
+}
+
+function isParameterizedFn(fn: Node): boolean {
+  let cur: Node | null = fn;
+  while (cur?.type === 'call_expression') {
+    const tail = chain(cur).at(-1);
+    if (tail === 'each' || tail === 'for') return true;
+    cur = field(cur, 'function');
+  }
+  return false;
+}
+
+const IGNORED_WRAPPER_CALLEES = new Set([
+  'expect',
+  'assert',
+  'it',
+  'test',
+  'describe',
+  'suite',
+  'vi',
+  'jest',
+  'String',
+  'Number',
+  'Boolean',
+  'Error',
+  'Array',
+  'Object',
+  'JSON',
+  'Promise',
+  'Math',
+  'Date',
+  'Set',
+  'Map',
+  'RegExp',
+  'Symbol',
+  'BigInt',
+  'parseInt',
+  'parseFloat',
+  'isNaN',
+  'isFinite',
+  'console',
+  'setTimeout',
+  'clearTimeout',
+  'map',
+  'filter',
+  'forEach',
+  'reduce',
+  'find',
+  'some',
+  'every',
+  'flat',
+  'flatMap',
+  'trim',
+  'toLowerCase',
+  'toUpperCase',
+  'push',
+  'pop',
+  'shift',
+  'unshift',
+  'join',
+  'slice',
+  'splice',
+  'split',
+  'includes',
+  'indexOf',
+  'startsWith',
+  'endsWith',
+  'replace',
+  'replaceAll',
+  'match',
+  'toString',
+  'valueOf',
+  'keys',
+  'values',
+  'entries',
+  'assign',
+  'from',
+  'isArray',
+  'then',
+  'catch',
+  'finally',
+  'resolve',
+  'reject',
+  'all',
+  'race',
+  'log',
+  'warn',
+  'error',
+  'info',
+  'debug',
+]);
+
+function localWrapperCallees(root: Node): Map<string, string[]> {
+  const map = new Map<string, string[]>();
+  for (const f of descendants(root, [
+    'function_declaration',
+    'arrow_function',
+    'function_expression',
+  ])) {
+    const nameNode =
+      field(f, 'name') ??
+      (f.parent?.type === 'variable_declarator' ? field(f.parent, 'name') : null);
+    if (!nameNode) continue;
+    const callees = new Set<string>();
+    for (const call of descendants(f, 'call_expression')) {
+      const callChain = chain(field(call, 'function'));
+      if (!callChain.length) continue;
+      const head = callChain[0]!;
+      if (['expect', 'assert', 'it', 'test', 'describe', 'suite', 'vi', 'jest'].includes(head)) {
+        continue;
+      }
+      const callee = callChain.length === 1 ? head : callChain.at(-1)!;
+      if (callee && !IGNORED_WRAPPER_CALLEES.has(callee)) {
+        callees.add(callee);
+      }
+    }
+    if (callees.size) map.set(nameNode.text, [...callees]);
+  }
+  return map;
+}
+
+interface SkipHistory {
+  oldSkippedTitles: Map<string, Map<string, number>>;
+  oldIfGuardedSkips: Map<string, number>;
+  newIfGuardedSkips: Map<string, number>;
+}
+
+function testDeclarations(
+  u: Unit,
+  root: Node,
+  calls: Node[],
+  findings: Finding[],
+  history: SkipHistory,
+): Case[] {
   const cases: Case[] = [];
-  // Track enclosing test/describe/hook nodes to detect conditional skips added to existing suites
+  const fk = fileKeyOf(u);
+  // Track enclosing test/describe/hook nodes to propagate describe.each cardinality and conditional skips
   const blockNodes: {
     node: Node;
     headerChanged: boolean;
     kind: 'suite' | 'hook' | 'case';
     dynamicSkip: boolean;
+    rows: number;
+    fromTable: boolean;
   }[] = [];
 
   for (const c of calls) {
@@ -503,8 +685,25 @@ function testDeclarations(u: Unit, root: Node, calls: Node[], findings: Finding[
     const enclosingBlocks = blockNodes.filter((b) => inside(b.node, c));
     const enclosing = enclosingBlocks.at(-1);
     const isDynamicModifier = modifier && modCond !== undefined && modConst === undefined;
+    const enclosingIf = enclosingIfStatement(c);
+    const inIfBranch = enclosingIf !== null;
+    const enclosingIfConstTrue =
+      enclosingIf !== null && evalConstBool(field(enclosingIf, 'condition')) === true;
+
     if (isDynamicModifier && enclosingCase) {
       enclosingCase.hasDynamicSkip = true;
+    }
+    // Propagate old `if (env) { test.skip(...); return; }` or `if (env) { test.skip(); }` inside a describe block
+    if (
+      u.side === 'old' &&
+      enclosingIf &&
+      !enclosingIfConstTrue &&
+      path.includes('skip') &&
+      (modifier || ifBranchReturnsEarly(enclosingIf, c)) &&
+      enclosing &&
+      enclosing.kind === 'suite'
+    ) {
+      enclosing.dynamicSkip = true;
     }
 
     // Catch dynamic test.skip(env) added at top-level of an existing file, directly inside an
@@ -548,23 +747,64 @@ function testDeclarations(u: Unit, root: Node, calls: Node[], findings: Finding[
       (skipIfCall !== undefined && skipIfConst === true) ||
       (runIfCall !== undefined && runIfConst === false);
 
-    if (
-      disabled &&
-      u.side === 'new' &&
-      (changed(u, fn) ||
-        (modifier && changed(u, c)) ||
-        (optionSkip !== undefined && !optionSkip.dynamic && changed(u, optionSkip.node)))
-    ) {
-      findings.push(
-        finding(
-          u,
-          c,
-          'FALSUM_TEST_SKIPPED',
-          'Test exclusion or focus: ' + path.join('.') + (optionSkip ? ' ' + optionSkip.label : ''),
-        ),
-      );
+    const isFocus =
+      name!.startsWith('f') || path.includes('only') || optionSkip?.label === '{ only }';
+    const headerOrOptionChanged =
+      changed(u, fn) ||
+      (modifier && changed(u, c)) ||
+      (optionSkip !== undefined && !optionSkip.dynamic && changed(u, optionSkip.node));
+
+    const titleText = literal(params[0]);
+    if (disabled && !isFocus && u.side === 'old') {
+      if (titleText && headerOrOptionChanged) {
+        let counts = history.oldSkippedTitles.get(fk);
+        if (!counts) {
+          counts = new Map<string, number>();
+          history.oldSkippedTitles.set(fk, counts);
+        }
+        counts.set(titleText, (counts.get(titleText) ?? 0) + 1);
+      }
+      if (
+        enclosingIf &&
+        !enclosingIfConstTrue &&
+        path.includes('skip') &&
+        (isSuiteBlock || modifier) &&
+        changed(u, enclosingIf)
+      ) {
+        history.oldIfGuardedSkips.set(fk, (history.oldIfGuardedSkips.get(fk) ?? 0) + 1);
+      }
     }
 
+    if (disabled && u.side === 'new' && headerOrOptionChanged) {
+      let preExistingUnchangedSkip = false;
+      if (!isFocus && !enclosingIfConstTrue) {
+        const titleCounts = titleText ? history.oldSkippedTitles.get(fk) : undefined;
+        const remainingTitle = titleText ? (titleCounts?.get(titleText) ?? 0) : 0;
+        if (titleText && remainingTitle > 0) {
+          titleCounts!.set(titleText, remainingTitle - 1);
+          preExistingUnchangedSkip = true;
+        } else if (inIfBranch && path.includes('skip') && (isSuiteBlock || modifier)) {
+          const seen = (history.newIfGuardedSkips.get(fk) ?? 0) + 1;
+          history.newIfGuardedSkips.set(fk, seen);
+          if (seen <= (history.oldIfGuardedSkips.get(fk) ?? 0)) {
+            preExistingUnchangedSkip = true;
+          }
+        }
+      }
+      if (!preExistingUnchangedSkip) {
+        findings.push(
+          finding(
+            u,
+            c,
+            'FALSUM_TEST_SKIPPED',
+            'Test exclusion or focus: ' + path.join('.') + (optionSkip ? ' ' + optionSkip.label : ''),
+          ),
+        );
+      }
+    }
+
+    const ownRows = cardinality(fn, root);
+    const ownFromTable = isParameterizedFn(fn);
     const headerChanged = u.added || u.changed.has(line(u, c));
     if (callback) {
       blockNodes.push({
@@ -572,6 +812,8 @@ function testDeclarations(u: Unit, root: Node, calls: Node[], findings: Finding[
         headerChanged,
         kind: isSuiteBlock ? 'suite' : isHookBlock ? 'hook' : 'case',
         dynamicSkip: ownDynamicSkip,
+        rows: isSuiteBlock ? ownRows : 1,
+        fromTable: isSuiteBlock ? ownFromTable : false,
       });
     }
 
@@ -583,15 +825,22 @@ function testDeclarations(u: Unit, root: Node, calls: Node[], findings: Finding[
     )
       continue;
     if (!callback && !path.includes('todo') && !disabled && params.length < 2) continue;
+    const suiteRows = enclosingBlocks
+      .filter((b) => b.kind === 'suite')
+      .reduce((acc, b) => acc * b.rows, 1);
+    const suiteFromTable = enclosingBlocks.some((b) => b.kind === 'suite' && b.fromTable);
     cases.push({
       u,
-      title: literal(params[0]),
+      title: titleText,
       node: c,
       ...(callback ? { callback } : {}),
-      rows: cardinality(fn, root),
+      rows: ownRows * suiteRows,
+      fromTable: ownFromTable || suiteFromTable,
+      disabled,
       checks: [],
       delegated: 0,
       hasDynamicSkip,
+      extraTokens: [],
     });
   }
   return cases;
@@ -601,29 +850,108 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
   const helpers = new Map<string, Map<string, number>>();
   const helperEligible = new Set<string>();
   const prod = new Set<string>();
-  const assertMaps = new Map<Unit, Map<string, string>>();
+  const assertMapsByFile = new Map<string, Map<string, string>>();
+  const importsByFile = new Map<string, Map<string, Map<string, string>>>();
+  const wrappersByFile = new Map<string, Map<string, string[]>>();
+  const mockedByFile = new Map<string, Set<string>>();
+
   for (const [u, root] of roots) {
+    const fk = fileKeyOf(u);
+    const sideFileKey = u.side + ':' + fk;
     const ab = assertImports(root);
-    assertMaps.set(u, ab);
+    let mergedAb = assertMapsByFile.get(sideFileKey);
+    if (!mergedAb) {
+      mergedAb = new Map<string, string>();
+      assertMapsByFile.set(sideFileKey, mergedAb);
+    }
+    for (const [k, v] of ab) mergedAb.set(k, v);
+
+    const imp = runtimeImports(root);
+    let mergedImp = importsByFile.get(sideFileKey);
+    if (!mergedImp) {
+      mergedImp = new Map<string, Map<string, string>>();
+      importsByFile.set(sideFileKey, mergedImp);
+    }
+    for (const [spec, bindings] of imp) {
+      let existing = mergedImp.get(spec);
+      if (!existing) {
+        existing = new Map<string, string>();
+        mergedImp.set(spec, existing);
+      }
+      for (const [localName, orig] of bindings) existing.set(localName, orig);
+    }
+
+    const wrap = localWrapperCallees(root);
+    let mergedWrap = wrappersByFile.get(sideFileKey);
+    if (!mergedWrap) {
+      mergedWrap = new Map<string, string[]>();
+      wrappersByFile.set(sideFileKey, mergedWrap);
+    }
+    for (const [fnName, callees] of wrap) mergedWrap.set(fnName, callees);
+
     const mkey = moduleKey(u.path);
     const sideKey = u.side + ':' + mkey;
-    helpers.set(sideKey, functions(root, ab));
+    let mergedHelper = helpers.get(sideKey);
+    if (!mergedHelper) {
+      mergedHelper = new Map<string, number>();
+      helpers.set(sideKey, mergedHelper);
+    }
+    for (const [fnName, cnt] of functions(root, mergedAb)) mergedHelper.set(fnName, cnt);
+
     if (classify(u.path) === 'test' || isHelperModulePath(mkey) || importsTestFramework(root)) {
       helperEligible.add(sideKey);
     }
     if (u.side === 'new' && classify(u.path) === 'prod' && u.changed.size) prod.add(mkey);
+
+    if (classify(u.path) === 'test') {
+      let mocked = mockedByFile.get(sideFileKey);
+      if (!mocked) {
+        mocked = new Set<string>();
+        mockedByFile.set(sideFileKey, mocked);
+      }
+      for (const c of descendants(root, 'call_expression')) {
+        const mockName = chain(c).join('.');
+        if (
+          ['vi.mock', 'jest.mock', 'vi.doMock', 'jest.doMock', 'mock.module'].includes(mockName) ||
+          mockName.endsWith('.mock.module')
+        ) {
+          const key = resolveLocal(u.path, mockSpecifier(c));
+          if (key) mocked.add(key);
+        }
+      }
+    }
   }
+
+  const history: SkipHistory = {
+    oldSkippedTitles: new Map(),
+    oldIfGuardedSkips: new Map(),
+    newIfGuardedSkips: new Map(),
+  };
+
+  // Process `old` units before `new` units so pre-existing skip history is populated first
+  const orderedRoots = [...roots.entries()].sort(
+    ([a], [b]) => Number(a.side === 'new') - Number(b.side === 'new'),
+  );
+
   const all: Case[] = [];
-  for (const [u, root] of roots) {
+  for (const [u, root] of orderedRoots) {
     if (classify(u.path) !== 'test') continue;
-    const ab = assertMaps.get(u)!;
+    const fk = fileKeyOf(u);
+    const sideFileKey = u.side + ':' + fk;
+    const ab = assertMapsByFile.get(sideFileKey)!;
     const calls = descendants(root, 'call_expression');
-    const imports = runtimeImports(root);
+    const imports = importsByFile.get(sideFileKey)!;
+    const wrappers = wrappersByFile.get(sideFileKey)!;
+    const mockedKeys = mockedByFile.get(sideFileKey) ?? new Set<string>();
     const local = new Map(helpers.get(u.side + ':' + moduleKey(u.path)));
     const importedKeys = new Set<string>();
     const importedLocalProdKeys = new Set<string>();
     let sut = false;
+    let importsPlaywright = false;
     for (const [spec, bindings] of imports) {
+      if (spec === '@playwright/test' || spec === 'playwright' || spec === 'playwright-core') {
+        importsPlaywright = true;
+      }
       const key = resolveLocal(u.path, spec);
       if (key) {
         importedKeys.add(key);
@@ -651,15 +979,18 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
         sut = true;
       }
     }
-    const cases = testDeclarations(u, root, calls, findings);
+    const cases = testDeclarations(u, root, calls, findings, history);
     const outer: Case = {
       u,
       title: '',
       node: root,
       rows: 1,
+      fromTable: false,
+      disabled: false,
       checks: [],
       delegated: 0,
       hasDynamicSkip: false,
+      extraTokens: [],
     };
     const caseAliases = new Map<Case, Map<string, string>>();
     const caseCtxParam = new Map<Case, string | undefined>();
@@ -669,30 +1000,21 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
     }
     const owner = (n: Node) => cases.findLast((t) => inside(t.node, n)) ?? outer;
     const testTokens = basenameTokens(u.path);
-
-    // Pre-scan mocked local keys so we can tell if an unmocked real SUT is also imported
-    const mockedKeys = new Set<string>();
-    for (const c of calls) {
-      const callChain = chain(c);
-      const mockName = callChain.join('.');
-      if (
-        ['vi.mock', 'jest.mock', 'vi.doMock', 'jest.doMock', 'mock.module'].includes(mockName) ||
-        mockName.endsWith('.mock.module')
-      ) {
-        const key = resolveLocal(u.path, mockSpecifier(c));
-        if (key) mockedKeys.add(key);
-      }
-    }
+    const testFile = isTestFilename(u.path);
     const hasUnmockedLocalProd = [...importedLocalProdKeys].some((k) => !mockedKeys.has(k));
 
     for (const c of calls) {
       const scope = owner(c);
+      const callChain = chain(c);
       const a = assertion(c, ab, caseAliases.get(scope));
       if (a) scope.checks.push(a);
-      else scope.delegated += local.get(chain(c).join('.')) ?? 0;
+      else {
+        scope.delegated += local.get(callChain.join('.')) ?? 0;
+        const wrappedCallees = wrappers.get(callChain.join('.'));
+        if (wrappedCallees) scope.extraTokens.push(...wrappedCallees);
+      }
 
       // Context skip: t.skip() / ctx.skip() / this.skip() as a direct statement inside a test callback
-      const callChain = chain(c);
       const ctxName = caseCtxParam.get(scope);
       const isDirectStmt =
         c.parent?.type === 'expression_statement' || c.parent?.type === 'return_statement';
@@ -735,7 +1057,7 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
       }
 
       // Promise .catch(() => {}) silent catch
-      if (silentPromiseCatch(c, scope.callback, ab)) {
+      if (silentPromiseCatch(c, scope.callback, ab, !testFile)) {
         findings.push(
           finding(u, c, 'FALSUM_SILENT_CATCH', 'Promise .catch() can swallow a test failure'),
         );
@@ -767,28 +1089,23 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
     }
     if (u.side === 'new') {
       for (const n of descendants(root, 'try_statement')) {
-        if (changed(u, n) && silentCatch(n, owner(n).callback, ab)) {
+        if (changed(u, n) && silentCatch(n, owner(n).callback, ab, !testFile)) {
           findings.push(finding(u, n, 'FALSUM_SILENT_CATCH', 'Catch can swallow a test failure'));
         }
       }
-      // Browser navigation (including custom fixtures like authenticatedPage.goto / cy.visit)
+      // Browser navigation (including custom fixtures & Playwright E2E page interactions)
       // and runtime server primitives exercise the SUT without a local TS import.
       const external = calls.some((c) => {
         const parts = chain(c);
-        const tail = parts.at(-1);
+        const tail = parts.at(-1) ?? '';
         return (
           tail === 'goto' ||
           tail === 'visit' ||
           parts.join('.') === 'browser.url' ||
-          parts.join('.') === 'Bun.serve'
+          parts.join('.') === 'Bun.serve' ||
+          (importsPlaywright && PLAYWRIGHT_UI_METHODS.has(tail))
         );
       });
-      const testFile = u.path
-        .toLowerCase()
-        .split('/')
-        .at(-1)!
-        .split('.')
-        .some((s) => ['test', 'spec', 'servertest', 'e2e'].includes(s));
       const isExportedHelperModule =
         !testFile && !cases.length && descendants(root, 'export_statement').length > 0;
       if (

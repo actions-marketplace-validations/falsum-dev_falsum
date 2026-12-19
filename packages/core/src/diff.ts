@@ -27,7 +27,9 @@ export interface FileDiff {
 }
 
 export function isSource(path: string): boolean {
-  const ext = path.split('.').at(-1)?.toLowerCase() ?? '';
+  const lower = path.toLowerCase();
+  if (lower.endsWith('.d.ts') || lower.endsWith('.d.mts') || lower.endsWith('.d.cts')) return false;
+  const ext = lower.split('.').at(-1) ?? '';
   return ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'mts', 'cts'].includes(ext);
 }
 

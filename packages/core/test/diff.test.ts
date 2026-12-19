@@ -72,6 +72,9 @@ test('Utf8ToUtf16IndexTable maps multi-byte UTF-8 offsets and rejects non-intege
 test('case-insensitive source extensions and .npmrc / bunfig CI classification', () => {
   assert.equal(isSource('src/App.TSX'), true);
   assert.equal(isSource('src/util.MJS'), true);
+  assert.equal(isSource('types/node-prefix.d.ts'), false);
+  assert.equal(isSource('types/ambient.d.mts'), false);
+  assert.equal(isSource('types/ambient.d.cts'), false);
   assert.equal(classify('.npmrc'), 'ci');
   assert.equal(classify('.yarnrc.yml'), 'ci');
   assert.equal(classify('bunfig.toml'), 'ci');

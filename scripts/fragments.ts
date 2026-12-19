@@ -37,15 +37,27 @@ function windowSource(
   if (trimmed.endsWith('+')) suffixes.push('""' + suffix);
   if (trimmed.endsWith(':')) suffixes.push('undefined' + suffix);
   const prefixes = new Set(['', '({', '__context(', '[']);
+  // Only synthesize `try {` when the hunk closes the `catch` block (`right` needs no extra `}`),
+  // avoiding truncated catch bodies whose assertions lie outside the diff hunk.
+  const hasCompleteOrphanCatch =
+    text.includes('} catch') && !text.includes('try {') && !right.includes('}');
+  const needsAsync = text.includes('await ');
+  const tryIndices = hasCompleteOrphanCatch
+    ? [...left.flatMap((end, idx) => (end === '}' ? [idx] : [])), -1]
+    : [-1];
   for (const object of [true, false]) {
-    let s = '';
-    for (const [i, end] of left.entries()) {
-      if (end === ')') s += '__context(';
-      else if (end === ']') s += '[';
-      else if (object && i === left.length - 1) s += '{';
-      else s += left[i - 1] === ')' ? '()=>{' : '{';
+    for (const tryIdx of tryIndices) {
+      let s = '';
+      for (const [i, end] of left.entries()) {
+        if (end === ')') s += '__context(';
+        else if (end === ']') s += '[';
+        else if (i === tryIdx) s += 'try {';
+        else if (object && i === left.length - 1) s += '{';
+        else if (left[i - 1] === ')') s += needsAsync ? 'async()=>{' : '()=>{';
+        else s += '{';
+      }
+      prefixes.add(s);
     }
-    prefixes.add(s);
   }
   for (const sfx of suffixes) {
     for (const prefix of prefixes) {

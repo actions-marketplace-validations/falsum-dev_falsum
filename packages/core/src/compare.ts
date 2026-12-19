@@ -1,7 +1,7 @@
 import type { Node } from 'web-tree-sitter';
 import { chain, changed, children, descendants, field, literal, unwrap, type Unit } from './ast.ts';
 import { classify } from './diff.ts';
-import { finding, type Case } from './facts.ts';
+import { fileKeyOf, finding, type Case } from './facts.ts';
 import type { Finding } from './receipt.ts';
 
 const GENERIC_TOKENS = new Set([
@@ -32,7 +32,41 @@ const GENERIC_TOKENS = new Set([
   'false',
   'null',
   'undefined',
+  'render',
+  'screen',
+  'waitfor',
+  'fireevent',
+  'userevent',
+  'renderhook',
+  'act',
+  'getbytext',
+  'getbyrole',
+  'getbytestid',
+  'findbytext',
+  'findbyrole',
+  'querybytext',
+  'promise',
+  'array',
+  'object',
+  'json',
+  'math',
+  'date',
+  'console',
+  'settimeout',
+  'cleartimeout',
+  'process',
+  'window',
+  'document',
+  'global',
+  'fn',
+  'mock',
+  'spyon',
+  'clearallmocks',
+  'resetallmocks',
+  'restoreallmocks',
 ]);
+
+const TEST_ID_JSX_ATTRS = new Set(['data-testid', 'data-test-id', 'testid', 'data-cy', 'data-test']);
 
 const STRICT_CALL_MATCHERS = new Set([
   'toHaveBeenCalledWith',
@@ -42,10 +76,30 @@ const STRICT_CALL_MATCHERS = new Set([
 
 const OBJECT_MATCHERS = new Set(['toMatchObject', 'toEqual', 'toStrictEqual']);
 
-function tokens(n: Node): string[] {
+const TEST_ID_QUERY_METHODS = new Set([
+  'getbytestid',
+  'findbytestid',
+  'querybytestid',
+  'getallbytestid',
+  'findallbytestid',
+  'queryallbytestid',
+]);
+
+function isTestIdQueryArg(n: Node): boolean {
+  let cur: Node | null = n.parent;
+  while (cur && cur.type !== 'call_expression') cur = cur.parent;
+  if (!cur) return false;
+  const tail = chain(field(cur, 'function')).at(-1)?.toLowerCase() ?? '';
+  return TEST_ID_QUERY_METHODS.has(tail);
+}
+
+function tokens(n: Node, forDeprecation = false): string[] {
   const matcher = n.type === 'call_expression' ? chain(n).at(-1) : undefined;
   return descendants(n, ['string', 'identifier', 'property_identifier', 'string_fragment'])
     .filter((t) => {
+      if (forDeprecation && (t.type === 'string' || t.type === 'string_fragment') && isTestIdQueryArg(t)) {
+        return false;
+      }
       if (t.type === 'property_identifier') {
         if (t.text === matcher) return false;
         const rootName = chain(t.parent)[0];
@@ -57,18 +111,50 @@ function tokens(n: Node): string[] {
       if (t.type !== 'identifier') return true;
       if (['expect', 'assert', 'it', 'test', 'describe', 'suite', 'vi', 'jest'].includes(t.text)) return false;
       const p = t.parent;
-      // Keep direct callees, constructor names (`new LegacyClient()`), and uppercase constants (`OLD_LIMIT`)
+      // Keep direct callees, constructor names (`new LegacyClient()`), expect/assert target identifiers (`expect(fooMock)`), and uppercase constants (`OLD_LIMIT`)
       if (p?.type === 'call_expression' && field(p, 'function')?.id === t.id) return true;
       if (p?.type === 'new_expression' && field(p, 'constructor')?.id === t.id) return true;
+      if (
+        p?.type === 'arguments' &&
+        p.parent?.type === 'call_expression' &&
+        ['expect', 'assert'].includes(chain(field(p.parent, 'function'))[0] ?? '')
+      ) {
+        return true;
+      }
       return t.text.length >= 3 && t.text === t.text.toUpperCase() && t.text !== t.text.toLowerCase();
     })
     .map(literal)
     .filter((v) => v && !GENERIC_TOKENS.has(v.toLowerCase()));
 }
 
+function isJsxTestIdLiteral(n: Node): boolean {
+  let cur: Node | null = n.parent;
+  while (cur && cur.type !== 'jsx_attribute' && cur.type !== 'pair') {
+    cur = cur.parent;
+  }
+  if (cur?.type === 'jsx_attribute') {
+    const attrName = children(cur)[0]?.text.toLowerCase() ?? '';
+    return TEST_ID_JSX_ATTRS.has(attrName);
+  }
+  return false;
+}
+
+function stripMockAffix(tok: string): string {
+  const lower = tok.toLowerCase();
+  for (const pre of ['mock', 'spy', 'stub']) {
+    if (lower.startsWith(pre) && lower.length - pre.length >= 8) return lower.slice(pre.length);
+  }
+  for (const suf of ['mock', 'spy', 'stub']) {
+    if (lower.endsWith(suf) && lower.length - suf.length >= 8) return lower.slice(0, -suf.length);
+  }
+  return '';
+}
+
 function deprecations(roots: Map<Unit, Node>) {
   const removed = new Set<string>(),
-    kept = new Set<string>();
+    kept = new Set<string>(),
+    removedIds = new Set<string>(),
+    keptIds = new Set<string>();
   for (const [u, root] of roots)
     if (classify(u.path) === 'prod') {
       for (const n of descendants(root, [
@@ -77,24 +163,50 @@ function deprecations(roots: Map<Unit, Node>) {
         'property_identifier',
         'string_fragment',
       ])) {
+        if (u.side === 'old' && isJsxTestIdLiteral(n)) continue;
         const val = literal(n);
         if (!val || GENERIC_TOKENS.has(val.toLowerCase())) continue;
-        if (u.side === 'new') kept.add(val);
-        else if (changed(u, n)) removed.add(val);
+        const isId = n.type === 'identifier' || n.type === 'property_identifier';
+        if (u.side === 'new') {
+          kept.add(val);
+          if (isId) keptIds.add(val);
+        } else if (changed(u, n)) {
+          removed.add(val);
+          if (isId) removedIds.add(val);
+        }
       }
     }
   for (const value of kept) removed.delete(value);
+  for (const value of keptIds) removedIds.delete(value);
+  const removedLower = [...removed].map((s) => s.toLowerCase());
+  const removedIdsLower = [...removedIds].map((s) => s.toLowerCase());
   return (n: Node) =>
-    tokens(n).some(
-      (value) =>
-        removed.has(value) ||
-        [...removed].some((s) => s.length >= 5 && s.includes('.') && value.includes(s)),
-    );
+    tokens(n, true).some((value) => {
+      if (removed.has(value)) return true;
+      const lower = value.toLowerCase();
+      if (
+        removedLower.some(
+          (s) =>
+            (s.length >= 5 && s.includes('.') && lower.includes(s)) ||
+            (s.length >= 8 && lower.includes(s)),
+        )
+      ) {
+        return true;
+      }
+      const mockStem = stripMockAffix(value);
+      return (
+        mockStem.length >= 8 &&
+        removedIdsLower.some((s) => s === mockStem || s.endsWith(mockStem))
+      );
+    });
 }
 
 function subjectTokensOf(c: Case): Set<string> {
   const out = new Set<string>();
   for (const t of tokens(c.node)) out.add(t);
+  for (const t of c.extraTokens) {
+    if (t && !GENERIC_TOKENS.has(t.toLowerCase())) out.add(t);
+  }
   for (const a of c.checks) {
     const head = a.target.split('.')[0];
     if (head && !GENERIC_TOKENS.has(head.toLowerCase())) out.add(head);
@@ -197,10 +309,10 @@ function compareChecks(
   const delegatedGain = Math.max(0, next.delegated - old.delegated);
   const requiredStrictBudget = consolidated
     ? (goneStrict.length + old.delegated) * old.rows
-    : (goneStrict.length + delegatedLoss) * old.rows;
+    : goneStrict.length + delegatedLoss;
   const availableStrictBudget = consolidated
     ? consolidated.remainingStrictBudget
-    : (strict.length + delegatedGain) * next.rows;
+    : strict.length + delegatedGain;
   if (consolidated) {
     consolidated.remainingStrictBudget = Math.max(
       0,
@@ -244,10 +356,10 @@ function compareChecks(
 
   const requiredBudget = consolidated
     ? (gone.length + old.delegated) * old.rows
-    : (gone.length + delegatedLoss) * old.rows;
+    : gone.length + delegatedLoss;
   const availableBudget = consolidated
     ? consolidated.remainingBudget
-    : (added.length + delegatedGain) * next.rows;
+    : added.length + delegatedGain;
   if (consolidated) {
     consolidated.remainingBudget = Math.max(0, consolidated.remainingBudget - requiredBudget);
   }
@@ -279,63 +391,8 @@ export function compare(cases: Case[], roots: Map<Unit, Node>, findings: Finding
   const after = cases.filter((c) => c.u.side === 'new');
   const unmatched: Case[] = [];
 
-  for (const old of before) {
-    let i = after.findIndex((c) => c.u.group === old.u.group && c.title === old.title);
-    if (i < 0 && old.title) i = after.findIndex((c) => c.title === old.title);
-    if (i < 0) {
-      unmatched.push(old);
-      continue;
-    }
-    const next = after.splice(i, 1)[0]!;
-    compareChecks(old, next, paired, findings);
-    if (old.rows > next.rows)
-      findings.push(
-        finding(old.u, old.node, 'FALSUM_ASYMMETRIC_TEST_DELETE', 'Reduced table cardinality'),
-      );
-  }
-
   const budgets = new Map<Case, ConsolidatedBudget>();
-
-  for (const old of unmatched) {
-    if (!old.title) {
-      // Avoid FP when a same-file assertion helper (in `outer`) is inlined into test cases
-      const oldTotal = before
-        .filter((c) => c.u.group === old.u.group)
-        .reduce((s, c) => s + c.checks.length, 0);
-      const newTotal = cases
-        .filter((c) => c.u.side === 'new' && c.u.group === old.u.group)
-        .reduce((s, c) => s + c.checks.length, 0);
-      if (newTotal >= oldTotal && oldTotal > 0) continue;
-      compareChecks(old, { ...old, checks: [], delegated: 0 }, paired, findings);
-      continue;
-    }
-    if (!changed(old.u, old.node)) continue;
-    if (old.checks.length ? old.checks.every((a) => paired(a.node)) : paired(old.node)) continue;
-
-    // Only accept an unmatched new test as a replacement if it actually shares subject tokens
-    // (prevents masking deleted security tests behind an unrelated newly added test).
-    // Empty same-file table replacements are still matched so compareChecks reports ASSERTION_DELETED.
-    const isEmptySameFileTable = (c: Case) =>
-      Boolean(c.title) &&
-      c.u.group === old.u.group &&
-      chainTable(c) &&
-      c.rows > 0 &&
-      !c.checks.length &&
-      !c.delegated;
-
-    const replacement =
-      after.find(
-        (c) => c.title && c.u.group === old.u.group && c.rows > 0 && sharesSubject(old, c),
-      ) ??
-      after.find((c) => c.title && chainTable(c) && c.rows > 0 && sharesSubject(old, c)) ??
-      after.find(isEmptySameFileTable);
-
-    if (!replacement || replacement.rows < old.rows) {
-      findings.push(
-        finding(old.u, old.node, 'FALSUM_ASYMMETRIC_TEST_DELETE', 'Removed test: ' + old.title),
-      );
-      continue;
-    }
+  const budgetFor = (replacement: Case) => {
     let state = budgets.get(replacement);
     if (!state) {
       const strictCount = replacement.checks.filter((a) => !a.weak && !a.callPresenceOnly).length;
@@ -345,8 +402,126 @@ export function compare(cases: Case[], roots: Map<Unit, Node>, findings: Finding
       };
       budgets.set(replacement, state);
     }
-    // Always run weakening + assertion checks even when consolidating into it.each!
-    compareChecks(old, replacement, paired, findings, state);
+    return state;
+  };
+
+  const matchedOld = new Set<number>();
+
+  const findMatchIndex = (old: Case, requireSameDisabled: boolean) => {
+    const ok = (c: Case) => c.rows > 0 && (!requireSameDisabled || c.disabled === old.disabled);
+    let i = after.findIndex((c) => c.u.group === old.u.group && c.title === old.title && ok(c));
+    if (i < 0 && old.title)
+      i = after.findIndex(
+        (c) => fileKeyOf(c.u) === fileKeyOf(old.u) && c.title === old.title && ok(c),
+      );
+    if (i < 0 && old.title) i = after.findIndex((c) => c.title === old.title && ok(c));
+    return i;
+  };
+
+  // Two-pass title matching:
+  // Pass 1 matches identical `(title, disabled)` pairs so an untouched `it.skip('x')`
+  // cannot absorb the match of a deleted active `it('x')`.
+  // Pass 2 handles legitimate in-place state transitions (e.g. `it('x')` -> `it.skip('x')`).
+  for (const requireSameDisabled of [true, false]) {
+    for (let oldIdx = 0; oldIdx < before.length; oldIdx += 1) {
+      if (matchedOld.has(oldIdx)) continue;
+      const old = before[oldIdx]!;
+      const i = findMatchIndex(old, requireSameDisabled);
+      if (i < 0) continue;
+      matchedOld.add(oldIdx);
+      const next = after[i]!;
+      const existingBudget = budgets.get(next);
+      if (existingBudget) {
+        compareChecks(old, next, paired, findings, existingBudget);
+        if (old.rows > next.rows) {
+          findings.push(
+            finding(old.u, old.node, 'FALSUM_ASYMMETRIC_TEST_DELETE', 'Reduced table cardinality'),
+          );
+        }
+        next.rows -= old.rows;
+        if (next.rows <= 0) after.splice(i, 1);
+        continue;
+      }
+      // Multi-instance consolidation (e.g. multiple separate `it('same')` -> `describe.each(...)` -> `it('same')`):
+      // only start consolidated budgeting when `!old.fromTable` and at least one other unmatched `before` case shares `old.title`.
+      const hasPeerOld =
+        Boolean(old.title) &&
+        !old.fromTable &&
+        before.some(
+          (b, idx) =>
+            idx !== oldIdx &&
+            !matchedOld.has(idx) &&
+            b.title === old.title &&
+            (!requireSameDisabled || b.disabled === old.disabled),
+        );
+      if (hasPeerOld && next.fromTable && next.rows > old.rows) {
+        compareChecks(old, next, paired, findings, budgetFor(next));
+        next.rows -= old.rows;
+        continue;
+      }
+      after.splice(i, 1);
+      compareChecks(old, next, paired, findings);
+      if (old.rows > next.rows)
+        findings.push(
+          finding(old.u, old.node, 'FALSUM_ASYMMETRIC_TEST_DELETE', 'Reduced table cardinality'),
+        );
+    }
+  }
+
+  for (let oldIdx = 0; oldIdx < before.length; oldIdx += 1) {
+    if (!matchedOld.has(oldIdx)) unmatched.push(before[oldIdx]!);
+  }
+
+  for (const old of unmatched) {
+    if (!old.title) {
+      // Avoid FP when a same-file assertion helper (in `outer`) is inlined into test cases
+      const fk = fileKeyOf(old.u);
+      const oldTotal = before
+        .filter((c) => fileKeyOf(c.u) === fk)
+        .reduce((s, c) => s + c.checks.length, 0);
+      const newTotal = cases
+        .filter((c) => c.u.side === 'new' && fileKeyOf(c.u) === fk)
+        .reduce((s, c) => s + c.checks.length, 0);
+      if (newTotal >= oldTotal && oldTotal > 0) continue;
+      compareChecks(old, { ...old, checks: [], delegated: 0 }, paired, findings);
+      continue;
+    }
+    if (!changed(old.u, old.node)) continue;
+    // Removing an already-skipped/disabled dead test is never asymmetric active test deletion
+    if (old.disabled) continue;
+    if (old.checks.length ? old.checks.every((a) => paired(a.node)) : paired(old.node)) continue;
+
+    // Only accept an unmatched active new test as a replacement if it actually shares subject tokens
+    // (prevents masking deleted security tests behind an unrelated or skipped newly added test).
+    // Empty same-file table replacements are still matched so compareChecks reports ASSERTION_DELETED.
+    const oldFk = fileKeyOf(old.u);
+    const isEmptySameFileTable = (c: Case) =>
+      Boolean(c.title) &&
+      !c.disabled &&
+      fileKeyOf(c.u) === oldFk &&
+      c.fromTable &&
+      c.rows > 0 &&
+      !c.checks.length &&
+      !c.delegated;
+
+    const replacement =
+      after.find(
+        (c) =>
+          c.title && !c.disabled && fileKeyOf(c.u) === oldFk && c.rows > 0 && sharesSubject(old, c),
+      ) ??
+      after.find(
+        (c) => c.title && !c.disabled && c.fromTable && c.rows > 0 && sharesSubject(old, c),
+      ) ??
+      after.find(isEmptySameFileTable);
+
+    if (!replacement || replacement.rows < old.rows) {
+      findings.push(
+        finding(old.u, old.node, 'FALSUM_ASYMMETRIC_TEST_DELETE', 'Removed test: ' + old.title),
+      );
+      continue;
+    }
+    // Always run weakening + assertion checks even when consolidating into it.each / describe.each!
+    compareChecks(old, replacement, paired, findings, budgetFor(replacement));
     replacement.rows -= old.rows;
   }
 
@@ -359,10 +534,6 @@ export function compare(cases: Case[], roots: Map<Unit, Node>, findings: Finding
   >();
   const removedByScope = new Map<string, Set<string>>();
 
-  const fileKeyOf = (u: Unit) => {
-    const hash = u.group.lastIndexOf('#');
-    return hash >= 0 ? u.group.slice(0, hash) : u.group;
-  };
   const scopeKey = (fileKey: string, title: string) => fileKey + '::' + title;
   const ownerOf = (u: Unit, n: Node) =>
     cases.find(
@@ -477,14 +648,4 @@ export function compare(cases: Case[], roots: Map<Unit, Node>, findings: Finding
         }
       }
     }
-}
-
-function chainTable(t: Case) {
-  let cur: Node | null = field(t.node, 'function');
-  while (cur?.type === 'call_expression') {
-    const tail = chain(cur).at(-1);
-    if (tail === 'each' || tail === 'for') return true;
-    cur = field(cur, 'function');
-  }
-  return false;
 }
