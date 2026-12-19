@@ -1,4 +1,4 @@
-import { posix } from 'node:path';
+import { basename, posix } from 'node:path';
 import { parse } from 'smol-toml';
 import {
   analyze,
@@ -7,6 +7,7 @@ import {
   isSource,
   moduleKey,
   parseDiff,
+  type FileDiff,
   type Receipt,
 } from '@falsum/core';
 import { blobs, git, grammars, paths, replay } from '@falsum/replay';
@@ -38,10 +39,71 @@ function policy(text: string) {
   return { ignore, replay, command, timeoutMs };
 }
 
+function replayRelevantPath(path: string): boolean {
+  const name = basename(path).toLowerCase();
+  if (isSource(path) || classify(path) === 'ci') return true;
+  if (
+    name === '.npmrc' ||
+    name.startsWith('.yarnrc') ||
+    name.endsWith('.snap') ||
+    name.endsWith('.json') ||
+    name.endsWith('.jsonc') ||
+    name.endsWith('.toml') ||
+    name.endsWith('.yaml') ||
+    name.endsWith('.yml')
+  )
+    return true;
+  return path
+    .split('/')
+    .some((part) => ['test', 'tests', '__tests__', '__snapshots__', '__mocks__', 'e2e'].includes(part));
+}
+
+function hasReplayRelevantChanges(changes: FileDiff[]): boolean {
+  return changes.some((f) => replayRelevantPath(f.path) || replayRelevantPath(f.oldPath));
+}
+
+function helperStems(changes: FileDiff[]): string[] {
+  const stems = new Set<string>();
+  for (const f of changes) {
+    for (const p of [f.oldPath, f.path]) {
+      if (!isSource(p) || classify(p) === 'test') continue;
+      const stem = basename(moduleKey(p));
+      if (stem) stems.add(stem);
+      if (/^index\.[^.]+$/i.test(basename(p))) stems.add('./');
+    }
+  }
+  return [...stems];
+}
+
+function candidateCallers(cwd: string, ancestor: string, unchangedTests: string[], stems: string[]) {
+  if (!unchangedTests.length || !stems.length) return [];
+  const allowed = new Set(unchangedTests);
+  const args = ['grep', '-l', '-z', '-F'];
+  for (const s of stems) args.push('-e', s);
+  args.push(ancestor);
+  try {
+    return git(cwd, args)
+      .split('\0')
+      .filter(Boolean)
+      .map((entry) => entry.slice(ancestor.length + 1))
+      .filter((path) => allowed.has(path));
+  } catch (err) {
+    if (err && typeof err === 'object' && 'status' in err && err.status === 1) return [];
+    throw err;
+  }
+}
+
+export interface CheckOptions {
+  noReplay?: boolean;
+  hook?: boolean;
+}
+
 export async function check(
   { cwd, ancestor, tip, dependencyRoot = cwd }: Revision,
-  noReplay: boolean,
+  options: boolean | CheckOptions = false,
 ): Promise<Receipt> {
+  const { noReplay = false, hook = false } =
+    typeof options === 'boolean' ? { noReplay: options } : options;
   const basePaths = paths(cwd, ancestor);
   const config = '.falsum.toml';
   const pinned = policy(
@@ -78,13 +140,14 @@ export async function check(
   const languages = await grammars();
   const imports = dependencies(languages, changes, sources);
   // Only an edit to an exported assertion helper needs a reverse lookup.
-  // Unchanged tests use identical blobs on both sides.
+  // Prefilter with Git fixed-string grep so unrelated untouched tests are not parsed.
   if (imports.checkCallers) {
     const touched = new Set(changes.flatMap((f) => [f.path, f.oldPath]));
     const unchanged = basePaths.filter(
       (p) => classify(p) === 'test' && !ignored(p) && !touched.has(p),
     );
-    for (const [path, blob] of blobs(cwd, ancestor, unchanged)) {
+    const callers = candidateCallers(cwd, ancestor, unchanged, helperStems(changes));
+    for (const [path, blob] of blobs(cwd, ancestor, callers)) {
       sources.old.set(path, blob);
       sources.new.set(path, blob);
     }
@@ -104,6 +167,10 @@ export async function check(
   }
   const result = analyze(languages, changes, sources);
   if (result.verdict !== 'PASS' || noReplay || !pinned.replay) return result;
+  if (hook && !hasReplayRelevantChanges(changes)) {
+    result.replay = { verdict: 'SKIPPED', reason: 'No code or config changes to replay' };
+    return result;
+  }
   const outcome = await replay({
     cwd,
     dependencyRoot,

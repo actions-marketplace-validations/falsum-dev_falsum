@@ -24,10 +24,11 @@ The `[base]` suffix locates removed code. JSON mode writes one
 | 2 | INFRA_ERROR, including invalid policy, missing refs, parse or runner failure |
 
 Layer 1 blocks immediately on a finding. Replay runs on a clean Layer 1
-unless disabled by the base policy or `check --no-replay`. A missing base
-suite is an infrastructure error. For a first commit that introduces tests,
-use the static check explicitly. See [replay](../replay/README.md) for
-dependencies, runner output and isolation limits.
+unless disabled by the base policy or `check --no-replay`. When the merge
+base contains no test files yet (greenfield / first tests), replay reports
+`SKIPPED` while Layer 1 still enforces static checks. See
+[replay](../replay/README.md) for dependencies, runner output and isolation
+limits.
 
 ## Policy
 
@@ -50,9 +51,20 @@ Never execute untrusted PR code on a machine with secrets.
 
 ## Agent hooks
 
-Both hooks check the worktree at completion, including staged changes,
-unstaged edits and non-ignored untracked files. Dirty trees use a private
-temporary Git index and object database. Run from the project directory.
+Both hooks check the worktree **and** staged index at completion (including
+diverging staged edits, unstaged edits, and non-ignored untracked files while
+preserving `.git/info/exclude` and local Git config). Dirty trees use a
+private temporary Git index and object database without mutating `.git/`.
+Clean or documentation-only turns skip replay automatically. Both hooks parse
+the standard JSON payload from `stdin`:
+
+- **Claude Code (`Stop`)**: reads `cwd` and `stop_hook_active`. Real cheats
+  and `CONTRACT_DRIFT` always exit `2`; repeated `INFRA_ERROR` when
+  `stop_hook_active: true` still logs to `stderr` and exits `0` to break
+  unfixable infra retry loops.
+- **Cursor (`stop`)**: reads `workspace_roots[0]` and `status`. When
+  `status` is `aborted` or `error`, returns `{}` without restarting the agent.
+
 Use an absolute path to a trusted entry point if `falsum` is absent from PATH.
 
 For [Claude Code Stop](https://code.claude.com/docs/en/hooks#exit-code-2-behavior-per-event),

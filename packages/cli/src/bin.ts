@@ -1,14 +1,62 @@
 #!/usr/bin/env node
+import { readFileSync } from 'node:fs';
 import { failure, type Receipt } from '@falsum/core';
 import { check } from './check.ts';
-import { withRevision } from './repository.ts';
+import { withRevisions } from './repository.ts';
+
+interface HookPayload {
+  cwd?: string;
+  stop_hook_active?: boolean;
+  workspace_roots?: string[];
+  status?: string;
+}
 
 const args = process.argv.slice(2);
 const hook = args[0] === 'hook';
 const cursor = hook && args[1] === 'cursor';
 const json = !hook && args.includes('--json');
 
-async function execute(): Promise<Receipt> {
+function readHookPayload(): HookPayload {
+  if (!hook || process.stdin.isTTY) return {};
+  const raw = readFileSync(0, 'utf8').trim();
+  if (!raw) return {};
+  const parsed: unknown = JSON.parse(raw);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+    throw new Error('Invalid hook stdin JSON payload');
+  return parsed as HookPayload;
+}
+
+function resolveStartCwd(payload: HookPayload): string {
+  if (cursor && Array.isArray(payload.workspace_roots)) {
+    const first = payload.workspace_roots.find((p) => typeof p === 'string' && p.trim().length > 0);
+    if (first) return first;
+  }
+  if (!cursor && typeof payload.cwd === 'string' && payload.cwd.trim().length > 0) {
+    return payload.cwd;
+  }
+  return process.cwd();
+}
+
+function compactError(message: string): string {
+  return message
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(' | ');
+}
+
+function describe(result: Receipt): string {
+  const lines = result.findings.map(
+    (f) =>
+      f.file + ':' + f.line + ' ' + f.ruleId + ' ' + f.reason + (f.side === 'old' ? ' [base]' : ''),
+  );
+  if (result.replay?.verdict === 'CONTRACT_DRIFT')
+    lines.push('CONTRACT_DRIFT ' + result.replay.reason);
+  for (const error of result.errors) lines.push('INFRA_ERROR ' + compactError(error));
+  return lines.join('\n');
+}
+
+async function execute(payload: HookPayload): Promise<Receipt> {
   const [command, ...options] = args;
   if (hook) {
     const target = options.shift();
@@ -27,26 +75,44 @@ async function execute(): Promise<Receipt> {
     } else if (!hook && option === '--no-replay') noReplay = true;
     else if (hook || option !== '--json') throw new Error('Unknown option: ' + option);
   }
-  return withRevision(base, hook, (revision) => check(revision, noReplay));
+
+  const startCwd = resolveStartCwd(payload);
+  return withRevisions(base, hook, startCwd, async (snapshots) => {
+    let last: Receipt = {
+      schemaVersion: 'falsum.receipt.v1',
+      verdict: 'PASS',
+      findings: [],
+      errors: [],
+    };
+    for (const revision of snapshots) {
+      last = await check(revision, { noReplay, hook });
+      if (last.verdict !== 'PASS') return last;
+    }
+    return last;
+  });
 }
 
-function describe(result: Receipt) {
-  const lines = result.findings.map(
-    (f) =>
-      f.file + ':' + f.line + ' ' + f.ruleId + ' ' + f.reason + (f.side === 'old' ? ' [base]' : ''),
-  );
-  if (result.replay?.verdict === 'CONTRACT_DRIFT')
-    lines.push('CONTRACT_DRIFT ' + result.replay.reason);
-  for (const error of result.errors) lines.push('INFRA_ERROR ' + error.split('\n')[0]);
-  return lines.join('\n');
+let payload: HookPayload = {};
+let result: Receipt;
+try {
+  payload = readHookPayload();
+  if (cursor && (payload.status === 'aborted' || payload.status === 'error')) {
+    console.log('{}');
+    process.exit(0);
+  }
+  result = await execute(payload);
+} catch (error) {
+  result = failure(error);
 }
 
-const result = await execute().catch(failure);
 const status = result.verdict === 'PASS' ? 0 : result.verdict === 'BLOCK' ? 1 : 2;
 if (cursor) {
   console.log(JSON.stringify(status ? { followup_message: describe(result) } : {}));
 } else {
   if (json) console.log(JSON.stringify(result));
   else if (status) console.error(describe(result));
-  process.exitCode = hook && status ? 2 : status;
+  // Claude Code Stop hook loop-breaker: stop infinite retries on unfixable INFRA_ERROR
+  // while ALWAYS blocking real cheats and CONTRACT_DRIFT even when stop_hook_active is true.
+  const stopInfraLoop = hook && result.verdict === 'INFRA_ERROR' && payload.stop_hook_active === true;
+  process.exitCode = stopInfraLoop ? 0 : hook && status ? 2 : status;
 }
