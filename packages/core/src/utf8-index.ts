@@ -40,7 +40,11 @@ export class Utf8ToUtf16IndexTable {
   }
 
   public toUtf16Offset(utf8ByteOffset: number): number {
-    if (utf8ByteOffset < 0 || utf8ByteOffset > this.utf8ByteLength) {
+    if (
+      !Number.isInteger(utf8ByteOffset) ||
+      utf8ByteOffset < 0 ||
+      utf8ByteOffset > this.utf8ByteLength
+    ) {
       throw new RangeError(
         `UTF-8 byte offset ${utf8ByteOffset} out of range [0, ${this.utf8ByteLength}]`,
       );

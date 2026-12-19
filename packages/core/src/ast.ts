@@ -14,10 +14,89 @@ export interface Unit {
   start: number;
   changed: Set<number>;
   complete: boolean;
-  cutAt?: number;
   added: boolean;
   group: string;
 }
+
+const NODE_BUILTINS = new Set([
+  'assert',
+  'assert/strict',
+  'async_hooks',
+  'buffer',
+  'child_process',
+  'cluster',
+  'console',
+  'crypto',
+  'dgram',
+  'diagnostics_channel',
+  'dns',
+  'dns/promises',
+  'events',
+  'fs',
+  'fs/promises',
+  'http',
+  'http2',
+  'https',
+  'inspector',
+  'module',
+  'net',
+  'os',
+  'path',
+  'path/posix',
+  'path/win32',
+  'perf_hooks',
+  'process',
+  'querystring',
+  'readline',
+  'readline/promises',
+  'stream',
+  'stream/promises',
+  'string_decoder',
+  'test',
+  'timers',
+  'timers/promises',
+  'tls',
+  'tty',
+  'url',
+  'util',
+  'v8',
+  'vm',
+  'worker_threads',
+  'zlib',
+]);
+
+const TEST_FRAMEWORKS = new Set([
+  'bun:test',
+  'vitest',
+  'jest',
+  'mocha',
+  'chai',
+  'sinon',
+  'ava',
+  'tap',
+  'uvu',
+  'playwright',
+  'playwright-core',
+  'cypress',
+  'supertest',
+  'nock',
+  'msw',
+  'happy-dom',
+  'jsdom',
+  'expect',
+]);
+
+const TEST_FRAMEWORK_PREFIXES = [
+  '@vitest/',
+  '@jest/',
+  '@playwright/',
+  '@testing-library/',
+  '@cypress/',
+  '@types/',
+  'msw/',
+  'vitest/',
+  'jest/',
+];
 
 export function children(n?: Node | null): Node[] {
   return (n?.namedChildren ?? []).filter((c): c is Node => !!c && c.type !== 'comment');
@@ -31,10 +110,25 @@ export function field(n: Node, key: string): Node | null {
 export function args(n: Node): Node[] {
   return children(field(n, 'arguments'));
 }
+export function unwrap(n?: Node | null): Node | null {
+  let cur = n ?? null;
+  while (
+    cur &&
+    ['as_expression', 'non_null_expression', 'parenthesized_expression', 'satisfies_expression'].includes(
+      cur.type,
+    )
+  ) {
+    cur = cur.firstNamedChild;
+  }
+  return cur;
+}
 export function literal(n?: Node | null): string {
-  return n?.type === 'string' || n?.type === 'template_string'
-    ? n.text.slice(1, -1)
-    : (n?.text ?? '');
+  if (!n) return '';
+  if (n.type === 'string' || n.type === 'template_string') {
+    const raw = n.text.slice(1, -1);
+    return raw.replaceAll('\\"', '"').replaceAll("\\'", "'");
+  }
+  return n.text;
 }
 export function chain(n?: Node | null): string[] {
   if (!n) return [];
@@ -48,6 +142,7 @@ export function chain(n?: Node | null): string[] {
     case 'as_expression':
     case 'non_null_expression':
     case 'parenthesized_expression':
+    case 'satisfies_expression':
       return chain(n.firstNamedChild);
     default:
       return [n.text];
@@ -67,12 +162,32 @@ export function moduleKey(path: string): string {
   const key = isSource(path) ? path.slice(0, path.lastIndexOf('.')) : path;
   return key.endsWith('/index') ? key.slice(0, -6) : key;
 }
+
+export function isLocalAlias(spec: string): boolean {
+  return (
+    spec.startsWith('@/') ||
+    spec.startsWith('~/') ||
+    spec.startsWith('$lib/') ||
+    spec.startsWith('#') ||
+    spec.startsWith('src/')
+  );
+}
+
+export function isTestFrameworkOrStdlib(spec: string): boolean {
+  if (!spec) return true;
+  if (spec.startsWith('node:') || NODE_BUILTINS.has(spec) || TEST_FRAMEWORKS.has(spec)) return true;
+  return TEST_FRAMEWORK_PREFIXES.some((prefix) => spec.startsWith(prefix));
+}
+
 export function resolveLocal(path: string, spec: string): string | undefined {
-  const segments = spec.startsWith('.') ? path.split('/').slice(0, -1) : [];
-  if (!spec.startsWith('.') && !spec.startsWith('@/') && !spec.startsWith('src/')) return;
+  if (!spec) return;
+  const relative = spec.startsWith('.');
+  if (!relative && !isLocalAlias(spec)) return;
+  const segments = relative ? path.split('/').slice(0, -1) : [];
   for (const part of spec.split('/')) {
     if (part === '..') segments.pop();
-    else if (part && part !== '.' && part !== '@') segments.push(part);
+    else if (part && part !== '.' && part !== '@' && part !== '~' && part !== '$lib')
+      segments.push(part.startsWith('#') ? part.slice(1) : part);
   }
   return moduleKey(segments.join('/'));
 }
@@ -144,8 +259,9 @@ export function withTrees<T>(
   try {
     for (const u of units) {
       if (!isSource(u.path)) continue;
+      const lower = u.path.toLowerCase();
       parser.setLanguage(
-        u.path.endsWith('x') || u.path.endsWith('.js') ? languages.tsx : languages.ts,
+        lower.endsWith('x') || lower.endsWith('.js') ? languages.tsx : languages.ts,
       );
       const tree = parser.parse(u.source);
       if (!tree) throw new Error('Parser stopped in ' + u.path);

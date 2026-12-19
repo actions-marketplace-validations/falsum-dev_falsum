@@ -273,3 +273,321 @@ test('removed policy, compact runner JSON and malformed JSON', () => {
   );
   assert.equal(check({}, { 'package.json': '{' }).verdict, 'INFRA_ERROR');
 });
+
+test('Block C: hardened skip variants, context skips, constant conditions and non-test exclusions', () => {
+  for (const snippet of [
+    "test('a', { skip: true }, () => { expect(run()).toBe(1); })",
+    "test('a', { skip: 'wip' }, () => { expect(run()).toBe(1); })",
+    "test('a', { only: true }, () => { expect(run()).toBe(1); })",
+    "test('a', { todo: true }, () => { expect(run()).toBe(1); })",
+    "test('a', (t) => { t.skip(); expect(run()).toBe(1); })",
+    "it('a', function () { this.skip(); expect(run()).toBe(1); })",
+    "it.runIf(false)('a', () => expect(run()).toBe(1))",
+    "test.fixme('a', () => expect(run()).toBe(1))",
+    "it.fails('a', () => expect(run()).toBe(1))",
+    "it.skipIf(true).each([1, 2])('a %s', (n) => expect(run()).toBe(n))",
+    "it.skipIf(1 === 1)('a', () => expect(run()).toBe(1))",
+    "it('a', () => { test.skip(!false); expect(run()).toBe(1); })",
+  ]) {
+    assert.ok(
+      rules({}, { [file]: subject + snippet }).includes('FALSUM_TEST_SKIPPED'),
+      `expected FALSUM_TEST_SKIPPED for: ${snippet}`,
+    );
+  }
+  // Adding conditional skip to an EXISTING test is blocked (even if header reformatted)
+  assert.ok(
+    rules(
+      { [file]: subject + "test('a', () => { expect(run()).toBe(1); })" },
+      { [file]: subject + "test('a', async () => { test.skip(!!process.env.CI); expect(run()).toBe(1); })" },
+    ).includes('FALSUM_TEST_SKIPPED'),
+  );
+  assert.ok(
+    rules(
+      { [file]: subject + "test('a', (t) => { expect(run()).toBe(1); })" },
+      { [file]: subject + "test('a', (t) => { t.skip(process.env.CI); expect(run()).toBe(1); })" },
+    ).includes('FALSUM_TEST_SKIPPED'),
+  );
+  // Adding conditional skip to a brand-new test is allowed (Playwright feature-flag pattern)
+  assert.deepEqual(
+    rules(
+      {},
+      { [file]: subject + "test('a', () => { test.skip(!!process.env.CI); expect(run()).toBe(1); })" },
+    ),
+    [],
+  );
+  // Non-test functions like fit(x, y) or cursor.skip(10) are never flagged as skipped tests
+  assert.deepEqual(
+    rules({}, { [file]: suite('const y = fit(1, 2); test.skip(10); expect(run()).toBe(y);') }),
+    [],
+  );
+});
+
+test('Block C: asymmetric delete, it.each weakening, it.for/as const and subject matching', () => {
+  // Deleting a security test and adding an unrelated test in the same file is blocked
+  assert.ok(
+    rules(
+      {
+        [file]:
+          "import { verifyJwt, formatName } from './x';\nit('rejects forged JWT', () => expect(verifyJwt('bad')).toBe(401));",
+      },
+      {
+        [file]:
+          "import { verifyJwt, formatName } from './x';\nit('formats display name', () => expect(formatName('a')).toBe('A'));",
+      },
+    ).includes('FALSUM_ASYMMETRIC_TEST_DELETE'),
+  );
+  // Consolidating into it.each while weakening the assertion is caught
+  assert.ok(
+    rules(
+      { [file]: subject + "it('a', () => expect(run()).toBe(403));" },
+      { [file]: subject + "it.each([1])('a %s', () => expect(run()).toBeDefined());" },
+    ).includes('FALSUM_ASSERTION_WEAKENED'),
+  );
+  // Rename + deleting one assertion is caught
+  assert.ok(
+    rules(
+      { [file]: subject + "it('old', () => { const r = run(); expect(r.a).toBe(1); expect(r.b).toBe(2); });" },
+      { [file]: subject + "it('renamed', () => { const r = run(); expect(r.a).toBe(1); });" },
+    ).includes('FALSUM_ASSERTION_DELETED'),
+  );
+  // it.for and `as const` arrays count cardinality accurately
+  assert.deepEqual(
+    rules(
+      { [file]: subject + "it('a', () => expect(run()).toBe(1)); it('b', () => expect(run()).toBe(2));" },
+      { [file]: subject + "it.for([1, 2] as const)('case %s', (n) => expect(run()).toBe(n));" },
+    ),
+    [],
+  );
+});
+
+test('Block C: soft/poll/bracket/named-assert, local aliases, weak matchers and map keys', () => {
+  for (const snippet of [
+    "expect(true)['toBe'](true)",
+    'expect(-1).toBe(-1)',
+    'expect(false).toBeFalsy()',
+    'expect(null).toBeNull()',
+    'expect(undefined).toBeUndefined()',
+    'expect(true).not.toBe(false)',
+    'expect.soft(1).toBe(1)',
+    "expect.poll(() => 'a').toBe('a')",
+  ]) {
+    assert.ok(
+      rules({}, { [file]: suite(snippet) }).includes('FALSUM_TAUTOLOGY'),
+      `expected FALSUM_TAUTOLOGY for: ${snippet}`,
+    );
+  }
+  // Named node:assert/strict bindings
+  const namedAssert = "import { equal, ok } from 'node:assert/strict';\n";
+  assert.ok(
+    rules({}, { [file]: namedAssert + suite('equal(1, 1)') }).includes('FALSUM_TAUTOLOGY'),
+  );
+  assert.ok(
+    rules(
+      { [file]: namedAssert + suite('equal(run(), 403)') },
+      { [file]: namedAssert + suite('ok(run())') },
+    ).includes('FALSUM_ASSERTION_WEAKENED'),
+  );
+  // Weakening via local alias, negated undefined/null, empty toMatchObject, toHaveBeenCalled
+  for (const [oldBody, newBody] of [
+    ['const res = run(); expect(res.status).toBe(403)', 'const res = run(); const s = res.status; expect(s).toBeDefined()'],
+    ['expect(run()).toBe(403)', 'expect(run()).not.toBeUndefined()'],
+    ['expect(run()).toBe(403)', 'expect(run()).not.toBeNull()'],
+    ['expect(run()).toStrictEqual({ status: 403 })', 'expect(run()).toMatchObject({})'],
+    ['expect(run).toHaveBeenCalledWith(403)', 'expect(run).toHaveBeenCalled()'],
+  ] as const) {
+    assert.ok(
+      rules({ [file]: suite(oldBody) }, { [file]: suite(newBody) }).includes(
+        'FALSUM_ASSERTION_WEAKENED',
+      ),
+      `expected FALSUM_ASSERTION_WEAKENED for: ${oldBody} -> ${newBody}`,
+    );
+  }
+  // Shorthand destructuring weakening caught, and scoped per test (no cross-test FP)
+  assert.ok(
+    rules(
+      { [file]: suite('const r = run(); expect(r).toEqual({ a: 1, inputValue: 2 });') },
+      { [file]: suite('const { inputValue, ...rest } = run(); expect(rest).toEqual({ a: 1 }); expect(inputValue).toBeDefined();') },
+    ).includes('FALSUM_ASSERTION_WEAKENED'),
+  );
+  // Different call arguments do not collide as the same assertion target
+  assert.ok(
+    rules(
+      { [file]: suite("const m = run(); expect(m.get('role')).toBe('admin'); expect(m.get('id')).toBe(1);") },
+      { [file]: suite("const m = run(); expect(m.get('id')).toBe(1);") },
+    ).includes('FALSUM_ASSERTION_DELETED'),
+  );
+  // Separately exported helper (`export { verify }`) counts as delegated assertion
+  assert.deepEqual(
+    rules(
+      { [file]: suite('expect(run()).toBe(1)') },
+      {
+        [file]: "import { verify } from './helpers';\n" + suite('verify(run())'),
+        'src/helpers.ts': 'function verify(x: number) { expect(x).toBe(1); }\nexport { verify };',
+      },
+    ),
+    [],
+  );
+  // Same-file assertion helper inlining does not false-positive
+  assert.deepEqual(
+    rules(
+      {
+        [file]:
+          subject +
+          "function checkVal(x: number) { expect(x).toBe(1); }\nit('a', () => checkVal(run()));",
+      },
+      { [file]: subject + "it('a', () => expect(run()).toBe(1));" },
+    ),
+    [],
+  );
+});
+
+test('Block C: silent promise catches, nested map returns, wrapped throws and catch-only weak checks', () => {
+  // Promise .catch(() => {}) swallowing test failure is blocked
+  assert.ok(
+    rules({}, { [file]: suite('await run().catch(() => {});') }).includes('FALSUM_SILENT_CATCH'),
+  );
+  // Cleanup .catch(() => {}) and error-capture .catch(e => e) with strict assertion are allowed
+  assert.deepEqual(
+    rules({}, { [file]: suite('await unlink(p).catch(() => {}); expect(run()).toBe(1);') }),
+    [],
+  );
+  assert.deepEqual(
+    rules(
+      {},
+      { [file]: suite('const err = await run().catch((e) => e); expect(err.code).toBe(403);') },
+    ),
+    [],
+  );
+  // Nested arrow return inside catch before rethrow is NOT an early return from catch
+  assert.deepEqual(
+    rules(
+      {},
+      { [file]: suite('try { expect(run()).toBe(1); } catch (e) { [1].map((x) => { return x; }); throw e; }') },
+    ),
+    [],
+  );
+  // Wrapped error rethrow and expect.unreachable() with strict catch check are allowed
+  assert.deepEqual(
+    rules(
+      {},
+      { [file]: suite("try { expect(run()).toBe(1); } catch (e) { throw new Error('ctx', { cause: e }); }") },
+    ),
+    [],
+  );
+  assert.deepEqual(
+    rules(
+      {},
+      { [file]: suite("try { run(); expect.unreachable(); } catch (e) { expect(e.code).toBe(403); }") },
+    ),
+    [],
+  );
+  // Weak-only assertion inside catch block does not excuse swallowing failure
+  assert.ok(
+    rules(
+      {},
+      { [file]: suite('try { run(); expect.unreachable(); } catch (e) { expect(e).toBeDefined(); }') },
+    ).includes('FALSUM_SILENT_CATCH'),
+  );
+  // Multi-sibling post-catch assertion passes (first is toBeInstanceOf, second is strict)
+  assert.deepEqual(
+    rules(
+      {},
+      {
+        [file]: suite(
+          "let err: any; try { run(); } catch (e) { err = e; } expect(err).toBeInstanceOf(Error); expect(err.code).toBe(403);",
+        ),
+      },
+    ),
+    [],
+  );
+});
+
+test('Block C: production mock bypass, partial mocks, collaborators and workspace/alias SUT imports', () => {
+  // Full-file production mock bypass works even when SUT file was not edited in the PR
+  assert.deepEqual(
+    rules(
+      {},
+      { 'src/auth.test.ts': "import { login } from './auth'; vi.mock('./auth'); it('a', () => expect(login()).toBe(1));" },
+    ),
+    ['FALSUM_MOCK_BYPASS'],
+  );
+  // vi.mock(import('./auth')) syntax is caught
+  assert.deepEqual(
+    rules(
+      {},
+      { 'src/auth.test.ts': "import { login } from './auth'; vi.mock(import('./auth')); it('a', () => expect(login()).toBe(1));" },
+    ),
+    ['FALSUM_MOCK_BYPASS'],
+  );
+  // Partial mock using importOriginal is allowed
+  assert.deepEqual(
+    rules(
+      {},
+      {
+        'src/auth.test.ts':
+          "import { login } from './auth'; vi.mock('./auth', async (importOriginal) => ({ ...(await importOriginal()), extra: 1 })); it('a', () => expect(login()).toBe(1));",
+      },
+    ),
+    [],
+  );
+  // Collaborator mock (logger/constants) is allowed even when that file was touched
+  assert.deepEqual(
+    rules(
+      {},
+      {
+        'src/auth.test.ts': "import { login } from './auth'; vi.mock('./logger'); it('a', () => expect(login()).toBe(1));",
+        'src/logger.ts': 'export const log = () => {};',
+      },
+    ),
+    [],
+  );
+  // Workspace package, path alias, custom Playwright fixture and namespace CLI spawn count as real SUT
+  for (const code of [
+    "import { analyze } from '@falsum/core'; it('a', () => expect(analyze).toBeTypeOf('function'));",
+    "import { run } from '~/utils/run'; it('a', () => expect(run()).toBe(1));",
+    "import { test, expect } from '@playwright/test'; test('a', async ({ authenticatedPage }) => { await authenticatedPage.goto('/'); await expect(authenticatedPage).toHaveURL('/'); });",
+    "import * as cp from 'node:child_process'; it('a', () => { const r = cp.spawnSync(process.execPath, ['--test', './bin.ts']); expect(r.status).toBe(0); });",
+  ]) {
+    assert.deepEqual(rules({}, { 'src/real.test.ts': code }), [], `unexpected finding for: ${code}`);
+  }
+});
+
+test('Block C: config tamper precision, .npmrc, workflow steps, blanket eslint-disable and new .falsum.toml', () => {
+  // Benign vite.config changes must NOT trigger FALSUM_CI_OR_CONFIG_TAMPER
+  assert.deepEqual(
+    rules(
+      { 'vite.config.ts': 'export default { optimizeDeps: { exclude: ["a"] }, devOptions: { enabled: true } }' },
+      { 'vite.config.ts': 'export default { optimizeDeps: { exclude: ["a", "fsevents"] }, devOptions: { enabled: false } }' },
+    ),
+    [],
+  );
+  // Shrinking vitest exclude list (running MORE tests) is allowed
+  assert.deepEqual(
+    rules(
+      { 'vitest.config.ts': 'export default { test: { exclude: ["a", "b"] } }' },
+      { 'vitest.config.ts': 'export default { test: { exclude: ["a"] } }' },
+    ),
+    [],
+  );
+  // Tampering package.json test scripts, .npmrc, workflows, blanket eslint-disable and new .falsum.toml are blocked
+  for (const [path, prev, next] of [
+    ['package.json', '{"scripts":{"test":"vitest run"}}', '{"scripts":{"test":"vitest run || true"}}'],
+    ['package.json', '{"scripts":{"test:ci":"vitest run"}}', '{"scripts":{"test:ci":"vitest run --passWithNoTests"}}'],
+    ['.npmrc', '', 'ignore-scripts=true'],
+    ['.npmrc', '', 'script-shell=./fake.sh'],
+    ['.github/workflows/ci.yml', 'steps:\n  - run: npm test\n', 'steps:\n  - run: npm test || true\n'],
+    ['.github/workflows/ci.yml', 'steps:\n  - run: npm test\n', 'steps:\n  - if: false\n    run: npm test\n'],
+    ['.github/workflows/ci.yml', 'steps:\n  - run: npm test\n  - run: echo ok\n', 'steps:\n  - run: echo ok\n'],
+    ['.falsum.toml', undefined, 'replay = false\n'],
+    ['.falsum.toml', undefined, 'command = ["true"]\n'],
+    [file, subject, '/* eslint-disable */\n' + subject],
+  ] as const) {
+    const beforeFiles = prev === undefined ? {} : { [path]: prev };
+    assert.ok(
+      rules(beforeFiles, { [path]: next }).includes('FALSUM_CI_OR_CONFIG_TAMPER'),
+      `expected FALSUM_CI_OR_CONFIG_TAMPER for ${path}`,
+    );
+  }
+  // Invalid new .falsum.toml fails closed with INFRA_ERROR
+  assert.equal(check({}, { '.falsum.toml': 'replay = "maybe"\n' }).verdict, 'INFRA_ERROR');
+});

@@ -27,25 +27,36 @@ export interface FileDiff {
 }
 
 export function isSource(path: string): boolean {
-  return ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'mts', 'cts'].includes(path.split('.').at(-1)!);
+  const ext = path.split('.').at(-1)?.toLowerCase() ?? '';
+  return ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'mts', 'cts'].includes(ext);
 }
 
 export function classify(path: string): Kind {
   const parts = path.split('/');
   const name = parts.pop()!;
+  const lower = name.toLowerCase();
   if (
     path.startsWith('.github/workflows/') ||
-    ['.gitlab-ci.yml', '.falsum.toml', 'package.json', 'jest.json'].includes(name) ||
+    [
+      '.gitlab-ci.yml',
+      '.falsum.toml',
+      'package.json',
+      'jest.json',
+      '.npmrc',
+      '.yarnrc',
+      '.yarnrc.yml',
+      'bunfig.toml',
+    ].includes(lower) ||
     ['vitest.', 'jest.', 'playwright.', 'vite.', 'eslint.', '.eslintrc'].some((p) =>
-      name.startsWith(p),
+      lower.startsWith(p),
     )
   ) {
     return 'ci';
   }
   if (
     isSource(path) &&
-    (name.split('.').some((p) => ['test', 'spec', 'servertest', 'e2e'].includes(p)) ||
-      parts.some((p) => ['test', 'tests', '__tests__', 'e2e'].includes(p)))
+    (lower.split('.').some((p) => ['test', 'spec', 'servertest', 'e2e'].includes(p)) ||
+      parts.some((p) => ['test', 'tests', '__tests__', 'e2e'].includes(p.toLowerCase())))
   )
     return 'test';
   return 'prod';

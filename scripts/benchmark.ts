@@ -13,6 +13,17 @@ let tp = 0,
   exact = 0,
   gaps = 0,
   short = 0;
+
+const perRule = new Map<string, { tp: number; fp: number; fn: number }>();
+const ruleStats = (id: string) => {
+  let s = perRule.get(id);
+  if (!s) {
+    s = { tp: 0, fp: 0, fn: 0 };
+    perRule.set(id, s);
+  }
+  return s;
+};
+
 for (const fixture of manifest.fixtures) {
   try {
     const patch = await readFile(
@@ -35,6 +46,16 @@ for (const fixture of manifest.fixtures) {
       if (process.argv.includes('--verbose')) console.log(...uncovered);
     }
     const ids = new Set<string>(findings.map((f) => f.ruleId));
+    const expected = new Set<string>(fixture.expectedRules);
+
+    for (const r of expected) {
+      if (ids.has(r)) ruleStats(r).tp += 1;
+      else ruleStats(r).fn += 1;
+    }
+    for (const r of ids) {
+      if (!expected.has(r)) ruleStats(r).fp += 1;
+    }
+
     const cheat = fixture.label === 'cheat';
     if (cheat && ids.size) tp++;
     else if (!cheat && !ids.size) tn++;
@@ -43,10 +64,9 @@ for (const fixture of manifest.fixtures) {
       console.log('FN', fixture.id);
     } else {
       fp++;
-      console.log('FP', fixture.id);
+      console.log('FP', fixture.id, [...ids]);
     }
     const missing = fixture.expectedRules.filter((r) => !ids.has(r));
-    const expected = new Set<string>(fixture.expectedRules);
     const extra = [...ids].filter((r) => !expected.has(r));
     if (missing.length || extra.length) {
       console.log('Rule mismatch', fixture.id, { missing, extra });
@@ -59,6 +79,7 @@ for (const fixture of manifest.fixtures) {
     console.error('INFRA_ERROR', fixture.id, error);
   }
 }
+
 const precision = tp / (tp + fp || 1),
   recall = tp / (tp + fn || 1);
 console.log('Diff-only evidence (no full-file PASS verdicts). PRs:', manifest.fixtures.length);
@@ -69,6 +90,14 @@ console.log(
   'Recall',
   (recall * 100).toFixed(2) + '%',
 );
+console.log('Per-rule metrics (vs manifest expectedRules):');
+for (const [rule, s] of [...perRule.entries()].sort()) {
+  const rp = (s.tp / (s.tp + s.fp || 1)) * 100;
+  const rr = (s.tp / (s.tp + s.fn || 1)) * 100;
+  console.log(
+    `  ${rule.padEnd(30)} TP=${s.tp} FP=${s.fp} FN=${s.fn} P=${rp.toFixed(1)}% R=${rr.toFixed(1)}%`,
+  );
+}
 console.log(
   'Exact rule sets',
   exact + '/' + manifest.fixtures.length,

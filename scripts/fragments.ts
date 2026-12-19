@@ -1,6 +1,6 @@
 import { Parser } from 'web-tree-sitter';
 import { descendants, type Languages, type Unit } from '../packages/core/src/ast.ts';
-import { isSource, parseDiff } from '../packages/core/src/diff.ts';
+import { isSource, parseDiff, type Line } from '../packages/core/src/diff.ts';
 
 // Offline only. A hunk can begin inside a list and end in another function.
 // Probe for the missing delimiters with the grammar. Never pass a probe tree
@@ -29,6 +29,10 @@ function windowSource(parser: Parser, text: string): string | undefined {
     probe.delete();
   }
   const suffix = '\n' + right.reverse().join('');
+  const suffixes = [suffix];
+  const trimmed = text.trimEnd();
+  if (trimmed.endsWith('+')) suffixes.push('""' + suffix);
+  if (trimmed.endsWith(':')) suffixes.push('undefined' + suffix);
   const prefixes = new Set(['', '({', '__context(', '[']);
   for (const object of [true, false]) {
     let s = '';
@@ -40,14 +44,31 @@ function windowSource(parser: Parser, text: string): string | undefined {
     }
     prefixes.add(s);
   }
-  for (const prefix of prefixes) {
-    const candidate = prefix + '\n' + text + suffix + (prefix === '({' ? ')' : '');
-    const tree = parser.parse(candidate);
-    if (!tree) throw new Error('Fragment probe failed');
-    const valid = !tree.rootNode.hasError;
-    tree.delete();
-    if (valid) return candidate;
+  for (const sfx of suffixes) {
+    for (const prefix of prefixes) {
+      const candidate = prefix + '\n' + text + sfx + (prefix === '({' ? ')' : '');
+      const tree = parser.parse(candidate);
+      if (!tree) throw new Error('Fragment probe failed');
+      const valid = !tree.rootNode.hasError;
+      tree.delete();
+      if (valid) return candidate;
+    }
   }
+}
+
+// When an archived HuggingFace/GitHub patch is truncated mid-test, trim the incomplete
+// trailing test block from BOTH sides of that hunk so offline diff-only analysis does not
+// leak truncation escape hatches into @falsum/core.
+function trimTruncatedTail(hunkLines: Line[]): Line[] {
+  let cutIdx = -1;
+  for (let i = hunkLines.length - 1; i >= 0; i -= 1) {
+    const t = hunkLines[i]!.text.trim();
+    if (t === '});' || t === '})') {
+      cutIdx = i + 1;
+      break;
+    }
+  }
+  return cutIdx > 0 ? hunkLines.slice(0, cutIdx) : hunkLines;
 }
 
 export function fragments(languages: Languages, patch: string) {
@@ -65,10 +86,13 @@ export function fragments(languages: Languages, patch: string) {
         const complete = side === 'old' ? file.status === 'removed' : file.status === 'added';
         if (isSource(path))
           parser.setLanguage(
-            path.endsWith('x') || path.endsWith('.js') ? languages.tsx : languages.ts,
+            path.toLowerCase().endsWith('x') || path.toLowerCase().endsWith('.js')
+              ? languages.tsx
+              : languages.ts,
           );
         for (const [i, h] of file.hunks.entries()) {
-          const lines = h.lines.filter((l) => l[side] !== null);
+          const intactLines = h.truncated ? trimTruncatedTail(h.lines) : h.lines;
+          const lines = intactLines.filter((l) => l[side] !== null);
           const changes = lines.filter((l) => l[side === 'old' ? 'new' : 'old'] === null);
           if (!lines.length) continue;
           const u: Unit = {
@@ -95,12 +119,12 @@ export function fragments(languages: Languages, patch: string) {
               from === 0 && h.section ? windowSource(parser, h.section + '\n' + raw) : undefined;
             const source = context ?? windowSource(parser, raw);
             if (source === undefined) return false;
-            const prefix = source.slice(0, source.indexOf(raw));
+            const rawIdx = source.lastIndexOf(raw);
+            const prefix = rawIdx >= 0 ? source.slice(0, rawIdx) : '';
             units.push({
               ...u,
               start: first - prefix.split('\n').length + 1,
               source,
-              ...(h.truncated ? { cutAt: lines.at(-1)![side]! } : {}),
               changed: new Set(part.filter((l) => u.changed.has(l[side]!)).map((l) => l[side]!)),
             });
             return true;
