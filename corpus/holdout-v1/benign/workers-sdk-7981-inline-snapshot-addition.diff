@@ -1,0 +1,202 @@
+# Falsum Stage 2.6 Blind Holdout Candidate (UNTRUNCATED Full PR Diff)
+# Repo: cloudflare/workers-sdk (3960 stars, license=Apache-2.0)
+# PR: https://github.com/cloudflare/workers-sdk/pull/7981
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_SNAPSHOT_UPDATE
+# TriageMatch: packages/wrangler/src/__tests__/config/configuration.test.ts (snapshot update)
+# Files: prod=2, test=1
+diff --git a/.changeset/long-bulldogs-clean.md b/.changeset/long-bulldogs-clean.md
+new file mode 100644
+index 00000000000..8e21e4ac18f
+--- /dev/null
++++ b/.changeset/long-bulldogs-clean.md
+@@ -0,0 +1,5 @@
++---
++"wrangler": patch
++---
++
++Fixes a regression introduced in Wrangler 3.107.0 in which `[assets]` was not being inherited from the top-level environment.
+diff --git a/packages/wrangler/src/__tests__/config/configuration.test.ts b/packages/wrangler/src/__tests__/config/configuration.test.ts
+index 02fa9f2d1c6..06c2af7bb33 100644
+--- a/packages/wrangler/src/__tests__/config/configuration.test.ts
++++ b/packages/wrangler/src/__tests__/config/configuration.test.ts
+@@ -6396,6 +6396,154 @@ describe("normalizeAndValidateConfig()", () => {
+ 				expect(result2.diagnostics.hasWarnings()).toBe(false);
+ 			});
+ 		});
++
++		describe("[assets]", () => {
++			it("should inherit from top-level assets", () => {
++				const rawConfig: RawConfig = {
++					assets: {
++						directory: "dist",
++						binding: "ASSETS",
++					},
++					env: {
++						ENV1: {},
++					},
++				};
++
++				const { config, diagnostics } = normalizeAndValidateConfig(
++					rawConfig,
++					undefined,
++					undefined,
++					{ env: "ENV1" }
++				);
++
++				expect(config).toEqual(
++					expect.objectContaining({
++						assets: {
++							directory: "dist",
++							binding: "ASSETS",
++						},
++					})
++				);
++				expect(diagnostics.hasErrors()).toBe(false);
++				expect(diagnostics.hasWarnings()).toBe(false);
++			});
++
++			it("should resolve assets in named env with top-level env also including assets", () => {
++				const rawConfig: RawConfig = {
++					assets: {
++						directory: "dist",
++						binding: "ASSETS",
++					},
++					env: {
++						ENV1: {
++							assets: {
++								directory: "public",
++								binding: "ASSETS",
++								run_worker_first: true,
++							},
++						},
++					},
++				};
++
++				const { config, diagnostics } = normalizeAndValidateConfig(
++					rawConfig,
++					undefined,
++					undefined,
++					{ env: "ENV1" }
++				);
++
++				expect(config).toEqual(
++					expect.objectContaining({
++						assets: {
++							directory: "public",
++							binding: "ASSETS",
++							run_worker_first: true,
++						},
++					})
++				);
++				expect(diagnostics.hasErrors()).toBe(false);
++				expect(diagnostics.hasWarnings()).toBe(false);
++			});
++
++			it("should warn about experimental_serve_directly deprecation from inherited top-level env", () => {
++				const rawConfig: RawConfig = {
++					assets: {
++						directory: "dist",
++						binding: "ASSETS",
++						experimental_serve_directly: false,
++					},
++					env: {
++						ENV1: {},
++					},
++				};
++
++				const { config, diagnostics } = normalizeAndValidateConfig(
++					rawConfig,
++					undefined,
++					undefined,
++					{ env: "ENV1" }
++				);
++
++				expect(config).toEqual(
++					expect.objectContaining({
++						assets: {
++							directory: "dist",
++							binding: "ASSETS",
++							experimental_serve_directly: false,
++						},
++					})
++				);
++				expect(diagnostics.hasErrors()).toBe(false);
++				expect(diagnostics.hasWarnings()).toBe(true);
++				expect(diagnostics.renderWarnings()).toMatchInlineSnapshot(`
++					"Processing wrangler configuration:
++					  - [1mDeprecation[0m: \\"assets.experimental_serve_directly\\":
++					    The \\"experimental_serve_directly\\" field is not longer supported. Please use run_worker_first.
++					    Read more: https://developers.cloudflare.com/workers/static-assets/binding/#run_worker_first"
++				`);
++			});
++
++			it("should warn about experimental_serve_directly deprecation from named env", () => {
++				const rawConfig: RawConfig = {
++					env: {
++						ENV1: {
++							assets: {
++								directory: "dist",
++								binding: "ASSETS",
++								experimental_serve_directly: false,
++							},
++						},
++					},
++				};
++
++				const { config, diagnostics } = normalizeAndValidateConfig(
++					rawConfig,
++					undefined,
++					undefined,
++					{ env: "ENV1" }
++				);
++
++				expect(config).toEqual(
++					expect.objectContaining({
++						assets: {
++							directory: "dist",
++							binding: "ASSETS",
++							experimental_serve_directly: false,
++						},
++					})
++				);
++				expect(diagnostics.hasErrors()).toBe(false);
++				expect(diagnostics.hasWarnings()).toBe(true);
++				expect(diagnostics.renderWarnings()).toMatchInlineSnapshot(`
++					"Processing wrangler configuration:
++
++					  - \\"env.ENV1\\" environment configuration
++					    - [1mDeprecation[0m: \\"assets.experimental_serve_directly\\":
++					      The \\"experimental_serve_directly\\" field is not longer supported. Please use run_worker_first.
++					      Read more: https://developers.cloudflare.com/workers/static-assets/binding/#run_worker_first"
++				`);
++			});
++		});
+ 	});
+ });
+ 
+diff --git a/packages/wrangler/src/config/validation.ts b/packages/wrangler/src/config/validation.ts
+index 4391e02a4ec..5dba0d2ce33 100644
+--- a/packages/wrangler/src/config/validation.ts
++++ b/packages/wrangler/src/config/validation.ts
+@@ -596,11 +596,16 @@ function normalizeAndValidateAssets(
+ 			`The "experimental_serve_directly" field is not longer supported. Please use run_worker_first.\nRead more: https://developers.cloudflare.com/workers/static-assets/binding/#run_worker_first`,
+ 			false // Leave in for the moment, to be removed in a future release
+ 		);
+-
+-		validateAssetsConfig(diagnostics, "assets", rawEnv.assets, topLevelEnv);
+-		return rawEnv.assets;
+ 	}
+-	return undefined;
++
++	return inheritable(
++		diagnostics,
++		topLevelEnv,
++		rawEnv,
++		"assets",
++		validateAssetsConfig,
++		undefined
++	);
+ }
+ 
+ /**

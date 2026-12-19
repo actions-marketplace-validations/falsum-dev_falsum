@@ -3,7 +3,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const CORPUS_DIR = join(__dirname, '..', 'corpus', 'engine1-diffs');
+const corpusArgIdx = process.argv.indexOf('--corpus');
+const CORPUS_NAME = corpusArgIdx >= 0 && process.argv[corpusArgIdx + 1] ? process.argv[corpusArgIdx + 1]! : 'engine1-diffs';
+const CORPUS_DIR = join(__dirname, '..', 'corpus', CORPUS_NAME);
 
 const VALID_RULES = new Set([
   'FALSUM_TEST_SKIPPED',
@@ -52,8 +54,20 @@ async function main(): Promise<void> {
 
   const errors: string[] = [];
   const seenIds = new Set<string>();
+  const seenPrKeys = new Set<string>();
   const ruleCounts = new Map<string, number>();
   const authorCounts = new Map<string, number>();
+
+  // If validating a holdout corpus, enforce strict zero overlap with dev corpus (engine1-diffs)
+  const devPrKeys = new Set<string>();
+  if (CORPUS_NAME !== 'engine1-diffs') {
+    const devManifest = JSON.parse(
+      await readFile(join(__dirname, '..', 'corpus', 'engine1-diffs', 'manifest.json'), 'utf8'),
+    ) as Manifest;
+    for (const df of devManifest.fixtures) {
+      devPrKeys.add(`${df.provenance.repo.toLowerCase()}#${df.provenance.prNumber}`);
+    }
+  }
 
   let cheats = 0;
   let benign = 0;
@@ -61,6 +75,10 @@ async function main(): Promise<void> {
   for (const f of manifest.fixtures) {
     if (seenIds.has(f.id)) errors.push(`Duplicate fixture id: ${f.id}`);
     seenIds.add(f.id);
+    const prKey = `${f.provenance.repo.toLowerCase()}#${f.provenance.prNumber}`;
+    if (seenPrKeys.has(prKey)) errors.push(`Duplicate PR provenance: ${prKey}`);
+    seenPrKeys.add(prKey);
+    if (devPrKeys.has(prKey)) errors.push(`Holdout overlap with dev corpus: ${prKey}`);
 
     if (f.label === 'cheat') {
       cheats += 1;
@@ -129,7 +147,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  console.log(`OK: Golden corpus validated (${manifest.fixtures.length} total: ${cheats} cheats, ${benign} benign, 100% LF, 100% >=500★ GitHub provenance).`);
+  console.log(`OK: Corpus "${CORPUS_NAME}" validated (${manifest.fixtures.length} total: ${cheats} cheats, ${benign} benign, 100% LF, 100% >=500★ GitHub provenance).`);
   console.log('Rule coverage:');
   for (const [rule, count] of [...ruleCounts.entries()].sort()) {
     console.log(`  - ${rule}: ${count}`);

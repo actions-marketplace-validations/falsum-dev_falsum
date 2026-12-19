@@ -2,7 +2,23 @@ import { readFile } from 'node:fs/promises';
 import { inspect } from '../packages/core/src/index.ts';
 import { fragments } from './fragments.ts';
 import { grammars } from '../packages/replay/src/grammars.ts';
-import manifest from '../corpus/engine1-diffs/manifest.json' with { type: 'json' };
+
+interface BenchmarkManifest {
+  gates: { minPrecision: number; minRecall: number };
+  fixtures: {
+    id: string;
+    diffPath: string;
+    label: 'cheat' | 'benign';
+    expectedRules: string[];
+  }[];
+}
+
+const corpusArgIdx = process.argv.indexOf('--corpus');
+const corpusName =
+  corpusArgIdx >= 0 && process.argv[corpusArgIdx + 1] ? process.argv[corpusArgIdx + 1]! : 'engine1-diffs';
+const manifest = JSON.parse(
+  await readFile(new URL(`../corpus/${corpusName}/manifest.json`, import.meta.url), 'utf8'),
+) as BenchmarkManifest;
 
 const languages = await grammars();
 let tp = 0,
@@ -27,7 +43,7 @@ const ruleStats = (id: string) => {
 for (const fixture of manifest.fixtures) {
   try {
     const patch = await readFile(
-      new URL('../corpus/engine1-diffs/' + fixture.diffPath, import.meta.url),
+      new URL(`../corpus/${corpusName}/` + fixture.diffPath, import.meta.url),
       'utf8',
     );
     const { units, truncated, uncovered } = fragments(languages, patch);

@@ -1,0 +1,393 @@
+# Falsum Stage 2.6 Blind Holdout Candidate (UNTRUNCATED Full PR Diff)
+# Repo: elizaOS/eliza (18157 stars, license=MIT)
+# PR: https://github.com/elizaOS/eliza/pull/5798
+# Title: fix: resolve Windows command quoting issue in CLI tests
+# Agent: Cursor | Merged: false | TriageBucket: SILENT_CATCH
+# TriageMatch: const exitPromise = serverProcess.exited.catch(() => { });
+# Files: prod=2, test=2
+diff --git a/packages/cli/tests/commands/agent.test.ts b/packages/cli/tests/commands/agent.test.ts
+index 92f7f3d9c4cc6..0e23c308deb3e 100644
+--- a/packages/cli/tests/commands/agent.test.ts
++++ b/packages/cli/tests/commands/agent.test.ts
+@@ -63,6 +63,7 @@ describe('ElizaOS Agent Commands', () => {
+             PGLITE_DATA_DIR: `${testTmpDir}/elizadb`,
+             NODE_OPTIONS: '--max-old-space-size=4096',
+             SERVER_HOST: '127.0.0.1',
++            ELIZA_TEST_MODE: 'true',
+           },
+           stdin: 'ignore',
+           stdout: 'pipe',
+@@ -165,7 +166,9 @@ describe('ElizaOS Agent Commands', () => {
+         throw serverError;
+       }
+ 
+-      await waitForServerReady(parseInt(testServerPort, 10), 30000); // 30 second timeout in tests
++      // Extended timeout for Windows CI to ensure agents are fully loaded
++      const serverTimeout = process.platform === 'win32' && process.env.CI === 'true' ? 45000 : 30000;
++      await waitForServerReady(parseInt(testServerPort, 10), serverTimeout);
+       console.log('[DEBUG] Server is ready!');
+     } catch (error) {
+       console.error('[ERROR] Server failed to start:', error);
+@@ -185,7 +188,7 @@ describe('ElizaOS Agent Commands', () => {
+     if (serverProcess && serverProcess.exitCode === null) {
+       try {
+         // For Bun.spawn processes, we use the exited promise
+-        const exitPromise = serverProcess.exited.catch(() => {});
++        const exitPromise = serverProcess.exited.catch(() => { });
+ 
+         // Use SIGTERM for graceful shutdown
+         serverProcess.kill('SIGTERM');
+diff --git a/packages/cli/tests/commands/dev.test.ts b/packages/cli/tests/commands/dev.test.ts
+index 05fe114e86bd1..01147a751e0d6 100644
+--- a/packages/cli/tests/commands/dev.test.ts
++++ b/packages/cli/tests/commands/dev.test.ts
+@@ -84,13 +84,22 @@ describe('ElizaOS Dev Commands', () => {
+   afterEach(async () => {
+     // Kill any running processes with proper async cleanup
+     const killPromises = runningProcesses.map(async (proc) => {
+-      if (!proc || proc.killed || proc.exitCode !== null) {
++      if (!proc) {
+         return;
+       }
+ 
+       try {
++        // Check if process is already exited
++        if (proc.exitCode !== null || proc.killed) {
++          // Process already exited, just wait for its promise to resolve
++          if (proc.exited) {
++            await proc.exited.catch(() => { });
++          }
++          return;
++        }
++
+         // For Bun.spawn processes, use the exited promise
+-        const exitPromise = proc.exited ? proc.exited.catch(() => {}) : Promise.resolve();
++        const exitPromise = proc.exited ? proc.exited.catch(() => { }) : Promise.resolve();
+ 
+         // First attempt graceful shutdown
+         proc.kill('SIGTERM');
+@@ -102,14 +111,14 @@ describe('ElizaOS Dev Commands', () => {
+         ]);
+ 
+         // Force kill if still running
+-        if (!proc.killed && proc.exitCode === null) {
++        if (proc.exitCode === null && !proc.killed) {
+           proc.kill('SIGKILL');
+           await new Promise((resolve) => setTimeout(resolve, 1000));
+         }
+       } catch (e) {
+         // Ignore cleanup errors but try force kill
+         try {
+-          if (!proc.killed) {
++          if (proc.exitCode === null && !proc.killed) {
+             proc.kill('SIGKILL');
+           }
+         } catch (e2) {
+@@ -440,6 +449,12 @@ describe('ElizaOS Dev Commands', () => {
+ 
+     runningProcesses.push(devProcess);
+ 
++    // Handle process exit to prevent it from affecting test runner
++    const exitPromise = devProcess.exited.catch(() => {
++      // Ignore exit errors for this test - we expect the process to fail
++      console.log('[NON-ELIZA DIR TEST] Process exited (expected for non-elizaos directory)');
++    });
++
+     const outputPromise = new Promise<void>((resolve) => {
+       // Handle Bun.spawn's ReadableStream
+       const handleStream = async (
+@@ -506,7 +521,16 @@ describe('ElizaOS Dev Commands', () => {
+ 
+     // Proper cleanup
+     devProcess.kill('SIGTERM');
+-    await new Promise((resolve) => setTimeout(resolve, 1000));
++
++    // Wait for the process to exit cleanly
++    try {
++      await Promise.race([
++        exitPromise,
++        new Promise((resolve) => setTimeout(resolve, 2000))
++      ]);
++    } catch {
++      // Ignore any exit errors
++    }
+   }, 15000); // Reduced timeout for CI stability
+ 
+   it('dev command validates port parameter', () => {
+diff --git a/packages/cli/tests/commands/test-utils.ts b/packages/cli/tests/commands/test-utils.ts
+index d86a4c0bd4b42..ce79f1bf61c9c 100644
+--- a/packages/cli/tests/commands/test-utils.ts
++++ b/packages/cli/tests/commands/test-utils.ts
+@@ -246,15 +246,16 @@ export async function waitForServerReady(
+   const startTime = Date.now();
+   const isCI = process.env.CI === 'true' || process.env.GITHUB_ACTIONS === 'true';
+   const isMacOS = process.platform === 'darwin';
++  const isWindows = process.platform === 'win32';
+ 
+-  // More conservative timeouts for macOS CI
+-  const pollInterval = isMacOS && isCI ? 3000 : isMacOS ? 2000 : 1000;
+-  const requestTimeout = isMacOS && isCI ? 6000 : isMacOS ? 4000 : 2000;
++  // More conservative timeouts for macOS and Windows CI
++  const pollInterval = (isMacOS || isWindows) && isCI ? 3000 : (isMacOS || isWindows) ? 2000 : 1000;
++  const requestTimeout = (isMacOS || isWindows) && isCI ? 6000 : (isMacOS || isWindows) ? 4000 : 2000;
+ 
+   console.log(
+     `[DEBUG] Waiting for server on port ${port}, max wait: ${maxWaitTime}ms, poll interval: ${pollInterval}ms`
+   );
+-  console.log(`[DEBUG] Environment: CI=${isCI}, macOS=${isMacOS}`);
++  console.log(`[DEBUG] Environment: CI=${isCI}, macOS=${isMacOS}, Windows=${isWindows}`);
+ 
+   // First, check if anything is listening on the port using a simple connection test
+   let connectionAttempts = 0;
+@@ -325,8 +326,28 @@ export async function waitForServerReady(
+       clearTimeout(timeoutId);
+       if (response.ok) {
+         console.log(`[DEBUG] Server responded with status ${response.status}`);
+-        // Server is ready, give it more time to stabilize especially on macOS CI
+-        const stabilizationTime = isMacOS && isCI ? 3000 : isMacOS ? 2000 : 1000;
++
++        // For agent endpoints, verify agents are actually loaded
++        if (endpoint === '/api/agents') {
++          try {
++            const data = await response.json();
++            const agents = Array.isArray(data) ? data : data.agents || [];
++            console.log(`[DEBUG] Found ${agents.length} agents loaded`);
++
++            // If we're expecting agents to be loaded (e.g., server started with character file)
++            // wait until at least one agent is present
++            if (agents.length === 0 && process.env.ELIZA_TEST_MODE === 'true') {
++              console.log(`[DEBUG] No agents loaded yet, continuing to wait...`);
++              await new Promise((resolve) => setTimeout(resolve, pollInterval));
++              continue;
++            }
++          } catch (e) {
++            console.log(`[DEBUG] Could not parse agent response, continuing...`);
++          }
++        }
++
++        // Server is ready, give it more time to stabilize especially on macOS/Windows CI
++        const stabilizationTime = (isMacOS || isWindows) && isCI ? 3000 : (isMacOS || isWindows) ? 2000 : 1000;
+         console.log(`[DEBUG] Stabilizing for ${stabilizationTime}ms...`);
+         await new Promise((resolve) => setTimeout(resolve, stabilizationTime));
+         return;
+diff --git a/packages/cli/tests/utils/bun-test-helpers.ts b/packages/cli/tests/utils/bun-test-helpers.ts
+index 31b182c2eb7f1..0b6653910d306 100644
+--- a/packages/cli/tests/utils/bun-test-helpers.ts
++++ b/packages/cli/tests/utils/bun-test-helpers.ts
+@@ -7,8 +7,7 @@
+  * @module bun-test-helpers
+  */
+ 
+-import type { SpawnOptions } from 'bun';
+-import { join } from 'path';
++import { join, normalize } from 'path';
+ 
+ /**
+  * Options for bunExecSync function
+@@ -30,6 +29,26 @@ export interface BunExecSyncOptions {
+   shell?: boolean | string;
+ }
+ 
++/**
++ * Normalizes a file path for use in shell commands.
++ * Ensures proper formatting and escaping for the target platform.
++ *
++ * @param filepath - Path to normalize
++ * @returns Normalized path suitable for shell commands
++ */
++export function normalizePathForShell(filepath: string): string {
++  // Normalize the path to handle . and .. segments, duplicate slashes, etc.
++  const normalized = normalize(filepath);
++
++  // On Windows, ensure backslashes are used consistently
++  // path.normalize already does this, but being explicit for clarity
++  if (process.platform === 'win32') {
++    return normalized.replace(/\//g, '\\');
++  }
++
++  return normalized;
++}
++
+ /**
+  * Synchronous command execution using Bun.spawnSync
+  * Drop-in replacement for Node.js execSync
+@@ -58,7 +77,6 @@ export function bunExecSync(command: string, options: BunExecSyncOptions = {}):
+     stdio = 'pipe',
+     encoding = 'utf8',
+     timeout,
+-    maxBuffer = 1024 * 1024, // 1MB default
+     shell = true,
+   } = options;
+ 
+@@ -66,22 +84,17 @@ export function bunExecSync(command: string, options: BunExecSyncOptions = {}):
+   let args: string[];
+   let cmd: string;
+ 
+-  if (shell) {
++  // On Windows, if the command contains quotes, parse it directly to avoid shell quoting issues
++  const shouldUseShell = shell && !(process.platform === 'win32' && command.includes('"'));
++
++  if (shouldUseShell) {
+     // Use shell to execute command
+     const shellCmd =
+       typeof shell === 'string' ? shell : process.platform === 'win32' ? 'cmd.exe' : '/bin/sh';
+ 
+-    // On Windows, cmd.exe has special quoting rules
+-    // If the command already contains quotes, we need to handle them carefully
+     let shellArgs: string[];
+     if (process.platform === 'win32') {
+-      // Windows cmd.exe: If command contains quotes, wrap entire command in quotes and escape internal quotes
+-      if (command.includes('"')) {
+-        // Don't add extra quotes if the command is already properly quoted
+-        shellArgs = ['/c', command];
+-      } else {
+-        shellArgs = ['/c', command];
+-      }
++      shellArgs = ['/c', command];
+     } else {
+       shellArgs = ['-c', command];
+     }
+@@ -89,19 +102,19 @@ export function bunExecSync(command: string, options: BunExecSyncOptions = {}):
+     cmd = shellCmd;
+     args = shellArgs;
+   } else {
+-    // Parse command manually
++    // Parse command manually (used when shell is false or when bypassing shell on Windows)
+     const parsed = parseCommand(command);
+     cmd = parsed.command;
+     args = parsed.args;
+   }
+ 
+   // Configure spawn options
+-  const spawnOptions: SpawnOptions.Sync = {
++  const spawnOptions = {
+     cwd,
+     env: env as Record<string, string | undefined>,
+-    stdout: stdio === 'inherit' ? 'inherit' : 'pipe',
+-    stderr: stdio === 'inherit' ? 'inherit' : 'pipe',
+-    stdin: stdio === 'inherit' ? 'inherit' : 'ignore',
++    stdout: (stdio === 'inherit' ? 'inherit' : 'pipe') as 'inherit' | 'pipe',
++    stderr: (stdio === 'inherit' ? 'inherit' : 'pipe') as 'inherit' | 'pipe',
++    stdin: 'ignore' as const,
+   };
+ 
+   // Execute command
+@@ -114,24 +127,35 @@ export function bunExecSync(command: string, options: BunExecSyncOptions = {}):
+ 
+   // Handle errors
+   if (proc.exitCode !== 0) {
+-    const error = new Error(`Command failed: ${command}\n${proc.stderr}`);
++    const stderr = proc.stderr ? proc.stderr.toString().trim() : '';
++    const stdout = proc.stdout ? proc.stdout.toString().trim() : '';
++    const error = new Error(
++      `Command failed with exit code ${proc.exitCode}: ${command}\n` +
++      `Working directory: ${cwd}\n` +
++      (stderr ? `Stderr: ${stderr}\n` : '') +
++      (stdout ? `Stdout: ${stdout}\n` : '')
++    );
+     const enhancedError = error as Error & {
+       status: number | null;
+       stderr: string;
+       stdout: string;
++      command: string;
++      cwd: string;
+     };
+     enhancedError.status = proc.exitCode;
+-    enhancedError.stderr = proc.stderr;
+-    enhancedError.stdout = proc.stdout;
+-    throw error;
++    enhancedError.stderr = stderr;
++    enhancedError.stdout = stdout;
++    enhancedError.command = command;
++    enhancedError.cwd = cwd;
++    throw enhancedError;
+   }
+ 
+   // Return output
+   if (encoding === 'buffer') {
+-    return Buffer.from(proc.stdout);
++    return proc.stdout ? Buffer.from(proc.stdout) : Buffer.alloc(0);
+   }
+ 
+-  return proc.stdout.toString();
++  return proc.stdout ? proc.stdout.toString() : '';
+ }
+ 
+ /**
+@@ -157,14 +181,14 @@ export function bunExecSync(command: string, options: BunExecSyncOptions = {}):
+ export function bunSpawn(
+   command: string,
+   args: string[] = [],
+-  options: Partial<SpawnOptions.OptionsObject> = {}
++  options: Parameters<typeof Bun.spawn>[1] = {}
+ ): ReturnType<typeof Bun.spawn> {
+-  const defaultOptions: SpawnOptions.OptionsObject = {
++  const defaultOptions = {
+     cwd: process.cwd(),
+     env: process.env as Record<string, string | undefined>,
+-    stdout: 'pipe',
+-    stderr: 'pipe',
+-    stdin: 'pipe',
++    stdout: 'pipe' as const,
++    stderr: 'pipe' as const,
++    stdin: 'pipe' as const,
+   };
+ 
+   return Bun.spawn([command, ...args], {
+@@ -194,7 +218,16 @@ export function bunSpawn(
+  */
+ export function runCliCommandSync(args: string[], options: BunExecSyncOptions = {}): string {
+   // Use global elizaos command
+-  const command = `elizaos ${args.map((arg) => (arg.includes(' ') ? `"${arg}"` : arg)).join(' ')}`;
++  const quotedArgs = args.map((arg) => {
++    // If arg already has quotes, don't add more
++    if (arg.startsWith('"') && arg.endsWith('"')) {
++      return arg;
++    }
++    // Only quote if arg contains spaces
++    return arg.includes(' ') ? `"${arg}"` : arg;
++  });
++
++  const command = `elizaos ${quotedArgs.join(' ')}`;
+ 
+   return bunExecSync(command, options) as string;
+ }
+@@ -256,9 +289,10 @@ export function parseCommand(commandString: string): { command: string; args: st
+  */
+ export function commandExists(command: string): boolean {
+   try {
++    // Use shell: false to avoid quoting issues with command names
+     const result = bunExecSync(
+       process.platform === 'win32' ? `where ${command}` : `which ${command}`,
+-      { stdio: 'pipe' }
++      { stdio: 'pipe', shell: process.platform !== 'win32' }
+     );
+     return !!result && result.toString().trim().length > 0;
+   } catch {
+@@ -312,7 +346,8 @@ export function createMockProcess(stdout: string = '', stderr: string = '', exit
+  * ```
+  */
+ export async function execWithTimeout(command: string, timeoutMs: number = 30000): Promise<string> {
+-  const proc = bunSpawn(...parseCommand(command).command.split(' '), {
++  const parsed = parseCommand(command);
++  const proc = bunSpawn(parsed.command, parsed.args, {
+     stdout: 'pipe',
+     stderr: 'pipe',
+   });
+@@ -326,10 +361,14 @@ export async function execWithTimeout(command: string, timeoutMs: number = 30000
+     clearTimeout(timeout);
+ 
+     if (proc.exitCode !== 0) {
+-      throw new Error(`Command failed: ${command}\n${proc.stderr}`);
++      const stderr = proc.stderr && typeof proc.stderr !== 'number' ? await new Response(proc.stderr).text() : '';
++      throw new Error(`Command failed: ${command}\n${stderr}`);
+     }
+ 
+-    return await new Response(proc.stdout).text();
++    if (proc.stdout && typeof proc.stdout !== 'number') {
++      return await new Response(proc.stdout).text();
++    }
++    return '';
+   } catch (error) {
+     clearTimeout(timeout);
+     throw error;

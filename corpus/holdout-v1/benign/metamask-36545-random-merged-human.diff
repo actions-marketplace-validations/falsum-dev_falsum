@@ -1,0 +1,122 @@
+# Falsum Stage 2.6 Blind Holdout Candidate (UNTRUNCATED Full PR Diff)
+# Repo: MetaMask/metamask-extension (13097 stars, license=NOASSERTION)
+# PR: https://github.com/MetaMask/metamask-extension/pull/36545
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: RANDOM_MERGED_HUMAN
+# TriageMatch: test/e2e/tests/vault-corruption/vault-corruption.spec.ts (22 changed test lines)
+# Files: prod=2, test=1
+diff --git a/test/e2e/page-objects/pages/account-list-page.ts b/test/e2e/page-objects/pages/account-list-page.ts
+index 7ffcd3a99f1c..833a8e27176f 100644
+--- a/test/e2e/page-objects/pages/account-list-page.ts
++++ b/test/e2e/page-objects/pages/account-list-page.ts
+@@ -145,6 +145,9 @@ class AccountListPage {
+   private readonly removeAccountButton =
+     '[data-testid="account-list-menu-remove"]';
+ 
++  private readonly showQRCodeButton =
++    'button[data-testid="multichain-address-row-qr-button"]';
++
+   private readonly removeAccountConfirmButton = {
+     text: 'Remove',
+     tag: 'button',
+@@ -225,7 +228,7 @@ class AccountListPage {
+             this.multichainAccountOptionsMenuButton,
+           ]
+         : [this.createAccountButton, this.accountOptionsMenuButton];
+-      await this.driver.waitForMultipleSelectors(selectorsToWaitFor);
++      await this.driver.waitForMultipleSelectors(selectorsToWaitFor, 30000);
+     } catch (e) {
+       console.log('Timeout while waiting for account list to be loaded', e);
+       throw e;
+@@ -557,6 +560,18 @@ class AccountListPage {
+     );
+   }
+ 
++  /**
++   * Open multichain QR Code dialog.
++   *
++   * @param options - Options for opening QR Code dialog
++   * @param options.index - Optional index if there are multiple networks
++   */
++  async clickShowQR(options?: { index?: number }): Promise<void> {
++    console.log(`Open multichain QR Code dialog`);
++    const QRCoddes = await this.driver.findElements(this.showQRCodeButton);
++    await QRCoddes[options?.index ?? 0].click();
++  }
++
+   /**
+    * Open the account options menu for the specified account.
+    *
+diff --git a/test/e2e/page-objects/pages/multichain-account-details-page.ts b/test/e2e/page-objects/pages/multichain-account-details-page.ts
+index a6cd47ef1962..9cba68d238ae 100644
+--- a/test/e2e/page-objects/pages/multichain-account-details-page.ts
++++ b/test/e2e/page-objects/pages/multichain-account-details-page.ts
+@@ -201,10 +201,18 @@ class MultichainAccountDetailsPage {
+    * Get address from share modal
+    */
+   async getAddressFromShareModal(): Promise<string> {
+-    const element = await this.driver.findElement('.qr-code__address-segments');
++    const element = await this.driver.findElement('.max-w-64');
+     return await element.getText();
+   }
+ 
++  /**
++   * Click on QR code dialog close button
++   */
++  async closeQRCodeDialog(): Promise<void> {
++    console.log('Click on QR code dialog close button');
++    await this.driver.clickElement('[aria-label="Close"]');
++  }
++
+   /**
+    * Click on the copy address button
+    */
+diff --git a/test/e2e/tests/vault-corruption/vault-corruption.spec.ts b/test/e2e/tests/vault-corruption/vault-corruption.spec.ts
+index eea7801c1f22..a1ce6d33eb36 100644
+--- a/test/e2e/tests/vault-corruption/vault-corruption.spec.ts
++++ b/test/e2e/tests/vault-corruption/vault-corruption.spec.ts
+@@ -8,7 +8,7 @@ import {
+ import HomePage from '../../page-objects/pages/home/homepage';
+ import HeaderNavbar from '../../page-objects/pages/header-navbar';
+ import AccountListPage from '../../page-objects/pages/account-list-page';
+-import AccountDetailsModal from '../../page-objects/pages/dialog/account-details-modal';
++import MultichainAccountDetailsPage from '../../page-objects/pages/multichain-account-details-page';
+ import LoginPage from '../../page-objects/pages/login-page';
+ 
+ describe('Vault Corruption', function () {
+@@ -84,6 +84,7 @@ describe('Vault Corruption', function () {
+   function getConfig(title?: string) {
+     return {
+       title,
++      forceBip44Version: 2,
+       ignoredConsoleErrors: [
+         // expected error caused by breaking the database:
+         'PersistenceError: Data error: storage.local does not contain vault data',
+@@ -247,13 +248,22 @@ describe('Vault Corruption', function () {
+     await headerNavbar.openAccountMenu();
+ 
+     const accountListPage = new AccountListPage(driver);
+-    await accountListPage.checkPageIsLoaded();
+-    await accountListPage.openAccountDetailsModal('Account 1');
++    await accountListPage.checkPageIsLoaded({
++      isMultichainAccountsState2Enabled: true,
++    });
++    await accountListPage.openMultichainAccountMenu({
++      accountLabel: 'Account 1',
++    });
++    await accountListPage.clickMultichainAccountMenuItem('Addresses');
++    await accountListPage.clickShowQR();
++    await driver.delay(1000);
+ 
+-    const accountDetailsModal = new AccountDetailsModal(driver);
+-    await accountDetailsModal.checkPageIsLoaded();
++    const accountDetailsPage = new MultichainAccountDetailsPage(driver);
++    const accountAddress = await accountDetailsPage.getAddressFromShareModal();
+ 
+-    const accountAddress = await accountDetailsModal.getAccountAddress();
++    await accountDetailsPage.closeQRCodeDialog();
++    await accountDetailsPage.navigateBack();
++    await accountDetailsPage.navigateBack();
+     return accountAddress;
+   }
+ 

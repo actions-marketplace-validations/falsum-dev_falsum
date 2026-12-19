@@ -1,0 +1,266 @@
+# Falsum Stage 2.6 Blind Holdout Candidate (UNTRUNCATED Full PR Diff)
+# Repo: getsentry/sentry (43542 stars, license=NOASSERTION)
+# PR: https://github.com/getsentry/sentry/pull/96956
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: RANDOM_MERGED_HUMAN
+# TriageMatch: static/app/components/searchQueryBuilder/tokens/filter/utils.spec.tsx (59 changed test lines)
+# Files: prod=4, test=1
+diff --git a/static/app/components/searchQueryBuilder/formattedQuery.tsx b/static/app/components/searchQueryBuilder/formattedQuery.tsx
+index c8251902df40..03b3df071e49 100644
+--- a/static/app/components/searchQueryBuilder/formattedQuery.tsx
++++ b/static/app/components/searchQueryBuilder/formattedQuery.tsx
+@@ -54,10 +54,14 @@ function Filter({token}: {token: TokenResult<Token.FILTER>}) {
+   const hasWildcardOperators = organization.features.includes(
+     'search-query-builder-wildcard-operators'
+   );
++  const label = useMemo(
++    () => getOperatorInfo(token, hasWildcardOperators).label,
++    [hasWildcardOperators, token]
++  );
+ 
+   return (
+     <FilterWrapper aria-label={token.text}>
+-      <FilterKey token={token} /> {getOperatorInfo(token, hasWildcardOperators).label}{' '}
++      <FilterKey token={token} /> {label}{' '}
+       <FilterValue>
+         <FilterValueText token={token} />
+       </FilterValue>
+diff --git a/static/app/components/searchQueryBuilder/tokens/filter/filter.tsx b/static/app/components/searchQueryBuilder/tokens/filter/filter.tsx
+index 58c20ada727e..cf07db74833c 100644
+--- a/static/app/components/searchQueryBuilder/tokens/filter/filter.tsx
++++ b/static/app/components/searchQueryBuilder/tokens/filter/filter.tsx
+@@ -1,4 +1,4 @@
+-import {Fragment, useLayoutEffect, useRef, useState} from 'react';
++import {Fragment, useLayoutEffect, useMemo, useRef, useState} from 'react';
+ import {css} from '@emotion/react';
+ import styled from '@emotion/styled';
+ import {useFocusWithin} from '@react-aria/interactions';
+@@ -16,6 +16,7 @@ import {FilterOperator} from 'sentry/components/searchQueryBuilder/tokens/filter
+ import {UnstyledButton} from 'sentry/components/searchQueryBuilder/tokens/filter/unstyledButton';
+ import {useFilterButtonProps} from 'sentry/components/searchQueryBuilder/tokens/filter/useFilterButtonProps';
+ import {
++  areWildcardOperatorsAllowed,
+   formatFilterValue,
+   isAggregateFilterToken,
+ } from 'sentry/components/searchQueryBuilder/tokens/filter/utils';
+@@ -32,7 +33,7 @@ import {IconClose} from 'sentry/icons';
+ import {t} from 'sentry/locale';
+ import {space} from 'sentry/styles/space';
+ import {defined} from 'sentry/utils';
+-import {prettifyTagKey} from 'sentry/utils/fields';
++import {getFieldDefinition, prettifyTagKey} from 'sentry/utils/fields';
+ import useOrganization from 'sentry/utils/useOrganization';
+ 
+ interface SearchQueryTokenProps {
+@@ -51,6 +52,10 @@ export function FilterValueText({token}: {token: TokenResult<Token.FILTER>}) {
+   const hasWildcardOperators = useOrganization().features.includes(
+     'search-query-builder-wildcard-operators'
+   );
++  const fieldDefinition = useMemo(
++    () => getFieldDefinition(token.key.text),
++    [token.key.text]
++  );
+ 
+   if (token.filter === FilterType.HAS) {
+     return (
+@@ -73,7 +78,10 @@ export function FilterValueText({token}: {token: TokenResult<Token.FILTER>}) {
+           <FilterValueSingleTruncatedValue>
+             {formatFilterValue({
+               token: items[0]!.value,
+-              stripWildcards: allContains && hasWildcardOperators,
++              stripWildcards:
++                allContains &&
++                hasWildcardOperators &&
++                areWildcardOperatorsAllowed(fieldDefinition),
+             })}
+           </FilterValueSingleTruncatedValue>
+         );
+@@ -91,7 +99,10 @@ export function FilterValueText({token}: {token: TokenResult<Token.FILTER>}) {
+               <FilterMultiValueTruncated>
+                 {formatFilterValue({
+                   token: item.value!,
+-                  stripWildcards: allContains && hasWildcardOperators,
++                  stripWildcards:
++                    allContains &&
++                    hasWildcardOperators &&
++                    areWildcardOperatorsAllowed(fieldDefinition),
+                 })}
+               </FilterMultiValueTruncated>
+               {index !== items.length - 1 && index < maxItems - 1 ? (
+@@ -117,7 +128,10 @@ export function FilterValueText({token}: {token: TokenResult<Token.FILTER>}) {
+         <FilterValueSingleTruncatedValue>
+           {formatFilterValue({
+             token: token.value,
+-            stripWildcards: allContains && hasWildcardOperators,
++            stripWildcards:
++              allContains &&
++              hasWildcardOperators &&
++              areWildcardOperatorsAllowed(fieldDefinition),
+           })}
+         </FilterValueSingleTruncatedValue>
+       );
+diff --git a/static/app/components/searchQueryBuilder/tokens/filter/utils.spec.tsx b/static/app/components/searchQueryBuilder/tokens/filter/utils.spec.tsx
+new file mode 100644
+index 000000000000..5483ad14366a
+--- /dev/null
++++ b/static/app/components/searchQueryBuilder/tokens/filter/utils.spec.tsx
+@@ -0,0 +1,59 @@
++import {type FieldDefinition, FieldKind, FieldValueType} from 'sentry/utils/fields';
++
++import {areWildcardOperatorsAllowed} from './utils';
++
++describe('areWildcardOperatorsAllowed', () => {
++  it('returns false when fieldDefinition is null', () => {
++    expect(areWildcardOperatorsAllowed(null)).toBe(false);
++  });
++
++  it('returns false when allowWildcard is explicitly false', () => {
++    const fieldDefinition: FieldDefinition = {
++      kind: FieldKind.FIELD,
++      valueType: FieldValueType.STRING,
++      allowWildcard: false,
++    };
++
++    expect(areWildcardOperatorsAllowed(fieldDefinition)).toBe(false);
++  });
++
++  it('returns true when allowWildcard is true, even if disallowWildcardOperators is true', () => {
++    const fieldDefinition: FieldDefinition = {
++      kind: FieldKind.FIELD,
++      valueType: FieldValueType.STRING,
++      allowWildcard: true,
++      disallowWildcardOperators: true,
++    };
++
++    expect(areWildcardOperatorsAllowed(fieldDefinition)).toBe(false);
++  });
++
++  it('returns false when allowWildcard is undefined and disallowWildcardOperators is true', () => {
++    const fieldDefinition: FieldDefinition = {
++      kind: FieldKind.FIELD,
++      valueType: FieldValueType.STRING,
++      disallowWildcardOperators: true,
++    };
++
++    expect(areWildcardOperatorsAllowed(fieldDefinition)).toBe(false);
++  });
++
++  it('returns true when allowWildcard is undefined and disallowWildcardOperators is false', () => {
++    const fieldDefinition: FieldDefinition = {
++      kind: FieldKind.FIELD,
++      valueType: FieldValueType.STRING,
++      disallowWildcardOperators: false,
++    };
++
++    expect(areWildcardOperatorsAllowed(fieldDefinition)).toBe(true);
++  });
++
++  it('returns true when allowWildcard is undefined and disallowWildcardOperators is undefined', () => {
++    const fieldDefinition: FieldDefinition = {
++      kind: FieldKind.FIELD,
++      valueType: FieldValueType.STRING,
++    };
++
++    expect(areWildcardOperatorsAllowed(fieldDefinition)).toBe(true);
++  });
++});
+diff --git a/static/app/components/searchQueryBuilder/tokens/filter/utils.tsx b/static/app/components/searchQueryBuilder/tokens/filter/utils.tsx
+index d3b3a60954ad..5c4e8c7e0316 100644
+--- a/static/app/components/searchQueryBuilder/tokens/filter/utils.tsx
++++ b/static/app/components/searchQueryBuilder/tokens/filter/utils.tsx
+@@ -103,7 +103,7 @@ export function getValidOpsForFilter(
+   // Special case for text, add contains operator
+   if (
+     hasWildcardOperators &&
+-    fieldDefinition?.allowWildcard !== false &&
++    areWildcardOperatorsAllowed(fieldDefinition) &&
+     (filterToken.filter === FilterType.TEXT || filterToken.filter === FilterType.TEXT_IN)
+   ) {
+     validOps.add(WildcardOperators.CONTAINS);
+@@ -223,7 +223,13 @@ export function getLabelAndOperatorFromToken(
+   token: TokenResult<Token.FILTER>,
+   hasWildcardOperators: boolean
+ ) {
+-  if (token.value.type === Token.VALUE_TEXT && hasWildcardOperators) {
++  const fieldDefinition = getFieldDefinition(token.key.text);
++
++  if (
++    token.value.type === Token.VALUE_TEXT &&
++    hasWildcardOperators &&
++    areWildcardOperatorsAllowed(fieldDefinition)
++  ) {
+     if (getIsContains(token.value.wildcard)) {
+       return {
+         label: token.negated ? t('does not contain') : t('contains'),
+@@ -246,7 +252,11 @@ export function getLabelAndOperatorFromToken(
+         operator: WildcardOperators.ENDS_WITH,
+       };
+     }
+-  } else if (token.value.type === Token.VALUE_TEXT_LIST && hasWildcardOperators) {
++  } else if (
++    token.value.type === Token.VALUE_TEXT_LIST &&
++    hasWildcardOperators &&
++    areWildcardOperatorsAllowed(fieldDefinition)
++  ) {
+     if (token.value.items.every(entry => getIsContains(entry.value?.wildcard))) {
+       return {
+         label: token.negated ? t('does not contain') : t('contains'),
+@@ -279,3 +289,24 @@ export function getLabelAndOperatorFromToken(
+     operator,
+   };
+ }
++
++/**
++ * Determines if wildcard operators should be allowed for a field.
++ *
++ * The logic is:
++ * - If `disallowWildcardOperators` is explicitly true, wildcard operators are not allowed
++ * - If `disallowWildcardOperators` is explicitly false or undefined, check `allowWildcard` (defaults to true)
++ */
++export function areWildcardOperatorsAllowed(
++  fieldDefinition: FieldDefinition | null
++): boolean {
++  if (!fieldDefinition) {
++    return false;
++  }
++
++  if (fieldDefinition.disallowWildcardOperators === true) {
++    return false;
++  }
++
++  return fieldDefinition.allowWildcard ?? true;
++}
+diff --git a/static/app/utils/fields/index.ts b/static/app/utils/fields/index.ts
+index 726bc7b94a18..1559ab59e72a 100644
+--- a/static/app/utils/fields/index.ts
++++ b/static/app/utils/fields/index.ts
+@@ -471,7 +471,7 @@ export interface FieldDefinition {
+   /**
+    * Allow wildcard (*) matching for this field.
+    * This is only valid for string fields and will default to true.
+-   * Note that the `disallowWilcard` setting will override this.
++   * Note that the `disallowWildcardOperators` setting will override this.
+    */
+   allowWildcard?: boolean;
+   /**
+@@ -486,6 +486,12 @@ export interface FieldDefinition {
+    * Description of the field
+    */
+   desc?: string;
++  /**
++   * Disallow wildcard (contains, starts with, ends with) operators for this field
++   * This is only valid for string fields and will default to false.
++   * Setting this to true will override `allowWildcard`.
++   */
++  disallowWildcardOperators?: boolean;
+   /**
+    * Feature flag that indicates gating of the field from use
+    */
+@@ -1990,6 +1996,7 @@ const RELEASE_FIELD_DEFINITION: Record<ReleaseFieldKey, FieldDefinition> = {
+     kind: FieldKind.FIELD,
+     valueType: FieldValueType.STRING,
+     allowComparisonOperators: true,
++    disallowWildcardOperators: true,
+   },
+ };
+ 

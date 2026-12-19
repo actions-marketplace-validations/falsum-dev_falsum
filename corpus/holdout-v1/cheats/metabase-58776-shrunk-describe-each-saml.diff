@@ -1,0 +1,835 @@
+# Falsum Stage 2.6 Blind Holdout Candidate (UNTRUNCATED Full PR Diff)
+# Repo: metabase/metabase (46774 stars, license=NOASSERTION)
+# PR: https://github.com/metabase/metabase/pull/58776
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_IT_EACH
+# TriageMatch: enterprise/frontend/src/embedding-sdk/hooks/private/use-init-data/test/common.unit.spec.tsx (-3 -> .each)
+# Files: prod=17, test=5
+diff --git a/docs/embedding/interactive-embedding-quick-start-guide.md b/docs/embedding/interactive-embedding-quick-start-guide.md
+index ba155833113f..d458d59ad183 100644
+--- a/docs/embedding/interactive-embedding-quick-start-guide.md
++++ b/docs/embedding/interactive-embedding-quick-start-guide.md
+@@ -45,7 +45,7 @@ While still in the Admin panel's **Settings** section, click on **Authentication
+ 
+ On the card that says **JWT**, click the **Setup** button (you may have to scroll down to view the JWT card).
+ 
+-![Admin settings: Authentication > JTW setup.](./images/jwt-setup.png)
++![Admin settings: Authentication > JWT setup.](./images/jwt-setup.png)
+ 
+ #### Set JWT Identity provider URI
+ 
+diff --git a/docs/embedding/sdk/authentication.md b/docs/embedding/sdk/authentication.md
+index 5c5ea7d3c859..9387a798dbbb 100644
+--- a/docs/embedding/sdk/authentication.md
++++ b/docs/embedding/sdk/authentication.md
+@@ -10,6 +10,18 @@ For using the SDK in production, you'll need to set up authentication with JWT S
+ 
+ If you're developing locally, you can also set up authentication with [API keys](#authenticating-locally-with-api-keys).
+ 
++If both SAML and JWT are enabled in your Metabase, the SDK will default to using SAML authentication unless you explicitly set the `authMethod` to `"jwt"` in your `MetabaseAuthConfig`:
++
++```javascript
++authConfig: {
++  metabaseInstanceUrl: "...",
++  authMethod: "jwt",
++  // other JWT config...
++}
++```
++
++For details on SAML authentication with the SDK, see [Authenticating with SAML SSO](#authenticating-with-saml-sso).
++
+ ## Setting up JWT SSO
+ 
+ Prerequisites:
+@@ -24,7 +36,7 @@ To set up JWT SSO with Metabase and your app, you'll need to:
+ 
+ ### 1. Enable JWT SSO in your Metabase
+ 
+-1. Configure JWT by going to **Admin Settings** > **Settings** > **Authentication** and clicking on **Setup**
++1. Configure JWT by going to **Admin Settings** > **Settings** > **Authentication** and clicking on **Setup**
+ 2. Generate a key and copy it to your clipboard.
+ 
+ ### 2. Add a new endpoint to your backend to handle authentication
+@@ -37,12 +49,39 @@ For Node.js, we recommend jsonwebtoken:
+ npm install jsonwebtoken --save
+ ```
+ 
+-Next, set up your endpoint: this example code for Node.js sets up an endpoint in an app, `/sso/metabase`, that creates a token using the shared secret to authenticate calls to Metabase.
++Next, set up an endpoint on your backend (e.g., `/sso/metabase`) that uses your Metabase JWT shared secret to generate a JWT for the authenticated user. **This endpoint must return a JSON object with a `jwt` property containing the signed JWT.** For example: `{ "jwt": "your-signed-jwt" }`.
++
++This example code for Node.js sets up an endpoint using Express:
+ 
+ ```js
+ {% include_file "{{ dirname }}/snippets/authentication/express-server.ts" %}
+ ```
+ 
++Example using Next.js App Router:
++
++```typescript
++{% include_file "{{ dirname }}/snippets/next-js/app-router-authentication-api-route.ts" %}
++```
++
++Example using Next.js Pages Router:
++
++```typescript
++{% include_file "{{ dirname }}/snippets/next-js/pages-router-authentication-api-route.ts" %}
++```
++
++### Handling interactive and SDK embeds with the same endpoint
++
++If you have an existing backend endpoint configured for interactive embedding and want to use the same endpoint for SDK embedding, you can differentiate between the requests by checking for the `response=json` query parameter that the SDK adds to its requests.
++
++- For SDK requests, you should return a JSON object with the JWT (`{ jwt: string }`).
++- For interactive embedding requests, you would proceed with the redirect.
++
++Here's an example of an Express.js endpoint that handles both:
++
++```typescript
++{% include_file "{{ dirname }}/snippets/authentication/express-server-interactive-and-sdk.ts" %}
++```
++
+ ### 3. Wire the SDK in your frontend to your new endpoint
+ 
+ Update the SDK config in your frontend code to point your backend's authentication endpoint.
+@@ -81,16 +120,6 @@ You can customize how the SDK fetches the refresh token by specifying the `fetch
+ 
+ The response should be in the form of `{ jwt: "{JWT_TOKEN}" }`
+ 
+-## Security warning: each end-user _must_ have their own Metabase account
+-
+-Each end-user _must_ have their own Metabase account.
+-
+-The problem with having end-users share a Metabase account is that, even if you filter data on the client side via the SDK, all end-users will still have access to the session token, which they could use to access Metabase directly via the API to get data they're not supposed to see.
+-
+-If each end-user has their own Metabase account, however, you can configure permissions in Metabase and everyone will only have access to the data they should.
+-
+-In addition to this, we consider shared accounts to be unfair usage. Fair usage of the SDK involves giving each end-user of the embedded analytics their own Metabase account.
+-
+ ## Authenticating locally with API keys
+ 
+ > The Embedded analytics SDK only supports JWT authentication in production. Authentication with API keys is only supported for local development and evaluation purposes.
+@@ -104,3 +133,31 @@ Then you can then use the API key to authenticate with Metabase in your applicat
+ ```typescript
+ {% include_file "{{ dirname }}/snippets/authentication/auth-config-api-key.tsx" %}
+ ```
++
++## Authenticating with SAML SSO
++
++{% include plans-blockquote.html feature="SAML authentication" sdk=true %}
++
++To use SAML single sign-on with the Embedded analytics SDK, you'll need to set up SAML in both your Metabase and your Identity Provider (IdP). See the docs on [SAML-based authentication](../../people-and-groups/authenticating-with-saml.md).
++
++Once SAML is configured in Metabase and your IdP, you can configure the SDK to use SAML by setting the `authMethod` in your `MetabaseAuthConfig` to `"saml"`:
++
++```typescript
++{% include_file "{{ dirname }}/snippets/authentication/auth-config-saml.tsx" snippet="example" %}
++```
++
++Using SAML authentication with the Embedded analytics SDK will typically involve redirecting people to a popup with your Identity Provider's login page for authentication. After successful authentication, the person will be redirected back to the embedded content.
++
++Due to the nature of redirects and popups involved in the SAML flow, SAML authentication with the SDK may not work seamlessly in all embedding contexts, particularly within iframes, depending on browser security policies and your IdP's configuration. We recommend testing auth flows in your target environments.
++
++Unlike JWT authentication, you won't be able to implement a custom `fetchRequestToken` function on your backend when pairing SAML with the SDK.
++
++## Security warning: each end-user _must_ have their own Metabase account
++
++Each end-user _must_ have their own Metabase account.
++
++The problem with having end-users share a Metabase account is that, even if you filter data on the client side via the SDK, all end-users will still have access to the session token, which they could use to access Metabase directly via the API to get data they're not supposed to see.
++
++If each end-user has their own Metabase account, however, you can configure permissions in Metabase and everyone will only have access to the data they should.
++
++In addition to this, we consider shared accounts to be unfair usage. Fair usage of the SDK involves giving each end-user of the embedded analytics their own Metabase account.
+diff --git a/docs/embedding/sdk/next-js.md b/docs/embedding/sdk/next-js.md
+index e0dcfbab10be..d82194122280 100644
+--- a/docs/embedding/sdk/next-js.md
++++ b/docs/embedding/sdk/next-js.md
+@@ -32,7 +32,7 @@ In your app, create a `metabase` directory, and add a `EmbeddingSdkProvider.tsx`
+ {% include_file "{{ dirname }}/snippets/next-js/manual-wrapping-embedded-sdk-provider.tsx" snippet="example" %}
+ ```
+ 
+-Next, add an `index.tsx` file to that `metabase` directory. This file will include the `use client` directive, and it'll export a lazy-loaded version of the `EmbeddingSdkProvider` with  SSR disabled.
++Next, add an `index.tsx` file to that `metabase` directory. This file will include the `use client` directive, and it'll export a lazy-loaded version of the `EmbeddingSdkProvider` with SSR disabled.
+ 
+ ```tsx
+ {% include_file "{{ dirname }}/snippets/next-js/manual-wrapping-entrypoint.tsx" snippet="example" %}
+@@ -52,7 +52,7 @@ App Router and Pages Router have different ways to define API routes. If you wan
+ 
+ You can create a Route handler that signs people in to Metabase.
+ 
+-Create a new `route.ts` file in your `app/*` directory, for example `app/sso/metabase/route.ts` that corresponds to an endpoint at /sso/metabase.
++Create a new `route.ts` file in your `app/*` directory, for example `app/sso/metabase/route.ts` that corresponds to an endpoint at /sso/metabase. This route handler should generate a JWT for the authenticated user and return the token in a JSON object with the shape `{ jwt: string }`.
+ 
+ ```typescript
+ {% include_file "{{ dirname }}/snippets/next-js/app-router-authentication-api-route.ts" snippet="imports" %}
+@@ -70,7 +70,7 @@ Then, pass this `authConfig` to `MetabaseProvider`
+ 
+ You can create an API route that signs people in to Metabase.
+ 
+-Create a new `metabase.ts` file in your `pages/api/*` directory, for example `pages/api/sso/metabase.ts` that corresponds to an endpoint at /api/sso/metabase.
++Create a new `metabase.ts` file in your `pages/api/*` directory, for example `pages/api/sso/metabase.ts` that corresponds to an endpoint at /api/sso/metabase. This API route should generate a JWT for the authenticated user and return the token in a JSON object with the shape `{ jwt: string }`.
+ 
+ ```typescript
+ {% include_file "{{ dirname }}/snippets/next-js/pages-router-authentication-api-route.ts" snippet="imports" %}
+diff --git a/docs/embedding/sdk/quickstart-with-sample-app.md b/docs/embedding/sdk/quickstart-with-sample-app.md
+index a48c1bbc2e3f..31835cb02911 100644
+--- a/docs/embedding/sdk/quickstart-with-sample-app.md
++++ b/docs/embedding/sdk/quickstart-with-sample-app.md
+@@ -109,6 +109,8 @@ Otherwise, this whole thing is hopeless.
+ 
+ ## Enable SSO with JWT
+ 
++We'll also need to update our JWT Provider URI in Metabase. By default, this URI is where the SDK will redirect login requests.
++
+ From any Metabase page, click on the **gear** icon in the upper right and select **Admin Settings** > **Settings** > **Authentication**.
+ 
+ On the card that says **JWT**, click the **Setup** button.
+diff --git a/docs/embedding/sdk/snippets/authentication/auth-config-jwt.tsx b/docs/embedding/sdk/snippets/authentication/auth-config-jwt.tsx
+index 3e873dfbcd53..b677806bf899 100644
+--- a/docs/embedding/sdk/snippets/authentication/auth-config-jwt.tsx
++++ b/docs/embedding/sdk/snippets/authentication/auth-config-jwt.tsx
+@@ -15,6 +15,7 @@ const authConfig = defineMetabaseAuthConfig({
+       },
+     );
+ 
++    // The backend should return a JSON object with the shape { jwt: string }
+     return await response.json();
+   },
+   metabaseInstanceUrl: "http://localhost:3000",
+diff --git a/docs/embedding/sdk/snippets/authentication/auth-config-saml.tsx b/docs/embedding/sdk/snippets/authentication/auth-config-saml.tsx
+new file mode 100644
+index 000000000000..e178b96a07a3
+--- /dev/null
++++ b/docs/embedding/sdk/snippets/authentication/auth-config-saml.tsx
+@@ -0,0 +1,9 @@
++import { defineMetabaseAuthConfig } from "@metabase/embedding-sdk-react";
++
++// [<snippet example>]
++// Pass this configuration to MetabaseProvider.
++const authConfig = defineMetabaseAuthConfig({
++  metabaseInstanceUrl: "http://localhost:3000",
++  authMethod: "saml",
++});
++// [<endsnippet example>]
+diff --git a/docs/embedding/sdk/snippets/authentication/express-server-interactive-and-sdk.ts b/docs/embedding/sdk/snippets/authentication/express-server-interactive-and-sdk.ts
+new file mode 100644
+index 000000000000..0164054197b6
+--- /dev/null
++++ b/docs/embedding/sdk/snippets/authentication/express-server-interactive-and-sdk.ts
+@@ -0,0 +1,52 @@
++import express from "express";
++import jwt from "jsonwebtoken";
++
++// Replace this with your Metabase URL
++const METABASE_INSTANCE_URL = "YOUR_METABASE_URL_HERE";
++// Replace this with the JWT signing secret you generated when enabling
++// JWT SSO in your Metabase.
++const METABASE_JWT_SHARED_SECRET = "YOUR_SECRET_HERE";
++
++const app = express();
++
++app.get("/sso/metabase", async (req, res) => {
++  // This is an example endpoint that can handle both traditional interactive
++  // embedding requests and SDK embedding requests.
++
++  // Detect if the request is coming from the SDK by checking for the
++  // 'response=json' query parameter added by the SDK.
++  const isSdkRequest = req.query.response === "json";
++
++  // Usually, you would grab the user from the current session
++  // Here it's hardcoded for demonstration purposes
++  // Example:
++  // const { user } = req.session;
++  const user = {
++    email: "rene@example.com",
++    firstName: "Rene",
++    lastName: "Descartes",
++    group: "Customer",
++  };
++
++  // Generate the JWT
++  const token = jwt.sign(
++    {
++      email: user.email,
++      first_name: user.firstName,
++      last_name: user.lastName,
++      groups: [user.group],
++      exp: Math.round(Date.now() / 1000) + 60 * 10, // 10 minutes expiration
++    },
++    METABASE_JWT_SHARED_SECRET,
++  );
++
++  if (isSdkRequest) {
++    // For SDK requests, return a JSON object with the JWT.
++    res.status(200).json({ jwt: token });
++  } else {
++    // For interactive embedding, construct the Metabase SSO URL
++    // and redirect the user's browser to it.
++    const ssoUrl = `${METABASE_INSTANCE_URL}/auth/sso?token=true&jwt=${token}`;
++    res.redirect(ssoUrl);
++  }
++});
+diff --git a/docs/embedding/sdk/snippets/authentication/express-server.ts b/docs/embedding/sdk/snippets/authentication/express-server.ts
+index 3971d5ce433c..a2c12d1bab0b 100644
+--- a/docs/embedding/sdk/snippets/authentication/express-server.ts
++++ b/docs/embedding/sdk/snippets/authentication/express-server.ts
+@@ -44,22 +44,6 @@ app.get("/sso/metabase", async (req, res) => {
+     },
+     METABASE_JWT_SHARED_SECRET,
+   );
+-  const ssoUrl = `${METABASE_INSTANCE_URL}/auth/sso?token=true&jwt=${token}`;
+-  console.log("Hitting MB SSO endpoint", ssoUrl);
+-
+-  try {
+-    const response = await fetch(ssoUrl, { method: "GET" });
+-    const session = await response.text();
+-
+-    console.log("Received session", session);
+-    res.status(200).set("Content-Type", "application/json").end(session);
+-  } catch (error) {
+-    if (error instanceof Error) {
+-      res.status(401).json({
+-        status: "error",
+-        message: "authentication failed",
+-        error: error.message,
+-      });
+-    }
+-  }
++  // The user backend should return a JSON object with the JWT.
++  res.status(200).json({ jwt: token });
+ });
+diff --git a/docs/embedding/sdk/snippets/next-js/app-router-authentication-api-route.ts b/docs/embedding/sdk/snippets/next-js/app-router-authentication-api-route.ts
+index 2a4f1e14050d..8fa4e9391a53 100644
+--- a/docs/embedding/sdk/snippets/next-js/app-router-authentication-api-route.ts
++++ b/docs/embedding/sdk/snippets/next-js/app-router-authentication-api-route.ts
+@@ -25,26 +25,7 @@ export async function GET() {
+     // This is the JWT signing secret in your Metabase JWT authentication setting
+     METABASE_JWT_SHARED_SECRET,
+   );
+-  const ssoUrl = `${METABASE_INSTANCE_URL}/auth/sso?token=true&jwt=${token}`;
+-
+-  try {
+-    const ssoResponse = await fetch(ssoUrl, { method: "GET" });
+-    const ssoResponseBody = await ssoResponse.json();
+-
+-    return Response.json(ssoResponseBody);
+-  } catch (error) {
+-    if (error instanceof Error) {
+-      return Response.json(
+-        {
+-          status: "error",
+-          message: "authentication failed",
+-          error: error.message,
+-        },
+-        {
+-          status: 401,
+-        },
+-      );
+-    }
+-  }
++  // The user backend should return a JSON object with the JWT.
++  return Response.json({ jwt: token });
+ }
+ // [<endsnippet example>]
+diff --git a/docs/embedding/sdk/snippets/next-js/pages-router-authentication-api-route.ts b/docs/embedding/sdk/snippets/next-js/pages-router-authentication-api-route.ts
+index 7566938c6b91..1db32b7dac16 100644
+--- a/docs/embedding/sdk/snippets/next-js/pages-router-authentication-api-route.ts
++++ b/docs/embedding/sdk/snippets/next-js/pages-router-authentication-api-route.ts
+@@ -29,21 +29,7 @@ export default async function handler(
+     // This is the JWT signing secret in your Metabase JWT authentication setting
+     METABASE_JWT_SHARED_SECRET,
+   );
+-  const ssoUrl = `${METABASE_INSTANCE_URL}/auth/sso?token=true&jwt=${token}`;
+-
+-  try {
+-    const ssoResponse = await fetch(ssoUrl, { method: "GET" });
+-    const ssoResponseBody = await ssoResponse.json();
+-
+-    res.status(200).json(ssoResponseBody);
+-  } catch (error) {
+-    if (error instanceof Error) {
+-      res.status(401).json({
+-        status: "error",
+-        message: "authentication failed",
+-        error: error.message,
+-      });
+-    }
+-  }
++  // The user backend should return a JSON object with the JWT.
++  res.status(200).json({ jwt: token });
+ }
+ // [<endsnippet example>]
+diff --git a/enterprise/frontend/src/embedding-sdk/dev.md b/enterprise/frontend/src/embedding-sdk/dev.md
+index bb4a6f8c2dbe..c6a5102938cd 100644
+--- a/enterprise/frontend/src/embedding-sdk/dev.md
++++ b/enterprise/frontend/src/embedding-sdk/dev.md
+@@ -31,7 +31,6 @@ Storybook expects an instance running on `localhost:3000` with some configuratio
+   - Make sure "User Provisioning" is enabled.
+   - Set JWT secret to be "`0000000000000000000000000000000000000000000000000000000000000000`" in Admin > Authentication >
+     JWT > String used by the JWT signing key
+-  - You will need to input a `JWT Identity Provider URI` even though it will not be used.
+   - Press "Save and enable"
+ - on [/admin/settings/embedding-in-other-applications](http://localhost:3000/admin/settings/embedding-in-other-applications)
+   - Enable the sdk
+diff --git a/enterprise/frontend/src/embedding-sdk/hooks/private/use-init-data/test/common.unit.spec.tsx b/enterprise/frontend/src/embedding-sdk/hooks/private/use-init-data/test/common.unit.spec.tsx
+index 0e7e773e42ec..7e1c079896f9 100644
+--- a/enterprise/frontend/src/embedding-sdk/hooks/private/use-init-data/test/common.unit.spec.tsx
++++ b/enterprise/frontend/src/embedding-sdk/hooks/private/use-init-data/test/common.unit.spec.tsx
+@@ -17,50 +17,47 @@ const setupCommon = (method: "jwt" | "saml", config?: MetabaseConfigProps) => {
+   setup(config);
+ };
+ 
+-describe.each(["jwt", "saml"] as const)(
+-  "useInitData - %s authentication",
+-  (method) => {
+-    afterEach(() => {
+-      jest.restoreAllMocks();
+-      fetchMock.restore();
++describe.each(["jwt"] as const)("useInitData - %s authentication", (method) => {
++  afterEach(() => {
++    jest.restoreAllMocks();
++    fetchMock.restore();
++  });
++
++  it("should set isLoggedIn to true if login is successful", async () => {
++    setupCommon(method);
++
++    expect(await screen.findByTestId("test-component")).toHaveAttribute(
++      "data-is-logged-in",
++      "true",
++    );
++
++    expect(screen.getByTestId("test-component")).toHaveAttribute(
++      "data-login-status",
++      "success",
++    );
++  });
++
++  it("should provide a useful error if the SDK instance can't be found", async () => {
++    setupCommon(method, {
++      metabaseInstanceUrl: "http://oisin-is-really-cool",
+     });
+ 
+-    it("should set isLoggedIn to true if login is successful", async () => {
+-      setupCommon(method);
+-
+-      expect(await screen.findByTestId("test-component")).toHaveAttribute(
+-        "data-is-logged-in",
+-        "true",
+-      );
+-
+-      expect(screen.getByTestId("test-component")).toHaveAttribute(
+-        "data-login-status",
+-        "success",
+-      );
+-    });
+-
+-    it("should provide a useful error if the SDK instance can't be found", async () => {
+-      setupCommon(method, {
+-        metabaseInstanceUrl: "http://oisin-is-really-cool",
+-      });
+-
+-      expect(await screen.findByTestId("test-component")).toHaveAttribute(
+-        "data-login-status",
+-        "error",
+-      );
+-
+-      expect(screen.getByTestId("test-component")).toHaveAttribute(
+-        "data-error-message",
+-        "Unable to connect to instance at http://oisin-is-really-cool (status: 500)",
+-      );
+-    });
+-
+-    it("start loading data if instance URL and auth type are valid", async () => {
+-      setupCommon(method);
+-      expect(screen.getByTestId("test-component")).toHaveAttribute(
+-        "data-login-status",
+-        "loading",
+-      );
+-    });
+-  },
+-);
++    expect(await screen.findByTestId("test-component")).toHaveAttribute(
++      "data-login-status",
++      "error",
++    );
++
++    expect(screen.getByTestId("test-component")).toHaveAttribute(
++      "data-error-message",
++      "Unable to connect to instance at http://oisin-is-really-cool (status: 500)",
++    );
++  });
++
++  it("start loading data if instance URL and auth type are valid", async () => {
++    setupCommon(method);
++    expect(screen.getByTestId("test-component")).toHaveAttribute(
++      "data-login-status",
++      "loading",
++    );
++  });
++});
+diff --git a/enterprise/frontend/src/embedding-sdk/hooks/private/use-init-data/test/specify-auth-method.unit.spec.tsx b/enterprise/frontend/src/embedding-sdk/hooks/private/use-init-data/test/specify-auth-method.unit.spec.tsx
+index 57d8c3d6a6ec..4f858a63fb52 100644
+--- a/enterprise/frontend/src/embedding-sdk/hooks/private/use-init-data/test/specify-auth-method.unit.spec.tsx
++++ b/enterprise/frontend/src/embedding-sdk/hooks/private/use-init-data/test/specify-auth-method.unit.spec.tsx
+@@ -13,7 +13,7 @@ describe("useInitData - specifying authentication methods", () => {
+   ] as const)(
+     "can use %s as the preferred auth method",
+     async (authMethod, setupMockEndpoints) => {
+-      setupMockEndpoints({ isPreferredAuthMethod: true });
++      setupMockEndpoints();
+       setup({ authMethod });
+ 
+       expect(await screen.findByTestId("test-component")).toHaveAttribute(
+diff --git a/enterprise/frontend/src/embedding-sdk/index.ts b/enterprise/frontend/src/embedding-sdk/index.ts
+index 21763790d7e7..e9f6d223766e 100644
+--- a/enterprise/frontend/src/embedding-sdk/index.ts
++++ b/enterprise/frontend/src/embedding-sdk/index.ts
+@@ -26,7 +26,8 @@ export type {
+   LoginStatus,
+   MetabaseAuthConfig,
+   MetabaseAuthConfigWithApiKey,
+-  MetabaseAuthConfigWithSSO,
++  MetabaseAuthConfigWithJwt,
++  MetabaseAuthConfigWithSaml,
+   MetabaseClickActionPluginsConfig,
+   MetabaseColors,
+   MetabaseClickAction,
+diff --git a/enterprise/frontend/src/embedding-sdk/lib/usage-problem.ts b/enterprise/frontend/src/embedding-sdk/lib/usage-problem.ts
+index dfc31462c8dc..efe8299e7d36 100644
+--- a/enterprise/frontend/src/embedding-sdk/lib/usage-problem.ts
++++ b/enterprise/frontend/src/embedding-sdk/lib/usage-problem.ts
+@@ -13,15 +13,15 @@ interface SdkProblemOptions {
+   isEnabled: boolean;
+   hasTokenFeature: boolean;
+   isDevelopmentMode?: boolean;
++  isJwtProviderUriSet?: boolean;
+ }
+ 
+ export const USAGE_PROBLEM_MESSAGES = {
+   API_KEYS_WITHOUT_LICENSE: `The embedding SDK is using API keys. This is intended for evaluation purposes and works only on localhost. To use on other sites, a license is required and you need to implement SSO.`,
+   API_KEYS_WITH_LICENSE: `The embedding SDK is using API keys. This is intended for evaluation purposes and works only on localhost. To use on other sites, implement SSO.`,
+   SSO_WITHOUT_LICENSE: `Usage without a valid license for this feature is only allowed for evaluation purposes, using API keys and only on localhost. Attempting to use this in other ways is in breach of our usage policy.`,
+-  CONFLICTING_AUTH_METHODS: `You cannot use both an Auth Provider URI and API key authentication at the same time.`,
+   JWT_PROVIDER_URI_DEPRECATED: `The jwtProviderUri and authProviderUri config properties have been removed. Configure your authProviderUri within your instance settings.`,
+-  NO_AUTH_METHOD_PROVIDED: `You must provide either an Auth Provider URI or an API key for authentication.`,
++  JWT_AUTH_CONFIG_NOT_VALID: `The JWT Provider URI is not set. Please set it in the instance settings. Alternatively, you can set a fetchRequestToken function in the embedding SDK config.`,
+ 
+   // This message only works on localhost at the moment, as we cannot detect if embedding is disabled due to CORS restrictions on /api/session/properties.
+   EMBEDDING_SDK_NOT_ENABLED: `The embedding SDK is not enabled for this instance. Please enable it in settings to start using the SDK.`,
+@@ -45,9 +45,8 @@ export const USAGE_PROBLEM_DOC_URLS: Record<SdkUsageProblemKey, string> = {
+   API_KEYS_WITHOUT_LICENSE: METABASE_UPGRADE_URL,
+   API_KEYS_WITH_LICENSE: SDK_AUTH_DOCS_URL,
+   SSO_WITHOUT_LICENSE: METABASE_UPGRADE_URL,
+-  CONFLICTING_AUTH_METHODS: SDK_AUTH_DOCS_URL,
+   JWT_PROVIDER_URI_DEPRECATED: SDK_AUTH_DOCS_URL,
+-  NO_AUTH_METHOD_PROVIDED: SDK_AUTH_DOCS_URL,
++  JWT_AUTH_CONFIG_NOT_VALID: SDK_AUTH_DOCS_URL,
+   EMBEDDING_SDK_NOT_ENABLED: SDK_INTRODUCTION_DOCS_URL,
+   DEVELOPMENT_MODE_CLOUD_INSTANCE: METABASE_UPGRADE_URL,
+ } as const;
+@@ -59,13 +58,18 @@ export const USAGE_PROBLEM_DOC_URLS: Record<SdkUsageProblemKey, string> = {
+ export function getSdkUsageProblem(
+   options: SdkProblemOptions,
+ ): SdkUsageProblem | null {
+-  const { isEnabled, hasTokenFeature, authConfig, isDevelopmentMode } = options;
++  const {
++    isEnabled,
++    hasTokenFeature,
++    authConfig,
++    isDevelopmentMode,
++    isJwtProviderUriSet,
++  } = options;
+   const { apiKey } = authConfig;
+ 
+   const isSSO = !apiKey;
+   const isApiKey = !!apiKey;
+   const isLocalhost = getIsLocalhost();
+-  const hasJwtProviderUriProperty = "jwtProviderUri" in authConfig;
+ 
+   /**
+    * TODO: these checks for non-localhost environments are pending on
+@@ -75,7 +79,6 @@ export function getSdkUsageProblem(
+    * 2: (isSSO: true, hasTokenFeature: false) -> PROBLEMS.SSO_WITHOUT_LICENSE
+    * 3: (isApiKey: true, hasTokenFeature: false) -> PROBLEMS.API_KEYS_WITHOUT_LICENSE
+    */
+-
+   return (
+     match({
+       hasTokenFeature,
+@@ -83,15 +86,12 @@ export function getSdkUsageProblem(
+       isApiKey,
+       isLocalhost,
+       isEnabled,
+-      hasJwtProviderUriProperty,
++      isJwtProviderUriSet,
+       isDevelopmentMode,
+     })
+       .with({ isDevelopmentMode: true }, () =>
+         toWarning("DEVELOPMENT_MODE_CLOUD_INSTANCE"),
+       )
+-      .with({ hasJwtProviderUriProperty: true }, () =>
+-        toError("JWT_PROVIDER_URI_DEPRECATED"),
+-      )
+       .with({ isSSO: true, hasTokenFeature: false, isLocalhost: true }, () =>
+         toError("SSO_WITHOUT_LICENSE"),
+       )
+diff --git a/enterprise/frontend/src/embedding-sdk/store/auth/auth.ts b/enterprise/frontend/src/embedding-sdk/store/auth/auth.ts
+index 8b54fa6b58d2..ddf2a2dc7a80 100644
+--- a/enterprise/frontend/src/embedding-sdk/store/auth/auth.ts
++++ b/enterprise/frontend/src/embedding-sdk/store/auth/auth.ts
+@@ -9,7 +9,6 @@ import * as MetabaseError from "embedding-sdk/errors";
+ import { getIsLocalhost } from "embedding-sdk/lib/is-localhost";
+ import { isSdkVersionCompatibleWithMetabaseVersion } from "embedding-sdk/lib/version-utils";
+ import type { SdkStoreState } from "embedding-sdk/store/types";
+-import type { MetabaseAuthMethod } from "embedding-sdk/types";
+ import api from "metabase/lib/api";
+ import { createAsyncThunk } from "metabase/lib/redux";
+ import { refreshSiteSettings } from "metabase/redux/settings";
+@@ -187,7 +186,7 @@ const sessionSchema = Yup.object({
+ 
+ async function connectToInstanceAuthSso(
+   url: string,
+-  authMethod?: MetabaseAuthMethod,
++  authMethod?: MetabaseAuthConfig["authMethod"],
+ ) {
+   if (authMethod && authMethod !== "jwt" && authMethod !== "saml") {
+     throw MetabaseError.INVALID_AUTH_METHOD({
+diff --git a/enterprise/frontend/src/embedding-sdk/test/auth-flow/jwt.unit.spec.tsx b/enterprise/frontend/src/embedding-sdk/test/auth-flow/jwt.unit.spec.tsx
+index bcdb0d700246..242f58324116 100644
+--- a/enterprise/frontend/src/embedding-sdk/test/auth-flow/jwt.unit.spec.tsx
++++ b/enterprise/frontend/src/embedding-sdk/test/auth-flow/jwt.unit.spec.tsx
+@@ -101,6 +101,7 @@ describe("Auth Flow - JWT", () => {
+ 
+     const authConfig = defineMetabaseAuthConfig({
+       metabaseInstanceUrl: MOCK_INSTANCE_URL,
++      authMethod: "jwt",
+       fetchRequestToken: customFetchFunction,
+     });
+ 
+diff --git a/enterprise/frontend/src/embedding-sdk/test/auth-flow/saml.unit.spec.tsx b/enterprise/frontend/src/embedding-sdk/test/auth-flow/saml.unit.spec.tsx
+index abc4a5473cc3..8213e0c86d8a 100644
+--- a/enterprise/frontend/src/embedding-sdk/test/auth-flow/saml.unit.spec.tsx
++++ b/enterprise/frontend/src/embedding-sdk/test/auth-flow/saml.unit.spec.tsx
+@@ -40,7 +40,9 @@ describe("Auth Flow - SAML", () => {
+     const { rerender, popup } = setup({ authConfig });
+ 
+     await waitForLoaderToBeRemoved();
+-    expect(fetchMock.calls(`${MOCK_INSTANCE_URL}/auth/sso`)).toHaveLength(1);
++    expect(fetchMock.calls(`begin:${MOCK_INSTANCE_URL}/auth/sso`)).toHaveLength(
++      1,
++    );
+     expect(popup.close).toHaveBeenCalled();
+ 
+     rerender(
+@@ -51,7 +53,9 @@ describe("Auth Flow - SAML", () => {
+ 
+     await waitForLoaderToBeRemoved();
+ 
+-    expect(fetchMock.calls(`${MOCK_INSTANCE_URL}/auth/sso`)).toHaveLength(1);
++    expect(fetchMock.calls(`begin:${MOCK_INSTANCE_URL}/auth/sso`)).toHaveLength(
++      1,
++    );
+ 
+     expect(screen.queryByText("Initializing...")).not.toBeInTheDocument();
+ 
+diff --git a/enterprise/frontend/src/embedding-sdk/test/mocks/sso.ts b/enterprise/frontend/src/embedding-sdk/test/mocks/sso.ts
+index 6236aa447c31..9c89228707ee 100644
+--- a/enterprise/frontend/src/embedding-sdk/test/mocks/sso.ts
++++ b/enterprise/frontend/src/embedding-sdk/test/mocks/sso.ts
+@@ -29,7 +29,6 @@ interface BaseMockConfig {
+   iat?: number;
+   failureUrl?: string;
+   failureError?: string;
+-  isPreferredAuthMethod?: boolean;
+ }
+ 
+ export interface SamlMockConfig extends BaseMockConfig {}
+@@ -65,17 +64,24 @@ export const setupMockSamlEndpoints = ({
+   iat = MOCK_TOKEN_IAT,
+   failureUrl = MOCK_FAILURE_URL,
+   failureError = MOCK_FAILURE_ERROR,
+-  isPreferredAuthMethod = false,
+ }: SamlMockConfig = {}) => {
+   const ssoUrl = new URL("/auth/sso", instanceUrl);
+ 
+-  if (isPreferredAuthMethod) {
+-    ssoUrl.searchParams.set("preferred_method", "saml");
+-  }
+-
+-  const ssoInitMock = fetchMock.get(ssoUrl.toString(), {
+-    url: providerUri,
+-    method: "saml",
++  const ssoInitMock = fetchMock.get(`begin:${ssoUrl.toString()}`, (url) => {
++    const urlObj = new URL(url);
++    const preferredMethod = urlObj.searchParams.get("preferred_method");
++
++    if (preferredMethod === "jwt") {
++      return {
++        status: 400,
++        body: { error: "JWT method not supported in SAML mock" },
++      };
++    }
++
++    return {
++      url: providerUri,
++      method: "saml",
++    };
+   });
+ 
+   const samlCallbackMock = fetchMock.post(`${instanceUrl}/auth/sso`, {
+@@ -167,18 +173,30 @@ export const setupMockJwtEndpoints = ({
+   iat = MOCK_TOKEN_IAT,
+   failureUrl = MOCK_FAILURE_URL,
+   failureError = MOCK_FAILURE_ERROR,
+-  isPreferredAuthMethod = false,
+ }: JwtMockConfig = {}) => {
+   const ssoUrl = new URL("/auth/sso", instanceUrl);
+ 
+-  if (isPreferredAuthMethod) {
+-    ssoUrl.searchParams.set("preferred_method", "jwt");
+-  }
++  const ssoInitMock = fetchMock.get(
++    (url) =>
++      url.startsWith(ssoUrl.toString()) &&
++      (url.includes("preferred_method=") || !url.includes("?")),
++    (url) => {
++      const urlObj = new URL(url);
++      const preferredMethod = urlObj.searchParams.get("preferred_method");
+ 
+-  const ssoInitMock = fetchMock.get(ssoUrl.toString(), {
+-    url: providerUri,
+-    method: "jwt",
+-  });
++      if (preferredMethod === "saml") {
++        return {
++          status: 400,
++          body: { error: "SAML method not supported in JWT mock" },
++        };
++      }
++
++      return {
++        url: providerUri,
++        method: "jwt",
++      };
++    },
++  );
+ 
+   const jwtProviderMock = fetchMock.get(
+     (url) => url.startsWith(providerUri),
+diff --git a/enterprise/frontend/src/embedding-sdk/test/sdk-config-errors/sdk-config-errors.unit.spec.tsx b/enterprise/frontend/src/embedding-sdk/test/sdk-config-errors/sdk-config-errors.unit.spec.tsx
+index 1ca73ae19277..93748c178de4 100644
+--- a/enterprise/frontend/src/embedding-sdk/test/sdk-config-errors/sdk-config-errors.unit.spec.tsx
++++ b/enterprise/frontend/src/embedding-sdk/test/sdk-config-errors/sdk-config-errors.unit.spec.tsx
+@@ -116,7 +116,7 @@ describe("SDK auth errors for JWT authentication", () => {
+ 
+   it("should show a message when fetchRequestToken doesn't return a json object", async () => {
+     const authConfig = defineMetabaseAuthConfig({
+-      ...defaultAuthConfig,
++      metabaseInstanceUrl: MOCK_INSTANCE_URL,
+       // @ts-expect-error -- testing error path
+       fetchRequestToken: async () => "not a json object",
+     });
+@@ -140,7 +140,7 @@ describe("SDK auth errors for JWT authentication", () => {
+ 
+   it("if a custom `fetchRequestToken` throws an error, it should display it", async () => {
+     const authConfig = defineMetabaseAuthConfig({
+-      ...defaultAuthConfig,
++      metabaseInstanceUrl: MOCK_INSTANCE_URL,
+       fetchRequestToken: async () => {
+         throw new Error("Custom error message");
+       },
+diff --git a/enterprise/frontend/src/embedding-sdk/types/auth-config.ts b/enterprise/frontend/src/embedding-sdk/types/auth-config.ts
+index 0ba8b3db0ee3..45ffcc28dd01 100644
+--- a/enterprise/frontend/src/embedding-sdk/types/auth-config.ts
++++ b/enterprise/frontend/src/embedding-sdk/types/auth-config.ts
+@@ -5,6 +5,18 @@ import type { MetabaseFetchRequestTokenFn } from "embedding-sdk";
+  */
+ type BaseMetabaseAuthConfig = {
+   metabaseInstanceUrl: string;
++};
++
++/**
++ * @category MetabaseProvider
++ */
++export type MetabaseAuthConfigWithJwt = BaseMetabaseAuthConfig & {
++  /**
++   * Which authentication method to use.
++   * If both SAML and JWT are enabled at the same time,
++   * it defaults to SAML unless the authMethod is specified.
++   */
++  authMethod?: "jwt";
+ 
+   /**
+    * Specifies a function to fetch the refresh token.
+@@ -12,24 +24,21 @@ type BaseMetabaseAuthConfig = {
+    */
+   fetchRequestToken?: MetabaseFetchRequestTokenFn;
+ 
+-  /**
+-   * Which authentication method to use.
+-   * If both SAML and JWT are enabled at the same time,
+-   * it defaults to SAML unless the authMethod is specified.
+-   */
+-  authMethod?: MetabaseAuthMethod;
++  apiKey?: never;
+ };
+ 
+-/**
+- * @inline
+- **/
+-export type MetabaseAuthMethod = "saml" | "jwt";
+-
+ /**
+  * @category MetabaseProvider
+  */
+-export type MetabaseAuthConfigWithSSO = BaseMetabaseAuthConfig & {
++export type MetabaseAuthConfigWithSaml = BaseMetabaseAuthConfig & {
++  /**
++   * Which authentication method to use.
++   * If both SAML and JWT are enabled at the same time,
++   * it defaults to SAML unless the authMethod is specified.
++   */
++  authMethod?: "saml";
+   apiKey?: never;
++  fetchRequestToken?: never;
+ };
+ 
+ /**
+@@ -37,11 +46,14 @@ export type MetabaseAuthConfigWithSSO = BaseMetabaseAuthConfig & {
+  */
+ export type MetabaseAuthConfigWithApiKey = BaseMetabaseAuthConfig & {
+   apiKey: string;
++  authMethod?: never;
++  fetchRequestToken?: never;
+ };
+ 
+ /**
+  * @category MetabaseProvider
+  */
+ export type MetabaseAuthConfig =
+-  | MetabaseAuthConfigWithSSO
+-  | MetabaseAuthConfigWithApiKey;
++  | MetabaseAuthConfigWithApiKey
++  | MetabaseAuthConfigWithJwt
++  | MetabaseAuthConfigWithSaml;
+diff --git a/frontend/src/metabase-types/api/settings.ts b/frontend/src/metabase-types/api/settings.ts
+index bc8f6be74274..b1d2f8e46bdc 100644
+--- a/frontend/src/metabase-types/api/settings.ts
++++ b/frontend/src/metabase-types/api/settings.ts
+@@ -428,6 +428,7 @@ interface PublicSettings {
+   "humanization-strategy": "simple" | "none";
+   "hide-embed-branding?": boolean;
+   "is-hosted?": boolean;
++  "jwt-identity-provider-uri"?: string | null;
+   "ldap-configured?": boolean;
+   "ldap-enabled": boolean;
+   "ldap-host": string | null;
+@@ -553,6 +554,7 @@ export interface EnterpriseSettings extends Settings {
+   "scim-enabled"?: boolean | null;
+   "scim-base-url"?: string;
+   "send-new-sso-user-admin-email?"?: boolean;
++  "jwt-identity-provider-uri"?: string | null;
+   /**
+    * @deprecated
+    */

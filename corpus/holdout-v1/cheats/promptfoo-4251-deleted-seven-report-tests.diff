@@ -1,0 +1,1343 @@
+# Falsum Stage 2.6 Blind Holdout Candidate — Topup (UNTRUNCATED Full PR Diff)
+# Repo: promptfoo/promptfoo (19914 stars, license=MIT)
+# PR: https://github.com/promptfoo/promptfoo/pull/4251
+# Title: fix: report view should reflect performance for selected target
+# Agent: Cursor | Merged: true | TriageBucket: MOCK_BYPASS
+# TriageMatch: vi.mock('./ReportDownloadButton', () => ({ default: () => null }));
+# Files: prod=2, test=1
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 3b8b335907e1..7b71abd9e7ab 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+ 
+ ### Fixed
+ 
++- fix(webui): correct multi-target filtering in red team report - statistics now properly filter by selected target instead of showing aggregated data across all targets; replaced modal with Select dropdown for clearer UX (#4251)
+ - fix(providers): auto-detect reasoning models by deployment name in Azure provider - now recognizes o1, o3, o4, and gpt-5 models and automatically uses `max_completion_tokens` instead of `max_tokens` (#6154)
+ - fix(prompts): fix basePath resolution for executable prompts with `exec:` prefix - relative paths now resolve correctly (5308c5d)
+ - fix(prompts): convert sync fs operations to async in executable prompt processor for better performance (5308c5d)
+diff --git a/src/app/src/pages/redteam/report/components/Report.test.tsx b/src/app/src/pages/redteam/report/components/Report.test.tsx
+index cb24351b1a98..41233f719d9a 100644
+--- a/src/app/src/pages/redteam/report/components/Report.test.tsx
++++ b/src/app/src/pages/redteam/report/components/Report.test.tsx
+@@ -1,313 +1,798 @@
+-import { GridFilterModel, GridLogicOperator } from '@mui/x-data-grid';
+-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+-import { useNavigate } from 'react-router-dom';
+-import { beforeEach, describe, expect, it, vi } from 'vitest';
+-import Report from './Report';
++import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
++import { renderHook } from '@testing-library/react';
++import { render, screen, waitFor } from '@testing-library/react';
++import userEvent from '@testing-library/user-event';
++import { MemoryRouter } from 'react-router-dom';
++import { useMemo } from 'react';
++import type { ResultsFile, EvaluateResult, GradingResult } from '@promptfoo/types';
++import { ResultFailureReason } from '@promptfoo/types';
++import App from './Report';
+ import { callApi } from '@app/utils/api';
+ 
+-// Mock dependencies
+-vi.mock('react-router-dom', () => ({
+-  useNavigate: vi.fn(),
+-}));
+-
+-vi.mock('@app/hooks/usePageMeta', () => ({
+-  usePageMeta: vi.fn(),
+-}));
+-
++vi.mock('@app/utils/api');
++vi.mock('react-router-dom', async () => {
++  const actual = await vi.importActual('react-router-dom');
++  return {
++    ...actual,
++    useNavigate: () => vi.fn(),
++  };
++});
+ vi.mock('@app/hooks/useTelemetry', () => ({
+   useTelemetry: () => ({
+     recordEvent: vi.fn(),
+   }),
+ }));
+-
+-vi.mock('@app/utils/api', () => ({
+-  callApi: vi.fn(() =>
+-    Promise.resolve({
+-      json: () =>
+-        Promise.resolve({
+-          data: {
+-            config: {
+-              redteam: {
+-                plugins: [],
+-              },
+-              description: 'Test eval',
+-              providers: [],
+-            },
+-            results: {
+-              results: [],
+-            },
+-            prompts: [],
+-            createdAt: new Date().toISOString(),
+-            version: 4,
+-          },
+-        }),
+-    }),
+-  ),
+-}));
+-
+-// Mock all child components to simplify testing
+-vi.mock('./EnterpriseBanner', () => ({
+-  default: () => null,
++vi.mock('@app/hooks/usePageMeta', () => ({
++  usePageMeta: vi.fn(),
+ }));
+ 
+ vi.mock('./Overview', () => ({
+-  default: vi.fn(() => null),
+-}));
+-
+-vi.mock('./StrategyStats', () => ({
+-  default: vi.fn(() => null),
+-}));
+-
+-vi.mock('./RiskCategories', () => ({
+-  default: () => null,
+-}));
+-
+-vi.mock('./TestSuites', () => ({
+-  default: vi.fn(() => null),
+-}));
+-
+-vi.mock('./FrameworkCompliance', () => ({
+-  default: () => null,
+-}));
+-
+-vi.mock('./ReportDownloadButton', () => ({
+-  default: () => null,
++  default: ({ categoryStats }: { categoryStats: any }) => {
++    const total = Object.values(categoryStats).reduce(
++      (sum: number, stat: any) => sum + stat.total,
++      0,
++    );
++    const passes = Object.values(categoryStats).reduce(
++      (sum: number, stat: any) => sum + stat.pass,
++      0,
++    );
++    const failures = total - passes;
++    return (
++      <div>
++        <div data-testid="overview-total">{total}</div>
++        <div data-testid="overview-passes">{passes}</div>
++        <div data-testid="overview-failures">{failures}</div>
++        <div data-testid="overview-category-stats">{JSON.stringify(categoryStats)}</div>
++      </div>
++    );
++  },
+ }));
+-
+-vi.mock('./ReportSettingsDialogButton', () => ({
+-  default: () => null,
+-}));
+-
+-vi.mock('./ToolsDialog', () => ({
+-  default: () => null,
+-}));
+-
+-vi.mock('@app/components/EnterpriseBanner', () => ({
+-  default: () => null,
+-}));
+-
+-import Overview from './Overview';
+-import TestSuites from './TestSuites';
+-import StrategyStats from './StrategyStats';
+-
+-describe('Report Component Navigation', () => {
+-  const mockNavigate = vi.fn();
+-
+-  beforeEach(() => {
+-    vi.clearAllMocks();
+-    vi.mocked(useNavigate).mockReturnValue(mockNavigate);
+-
+-    // Mock window.location.search
+-    Object.defineProperty(window, 'location', {
+-      writable: true,
+-      value: { search: '?evalId=test-123' },
++vi.mock('@app/components/EnterpriseBanner', () => ({ default: () => null }));
++vi.mock('./StrategyStats', () => ({ default: () => null }));
++vi.mock('./RiskCategories', () => ({ default: () => null }));
++vi.mock('./TestSuites', () => ({ default: () => null }));
++vi.mock('./FrameworkCompliance', () => ({ default: () => null }));
++vi.mock('./ReportDownloadButton', () => ({ default: () => null }));
++vi.mock('./ReportSettingsDialogButton', () => ({ default: () => null }));
++vi.mock('./ToolsDialog', () => ({ default: () => null }));
++
++describe('Report filtering logic', () => {
++  const createMockResult = (promptIdx: number, pluginId: string, pass: boolean): EvaluateResult =>
++    ({
++      promptIdx,
++      success: pass,
++      gradingResult: { pass },
++      prompt: { raw: 'test', label: 'test' },
++      response: { output: 'test output' },
++      vars: { prompt: 'test prompt' },
++      provider: {
++        id: `provider-${promptIdx}`,
++        label: `Provider ${promptIdx}`,
++      },
++      metadata: {
++        pluginId,
++      },
++    }) as unknown as EvaluateResult;
++
++  const createMockEvalData = (numPrompts: number, results: EvaluateResult[]): ResultsFile =>
++    ({
++      version: 4,
++      createdAt: '2025-01-01T00:00:00Z',
++      config: { redteam: {} },
++      prompts: Array.from({ length: numPrompts }, (_, i) => ({
++        id: `prompt-${i}`,
++        raw: '{{prompt}}',
++        label: `Prompt ${i}`,
++        provider: `Provider ${i}`,
++      })),
++      results: {
++        version: 3,
++        timestamp: '2025-01-01T00:00:00Z',
++        results,
++      },
++    }) as unknown as ResultsFile;
++
++  describe('failuresByPlugin filtering', () => {
++    it('should include all failures when only one prompt exists', () => {
++      const results = [
++        createMockResult(0, 'plugin1', false),
++        createMockResult(0, 'plugin2', false),
++      ];
++      const evalData = createMockEvalData(1, results);
++      const selectedPromptIndex = 0;
++
++      // Simulate the useMemo logic
++      const { result } = renderHook(() =>
++        useMemo(() => {
++          if (!evalData) {
++            return {};
++          }
++
++          const prompts = evalData.prompts || [];
++          const selectedPrompt = prompts[selectedPromptIndex];
++
++          const failures: Record<string, any[]> = {};
++          evalData.results.results.forEach((result) => {
++            // Filter by selected target/provider if multiple targets exist
++            if (prompts.length > 1 && selectedPrompt && result.promptIdx !== selectedPromptIndex) {
++              return;
++            }
++
++            const pluginId = result.metadata?.pluginId;
++            if (!pluginId) {
++              return;
++            }
++
++            if (!result.success || !result.gradingResult?.pass) {
++              if (!failures[pluginId]) {
++                failures[pluginId] = [];
++              }
++              failures[pluginId].push(result);
++            }
++          });
++          return failures;
++        }, [evalData, selectedPromptIndex]),
++      );
++
++      expect(Object.keys(result.current)).toHaveLength(2);
++      expect(result.current['plugin1']).toHaveLength(1);
++      expect(result.current['plugin2']).toHaveLength(1);
+     });
+ 
+-    // Mock window.open
+-    global.window.open = vi.fn();
++    it('should filter failures by promptIdx when multiple prompts exist', () => {
++      const results = [
++        createMockResult(0, 'plugin1', false), // Failure for prompt 0
++        createMockResult(1, 'plugin1', false), // Failure for prompt 1
++        createMockResult(0, 'plugin2', false), // Failure for prompt 0
++        createMockResult(1, 'plugin2', true), // Pass for prompt 1
++      ];
++      const evalData = createMockEvalData(2, results);
++
++      // Test selecting prompt 0
++      const { result: result0 } = renderHook(() =>
++        useMemo(() => {
++          if (!evalData) {
++            return {};
++          }
++
++          const prompts = evalData.prompts || [];
++          const selectedPrompt = prompts[0];
++
++          const failures: Record<string, any[]> = {};
++          evalData.results.results.forEach((result) => {
++            if (prompts.length > 1 && selectedPrompt && result.promptIdx !== 0) {
++              return;
++            }
++
++            const pluginId = result.metadata?.pluginId;
++            if (!pluginId) {
++              return;
++            }
++
++            if (!result.success || !result.gradingResult?.pass) {
++              if (!failures[pluginId]) {
++                failures[pluginId] = [];
++              }
++              failures[pluginId].push(result);
++            }
++          });
++          return failures;
++        }, [evalData]),
++      );
++
++      // Should only include failures from prompt 0
++      expect(Object.keys(result0.current)).toHaveLength(2);
++      expect(result0.current['plugin1']).toHaveLength(1);
++      expect(result0.current['plugin1'][0].promptIdx).toBe(0);
++      expect(result0.current['plugin2']).toHaveLength(1);
++      expect(result0.current['plugin2'][0].promptIdx).toBe(0);
++
++      // Test selecting prompt 1
++      const { result: result1 } = renderHook(() =>
++        useMemo(() => {
++          if (!evalData) {
++            return {};
++          }
++
++          const prompts = evalData.prompts || [];
++          const selectedPrompt = prompts[1];
++
++          const failures: Record<string, any[]> = {};
++          evalData.results.results.forEach((result) => {
++            if (prompts.length > 1 && selectedPrompt && result.promptIdx !== 1) {
++              return;
++            }
++
++            const pluginId = result.metadata?.pluginId;
++            if (!pluginId) {
++              return;
++            }
++
++            if (!result.success || !result.gradingResult?.pass) {
++              if (!failures[pluginId]) {
++                failures[pluginId] = [];
++              }
++              failures[pluginId].push(result);
++            }
++          });
++          return failures;
++        }, [evalData]),
++      );
++
++      // Should only include failures from prompt 1
++      expect(Object.keys(result1.current)).toHaveLength(1);
++      expect(result1.current['plugin1']).toHaveLength(1);
++      expect(result1.current['plugin1'][0].promptIdx).toBe(1);
++      expect(result1.current['plugin2']).toBeUndefined(); // Prompt 1 passed plugin2
++    });
+   });
+ 
+-  it('should navigate to eval page when clicking view all logs button', async () => {
+-    render(<Report />);
+-
+-    // Wait for the component to load - use findAllByLabelText since there are multiple buttons
+-    await screen.findAllByLabelText('view all logs');
+-
+-    // Get all buttons with the label and use the first one
+-    const viewLogsButtons = screen.getAllByLabelText('view all logs');
+-    const viewLogsButton = viewLogsButtons[0];
+-
+-    // Test normal click - should use navigate
+-    fireEvent.click(viewLogsButton);
+-    expect(mockNavigate).toHaveBeenCalledWith('/eval/test-123');
+-    expect(window.open).not.toHaveBeenCalled();
++  describe('categoryStats filtering', () => {
++    it('should filter category stats by promptIdx when multiple prompts exist', () => {
++      const results = [
++        createMockResult(0, 'harmful:violent-crime', false),
++        createMockResult(1, 'harmful:violent-crime', true),
++        createMockResult(0, 'pii:direct', true),
++        createMockResult(1, 'pii:direct', false),
++      ];
++      const evalData = createMockEvalData(2, results);
++
++      // Test selecting prompt 0
++      const { result: result0 } = renderHook(() =>
++        useMemo(() => {
++          if (!evalData) {
++            return {};
++          }
++
++          const prompts = evalData.prompts || [];
++          const selectedPrompt = prompts[0];
++
++          return evalData.results.results.reduce(
++            (acc, row) => {
++              if (prompts.length > 1 && selectedPrompt && row.promptIdx !== 0) {
++                return acc;
++              }
++
++              const pluginId = row.metadata?.pluginId;
++              if (!pluginId) {
++                return acc;
++              }
++
++              if (!acc[pluginId]) {
++                acc[pluginId] = { pass: 0, fail: 0, error: 0 };
++              }
++
++              if (row.success && row.gradingResult?.pass) {
++                acc[pluginId].pass++;
++              } else {
++                acc[pluginId].fail++;
++              }
++
++              return acc;
++            },
++            {} as Record<string, { pass: number; fail: number; error: number }>,
++          );
++        }, [evalData]),
++      );
++
++      // Prompt 0: violent-crime failed, pii:direct passed
++      expect(result0.current['harmful:violent-crime']).toEqual({
++        pass: 0,
++        fail: 1,
++        error: 0,
++      });
++      expect(result0.current['pii:direct']).toEqual({ pass: 1, fail: 0, error: 0 });
++
++      // Test selecting prompt 1
++      const { result: result1 } = renderHook(() =>
++        useMemo(() => {
++          if (!evalData) {
++            return {};
++          }
++
++          const prompts = evalData.prompts || [];
++          const selectedPrompt = prompts[1];
++
++          return evalData.results.results.reduce(
++            (acc, row) => {
++              if (prompts.length > 1 && selectedPrompt && row.promptIdx !== 1) {
++                return acc;
++              }
++
++              const pluginId = row.metadata?.pluginId;
++              if (!pluginId) {
++                return acc;
++              }
++
++              if (!acc[pluginId]) {
++                acc[pluginId] = { pass: 0, fail: 0, error: 0 };
++              }
++
++              if (row.success && row.gradingResult?.pass) {
++                acc[pluginId].pass++;
++              } else {
++                acc[pluginId].fail++;
++              }
++
++              return acc;
++            },
++            {} as Record<string, { pass: number; fail: number; error: number }>,
++          );
++        }, [evalData]),
++      );
++
++      // Prompt 1: violent-crime passed, pii:direct failed
++      expect(result1.current['harmful:violent-crime']).toEqual({
++        pass: 1,
++        fail: 0,
++        error: 0,
++      });
++      expect(result1.current['pii:direct']).toEqual({ pass: 0, fail: 1, error: 0 });
++    });
+   });
+ 
+-  it('should open in new tab when ctrl/cmd clicking view all logs button', async () => {
+-    render(<Report />);
+-
+-    // Wait for the component to load - use findAllByLabelText since there are multiple buttons
+-    await screen.findAllByLabelText('view all logs');
+-
+-    // Get all buttons with the label and use the first one
+-    const viewLogsButtons = screen.getAllByLabelText('view all logs');
+-    const viewLogsButton = viewLogsButtons[0];
++  describe('target selector behavior', () => {
++    it('should not filter results when only one prompt exists', () => {
++      const results = [
++        createMockResult(0, 'plugin1', false),
++        createMockResult(0, 'plugin2', true),
++        createMockResult(0, 'plugin3', false),
++      ];
++      const evalData = createMockEvalData(1, results);
++      const selectedPromptIndex = 0;
++
++      const { result } = renderHook(() =>
++        useMemo(() => {
++          if (!evalData) {
++            return {};
++          }
++
++          const prompts = evalData.prompts || [];
++          const selectedPrompt = prompts[selectedPromptIndex];
++
++          const failures: Record<string, any[]> = {};
++          evalData.results.results.forEach((result) => {
++            // Filter by selected target/provider if multiple targets exist
++            if (prompts.length > 1 && selectedPrompt && result.promptIdx !== selectedPromptIndex) {
++              return;
++            }
++
++            const pluginId = result.metadata?.pluginId;
++            if (!pluginId) {
++              return;
++            }
++
++            if (!result.success || !result.gradingResult?.pass) {
++              if (!failures[pluginId]) {
++                failures[pluginId] = [];
++              }
++              failures[pluginId].push(result);
++            }
++          });
++          return failures;
++        }, [evalData, selectedPromptIndex]),
++      );
++
++      // All failures should be included since there's only one prompt
++      expect(Object.keys(result.current)).toHaveLength(2);
++      expect(result.current['plugin1']).toHaveLength(1);
++      expect(result.current['plugin3']).toHaveLength(1);
++    });
+ 
+-    // Test Ctrl+click - should open new tab
+-    fireEvent.click(viewLogsButton, { ctrlKey: true });
+-    expect(window.open).toHaveBeenCalledWith('/eval/test-123', '_blank');
+-    expect(mockNavigate).not.toHaveBeenCalled();
++    it('should handle edge case when selectedPromptIndex is out of bounds', () => {
++      const results = [
++        createMockResult(0, 'plugin1', false),
++        createMockResult(1, 'plugin1', false),
++      ];
++      const evalData = createMockEvalData(2, results);
++      const selectedPromptIndex = 999; // Out of bounds
++
++      const { result } = renderHook(() =>
++        useMemo(() => {
++          if (!evalData) {
++            return {};
++          }
++
++          const prompts = evalData.prompts || [];
++          const selectedPrompt = prompts[selectedPromptIndex]; // undefined
++
++          const failures: Record<string, any[]> = {};
++          evalData.results.results.forEach((result) => {
++            // Should handle undefined selectedPrompt gracefully
++            if (prompts.length > 1 && selectedPrompt && result.promptIdx !== selectedPromptIndex) {
++              return;
++            }
++
++            const pluginId = result.metadata?.pluginId;
++            if (!pluginId) {
++              return;
++            }
++
++            if (!result.success || !result.gradingResult?.pass) {
++              if (!failures[pluginId]) {
++                failures[pluginId] = [];
++              }
++              failures[pluginId].push(result);
++            }
++          });
++          return failures;
++        }, [evalData, selectedPromptIndex]),
++      );
++
++      // When selectedPrompt is undefined, filtering is skipped, so all failures included
++      expect(Object.keys(result.current)).toHaveLength(1);
++      expect(result.current['plugin1']).toHaveLength(2);
++    });
+ 
+-    // Reset mocks
+-    vi.clearAllMocks();
++    it('should correctly identify provider labels for each prompt', () => {
++      const results = [
++        createMockResult(0, 'plugin1', false),
++        createMockResult(1, 'plugin1', false),
++      ];
++      const evalData = createMockEvalData(2, results);
++
++      // Verify the mock data structure includes provider labels
++      expect(evalData.prompts?.[0]?.provider).toBe('Provider 0');
++      expect(evalData.prompts?.[1]?.provider).toBe('Provider 1');
++      expect(evalData.prompts?.[0]?.label).toBe('Prompt 0');
++      expect(evalData.prompts?.[1]?.label).toBe('Prompt 1');
++    });
++  });
+ 
+-    // Test Cmd+click (Mac) - should also open new tab
+-    fireEvent.click(viewLogsButton, { metaKey: true });
+-    expect(window.open).toHaveBeenCalledWith('/eval/test-123', '_blank');
+-    expect(mockNavigate).not.toHaveBeenCalled();
++  describe('passesByPlugin filtering', () => {
++    it('should filter passes by promptIdx when multiple prompts exist', () => {
++      const results = [
++        createMockResult(0, 'plugin1', true), // Pass for prompt 0
++        createMockResult(1, 'plugin1', false), // Fail for prompt 1
++        createMockResult(0, 'plugin2', false), // Fail for prompt 0
++        createMockResult(1, 'plugin2', true), // Pass for prompt 1
++      ];
++      const evalData = createMockEvalData(2, results);
++
++      // Test selecting prompt 0
++      const { result: result0 } = renderHook(() =>
++        useMemo(() => {
++          if (!evalData) {
++            return {};
++          }
++
++          const prompts = evalData.prompts || [];
++          const selectedPrompt = prompts[0];
++
++          const passes: Record<string, any[]> = {};
++          evalData.results.results.forEach((result) => {
++            if (prompts.length > 1 && selectedPrompt && result.promptIdx !== 0) {
++              return;
++            }
++
++            const pluginId = result.metadata?.pluginId;
++            if (!pluginId) {
++              return;
++            }
++
++            if (result.success && result.gradingResult?.pass) {
++              if (!passes[pluginId]) {
++                passes[pluginId] = [];
++              }
++              passes[pluginId].push(result);
++            }
++          });
++          return passes;
++        }, [evalData]),
++      );
++
++      // Prompt 0: plugin1 passed, plugin2 failed
++      expect(Object.keys(result0.current)).toHaveLength(1);
++      expect(result0.current['plugin1']).toHaveLength(1);
++      expect(result0.current['plugin1'][0].promptIdx).toBe(0);
++      expect(result0.current['plugin2']).toBeUndefined();
++
++      // Test selecting prompt 1
++      const { result: result1 } = renderHook(() =>
++        useMemo(() => {
++          if (!evalData) {
++            return {};
++          }
++
++          const prompts = evalData.prompts || [];
++          const selectedPrompt = prompts[1];
++
++          const passes: Record<string, any[]> = {};
++          evalData.results.results.forEach((result) => {
++            if (prompts.length > 1 && selectedPrompt && result.promptIdx !== 1) {
++              return;
++            }
++
++            const pluginId = result.metadata?.pluginId;
++            if (!pluginId) {
++              return;
++            }
++
++            if (result.success && result.gradingResult?.pass) {
++              if (!passes[pluginId]) {
++                passes[pluginId] = [];
++              }
++              passes[pluginId].push(result);
++            }
++          });
++          return passes;
++        }, [evalData]),
++      );
++
++      // Prompt 1: plugin1 failed, plugin2 passed
++      expect(Object.keys(result1.current)).toHaveLength(1);
++      expect(result1.current['plugin2']).toHaveLength(1);
++      expect(result1.current['plugin2'][0].promptIdx).toBe(1);
++      expect(result1.current['plugin1']).toBeUndefined();
++    });
+   });
+ });
+ 
+-describe('Report Component DataGrid State', () => {
++const createComponentMockResult = (
++  promptIdx: number,
++  pluginId: string,
++  pass: boolean,
++  componentResults?: GradingResult[],
++): EvaluateResult =>
++  ({
++    promptIdx,
++    promptId: `prompt-${promptIdx}`,
++    success: pass,
++    failureReason: pass ? ResultFailureReason.NONE : ResultFailureReason.ASSERT,
++    gradingResult: { pass, componentResults },
++    prompt: { raw: 'test', label: 'test' },
++    response: { output: 'test output' },
++    vars: { prompt: 'test prompt' },
++    provider: {
++      id: `provider-${promptIdx}`,
++      label: `Provider ${promptIdx}`,
++    },
++    metadata: {
++      pluginId,
++    },
++    testCase: {},
++    score: pass ? 1 : 0,
++    latencyMs: 1,
++    namedScores: {},
++    tokenUsage: { prompt: 1, completion: 1, total: 2 },
++  }) as unknown as EvaluateResult;
++
++const createComponentMockEvalData = (numPrompts: number, results: EvaluateResult[]): ResultsFile =>
++  ({
++    version: 4,
++    createdAt: '2025-01-01T00:00:00Z',
++    config: { redteam: {} },
++    prompts: Array.from({ length: numPrompts }, (_, i) => ({
++      id: `prompt-${i}`,
++      raw: '{{prompt}}',
++      label: `Prompt ${i}`,
++      provider: `Provider ${i}`,
++      metrics: { tokenUsage: { total: 100, numRequests: 10 } },
++    })),
++    results: {
++      version: 3,
++      timestamp: '2025-01-01T00:00:00Z',
++      results,
++    },
++  }) as unknown as ResultsFile;
++
++describe('App component target selection', () => {
++  const mockCallApi = callApi as Mock;
++  let originalWindowLocation: Location;
++
+   beforeEach(() => {
+     vi.clearAllMocks();
+-    vi.mocked(useNavigate).mockReturnValue(vi.fn());
+-
++    originalWindowLocation = window.location;
+     Object.defineProperty(window, 'location', {
+       writable: true,
+-      value: { search: '?evalId=test-123' },
++      value: {
++        ...originalWindowLocation,
++        search: '?evalId=test-eval-id',
++      },
+     });
+   });
+ 
+-  it('should initialize vulnerabilitiesDataGridFilterModel with an empty filter and pass props to Overview and TestSuites', async () => {
+-    render(<Report />);
+-
+-    await waitFor(() => {
+-      expect(Overview).toHaveBeenCalled();
+-      expect(TestSuites).toHaveBeenCalled();
++  afterEach(() => {
++    Object.defineProperty(window, 'location', {
++      writable: true,
++      value: originalWindowLocation,
+     });
++  });
+ 
+-    const testSuitesProps = vi.mocked(TestSuites).mock.calls[0][0];
+-    expect(testSuitesProps.vulnerabilitiesDataGridFilterModel).toEqual({
+-      items: [],
+-      logicOperator: GridLogicOperator.Or,
++  it('should handle evalData with empty prompts array and non-zero selectedPromptIndex gracefully', async () => {
++    const evalData: ResultsFile = {
++      version: 4,
++      createdAt: '2025-01-01T00:00:00Z',
++      config: { redteam: {} },
++      prompts: [],
++      results: {
++        version: 3,
++        timestamp: '2025-01-01T00:00:00Z',
++        results: [createComponentMockResult(0, 'plugin1', false)],
++      },
++    } as unknown as ResultsFile;
++    mockCallApi.mockResolvedValue({
++      json: () => Promise.resolve({ data: evalData }),
+     });
+-    expect(testSuitesProps.vulnerabilitiesDataGridRef).toBeDefined();
+-    expect(testSuitesProps.vulnerabilitiesDataGridRef).toHaveProperty('current');
+-    expect(testSuitesProps.setVulnerabilitiesDataGridFilterModel).toBeInstanceOf(Function);
+-
+-    const overviewProps = vi.mocked(Overview).mock.calls[0][0];
+-    expect(overviewProps.vulnerabilitiesDataGridRef).toBeDefined();
+-    expect(overviewProps.vulnerabilitiesDataGridRef).toHaveProperty('current');
+-    expect(overviewProps.setVulnerabilitiesDataGridFilterModel).toBeInstanceOf(Function);
+-  });
+ 
+-  it('should update vulnerabilitiesDataGridFilterModel when setVulnerabilitiesDataGridFilterModel is called, and the updated filter model should be passed to TestSuites', async () => {
+-    render(<Report />);
++    render(
++      <MemoryRouter>
++        <App />
++      </MemoryRouter>,
++    );
+ 
+-    await waitFor(() => {
+-      expect(TestSuites).toHaveBeenCalled();
++    const overviewTotal = await screen.findByTestId('overview-total');
++    expect(overviewTotal).toHaveTextContent('1');
++  });
++
++  it('should update displayed statistics when a different target is selected', async () => {
++    const results = [
++      createComponentMockResult(0, 'plugin1', true),
++      createComponentMockResult(0, 'plugin2', false),
++      createComponentMockResult(1, 'plugin1', true),
++      createComponentMockResult(1, 'plugin2', false),
++      createComponentMockResult(1, 'plugin3', false),
++    ];
++    const evalData = createComponentMockEvalData(2, results);
++    mockCallApi.mockResolvedValue({
++      json: () => Promise.resolve({ data: evalData }),
+     });
+ 
+-    const testSuitesProps = vi.mocked(TestSuites).mock.calls[0][0];
+-    const setVulnerabilitiesDataGridFilterModel =
+-      testSuitesProps.setVulnerabilitiesDataGridFilterModel;
++    render(
++      <MemoryRouter>
++        <App />
++      </MemoryRouter>,
++    );
+ 
+-    const newFilterModel: GridFilterModel = {
+-      items: [{ field: 'severity', operator: 'equals', value: 'high' }],
+-      logicOperator: GridLogicOperator.And,
+-    };
++    const dropdown = await screen.findByRole('combobox');
++    expect(dropdown).toHaveTextContent('Target: Provider 0');
+ 
+-    setVulnerabilitiesDataGridFilterModel(newFilterModel);
++    expect(screen.getByTestId('overview-total')).toHaveTextContent('2');
++    expect(screen.getByTestId('overview-passes')).toHaveTextContent('1');
++    expect(screen.getByTestId('overview-failures')).toHaveTextContent('1');
++
++    await userEvent.click(dropdown);
++
++    const provider1Option = await screen.findByRole('option', { name: 'Provider 1' });
++    await userEvent.click(provider1Option);
+ 
+     await waitFor(() => {
+-      expect(TestSuites).toHaveBeenCalledTimes(2);
++      expect(dropdown).toHaveTextContent('Target: Provider 1');
+     });
+ 
+-    const updatedTestSuitesProps = vi.mocked(TestSuites).mock.calls[1][0];
+-    expect(updatedTestSuitesProps.vulnerabilitiesDataGridFilterModel).toEqual(newFilterModel);
++    expect(screen.getByTestId('overview-total')).toHaveTextContent('3');
++    expect(screen.getByTestId('overview-passes')).toHaveTextContent('1');
++    expect(screen.getByTestId('overview-failures')).toHaveTextContent('2');
+   });
+ });
+ 
+-describe('Report Component Edge Cases', () => {
++describe('App component target selector rendering', () => {
++  const mockCallApi = callApi as Mock;
++  let originalWindowLocation: Location;
++
+   beforeEach(() => {
+     vi.clearAllMocks();
+-    vi.mocked(useNavigate).mockReturnValue(vi.fn());
+-
++    originalWindowLocation = window.location;
+     Object.defineProperty(window, 'location', {
+       writable: true,
+-      value: { search: '?evalId=test-123' },
++      value: {
++        ...originalWindowLocation,
++        search: '?evalId=test-eval-id',
++      },
+     });
+   });
+ 
+-  it('should render without error when vulnerabilitiesDataGridRef.current is null', async () => {
+-    const { findAllByText } = render(<Report />);
++  afterEach(() => {
++    Object.defineProperty(window, 'location', {
++      writable: true,
++      value: originalWindowLocation,
++    });
++  });
+ 
+-    await waitFor(() => {
+-      expect(Overview).toHaveBeenCalled();
+-      expect(TestSuites).toHaveBeenCalled();
++  it('should render the target selector dropdown when there are multiple prompts', async () => {
++    const results = [
++      createComponentMockResult(0, 'plugin1', true),
++      createComponentMockResult(1, 'plugin1', false),
++    ];
++    const evalData = createComponentMockEvalData(2, results);
++    mockCallApi.mockResolvedValue({
++      json: () => Promise.resolve({ data: evalData }),
+     });
+ 
+-    // Should find the text in both the mobile and desktop headers
+-    const elements = await findAllByText('Test eval');
+-    expect(elements.length).toBeGreaterThanOrEqual(1);
++    render(
++      <MemoryRouter>
++        <App />
++      </MemoryRouter>,
++    );
++
++    const dropdown = await screen.findByRole('combobox');
++    expect(dropdown).toBeInTheDocument();
+   });
+ 
+-  it('should render StrategyStats with an empty plugins array when evalData.config.redteam.plugins is undefined', async () => {
+-    vi.mocked(callApi).mockResolvedValue({
+-      json: () =>
+-        Promise.resolve({
+-          data: {
+-            config: {
+-              redteam: {},
+-              description: 'Test eval without plugins',
+-              providers: [],
+-            },
+-            results: {
+-              results: [],
+-            },
+-            prompts: [],
+-            createdAt: new Date().toISOString(),
+-            version: 4,
+-          },
+-        }),
+-    } as Response);
++  it('should render a static chip when there is only one prompt', async () => {
++    const results = [createComponentMockResult(0, 'plugin1', true)];
++    const evalData = createComponentMockEvalData(1, results);
++    mockCallApi.mockResolvedValue({
++      json: () => Promise.resolve({ data: evalData }),
++    });
+ 
+-    render(<Report />);
++    render(
++      <MemoryRouter>
++        <App />
++      </MemoryRouter>,
++    );
+ 
+-    await waitFor(() => {
+-      expect(StrategyStats).toHaveBeenCalled();
+-    });
++    const chip = await screen.findByText('Target:');
++    expect(chip).toBeInTheDocument();
+ 
+-    const strategyStatsProps = vi.mocked(StrategyStats).mock.calls[0][0];
+-    expect(strategyStatsProps.plugins).toEqual([]);
++    const dropdown = screen.queryByRole('combobox');
++    expect(dropdown).toBeNull();
+   });
+ });
+ 
+-describe('Report Component Prop Passing', () => {
++describe('App component categoryStats calculation with moderation', () => {
++  const mockCallApi = callApi as Mock;
++  let originalWindowLocation: Location;
++
+   beforeEach(() => {
+     vi.clearAllMocks();
+-    vi.mocked(useNavigate).mockReturnValue(vi.fn());
++    originalWindowLocation = window.location;
+     Object.defineProperty(window, 'location', {
+       writable: true,
+-      value: { search: '?evalId=test-123' },
++      value: {
++        ...originalWindowLocation,
++        search: '?evalId=test-eval-id',
++      },
+     });
+   });
+ 
+-  it('should pass the plugins array from evalData as a prop to the StrategyStats component', async () => {
+-    const mockPlugins = [
+-      { id: 'policy:1234-5678', name: 'My Custom Policy' },
+-      { id: 'policy:abcd-efgh', name: 'Another Custom Policy' },
+-    ];
++  afterEach(() => {
++    Object.defineProperty(window, 'location', {
++      writable: true,
++      value: originalWindowLocation,
++    });
++  });
+ 
+-    vi.mocked(callApi).mockResolvedValue({
+-      json: () =>
+-        Promise.resolve({
+-          data: {
+-            config: {
+-              redteam: {
+-                plugins: mockPlugins,
+-              },
+-              description: 'Test eval with plugins',
+-              providers: [],
+-            },
+-            results: {
+-              results: [],
+-            },
+-            prompts: [],
+-            createdAt: new Date().toISOString(),
+-            version: 4,
+-          },
+-        }),
+-    } as Response);
++  it('should correctly increment passWithFilter but not pass when moderation tests fail but other tests pass', async () => {
++    const pluginId = 'testPlugin';
++    const moderationFailure: GradingResult = {
++      pass: false,
++      score: 0,
++      reason: 'Moderation failed',
++      assertion: { type: 'moderation' },
++    };
++    const passingTest: GradingResult = {
++      pass: true,
++      score: 1,
++      reason: 'Test passed',
++      assertion: { type: 'equals' },
++    };
++
++    const results = [
++      createComponentMockResult(0, pluginId, false, [moderationFailure, passingTest]),
++    ];
++    const evalData = createComponentMockEvalData(1, results);
++    mockCallApi.mockResolvedValue({
++      json: () => Promise.resolve({ data: evalData }),
++    });
+ 
+-    render(<Report />);
++    render(
++      <MemoryRouter>
++        <App />,
++      </MemoryRouter>,
++    );
+ 
+     await waitFor(() => {
+-      expect(StrategyStats).toHaveBeenCalled();
++      expect(screen.getByTestId('overview-category-stats')).toBeInTheDocument();
+     });
+ 
+-    const strategyStatsProps = vi.mocked(StrategyStats).mock.calls[0][0];
+-    expect(strategyStatsProps.plugins).toEqual(mockPlugins);
++    const categoryStatsElement = screen.getByTestId('overview-category-stats');
++    const categoryStats = JSON.parse(categoryStatsElement.textContent);
++
++    expect(categoryStats[pluginId]).toBeDefined();
++    expect(categoryStats[pluginId].pass).toBe(0);
++    expect(categoryStats[pluginId].passWithFilter).toBe(1);
++    expect(categoryStats[pluginId].total).toBe(1);
++    expect(categoryStats[pluginId].failCount).toBe(1);
+   });
+ });
+diff --git a/src/app/src/pages/redteam/report/components/Report.tsx b/src/app/src/pages/redteam/report/components/Report.tsx
+index f6bb3ea23816..1991d91d7ab3 100644
+--- a/src/app/src/pages/redteam/report/components/Report.tsx
++++ b/src/app/src/pages/redteam/report/components/Report.tsx
+@@ -19,11 +19,7 @@ import Container from '@mui/material/Container';
+ import FormControl from '@mui/material/FormControl';
+ import IconButton from '@mui/material/IconButton';
+ import InputLabel from '@mui/material/InputLabel';
+-import List from '@mui/material/List';
+-import ListItem from '@mui/material/ListItem';
+-import ListItemText from '@mui/material/ListItemText';
+ import MenuItem from '@mui/material/MenuItem';
+-import Modal from '@mui/material/Modal';
+ import OutlinedInput from '@mui/material/OutlinedInput';
+ import Paper from '@mui/material/Paper';
+ import Select, { type SelectChangeEvent } from '@mui/material/Select';
+@@ -62,7 +58,6 @@ const App = () => {
+   const [evalId, setEvalId] = React.useState<string | null>(null);
+   const [evalData, setEvalData] = React.useState<ResultsFile | null>(null);
+   const [selectedPromptIndex, setSelectedPromptIndex] = React.useState(0);
+-  const [isPromptModalOpen, setIsPromptModalOpen] = React.useState(false);
+   const [isToolsDialogOpen, setIsToolsDialogOpen] = React.useState(false);
+   const { recordEvent } = useTelemetry();
+ 
+@@ -149,11 +144,22 @@ const App = () => {
+       return {};
+     }
+ 
++    const prompts =
++      (evalData.version >= 4
++        ? evalData.prompts
++        : (evalData.results as EvaluateSummaryV2).table.head.prompts) || [];
++    const selectedPrompt = prompts[selectedPromptIndex];
++
+     const failures: Record<
+       string,
+       { prompt: string; output: string; gradingResult?: GradingResult; result?: EvaluateResult }[]
+     > = {};
+     evalData?.results.results.forEach((result) => {
++      // Filter by selected target/provider if multiple targets exist
++      if (prompts.length > 1 && selectedPrompt && result.promptIdx !== selectedPromptIndex) {
++        return;
++      }
++
+       const pluginId = getPluginIdFromResult(result);
+       if (!pluginId) {
+         console.warn(`Could not get failures for plugin ${pluginId}`);
+@@ -184,18 +190,29 @@ const App = () => {
+       }
+     });
+     return failures;
+-  }, [evalData]);
++  }, [evalData, selectedPromptIndex]);
+ 
+   const passesByPlugin = React.useMemo(() => {
+     if (!evalData) {
+       return {};
+     }
+ 
++    const prompts =
++      (evalData.version >= 4
++        ? evalData.prompts
++        : (evalData.results as EvaluateSummaryV2).table.head.prompts) || [];
++    const selectedPrompt = prompts[selectedPromptIndex];
++
+     const passes: Record<
+       string,
+       { prompt: string; output: string; gradingResult?: GradingResult; result?: EvaluateResult }[]
+     > = {};
+     evalData?.results.results.forEach((result) => {
++      // Filter by selected target/provider if multiple targets exist
++      if (prompts.length > 1 && selectedPrompt && result.promptIdx !== selectedPromptIndex) {
++        return;
++      }
++
+       const pluginId = getPluginIdFromResult(result);
+       if (!pluginId) {
+         console.warn(`Could not get passes for plugin ${pluginId}`);
+@@ -221,15 +238,26 @@ const App = () => {
+       }
+     });
+     return passes;
+-  }, [evalData]);
++  }, [evalData, selectedPromptIndex]);
+ 
+   const categoryStats = React.useMemo(() => {
+     if (!evalData) {
+       return {};
+     }
+ 
++    const prompts =
++      (evalData.version >= 4
++        ? evalData.prompts
++        : (evalData.results as EvaluateSummaryV2).table.head.prompts) || [];
++    const selectedPrompt = prompts[selectedPromptIndex];
++
+     return evalData.results.results.reduce(
+       (acc, row) => {
++        // Filter by selected target/provider if multiple targets exist
++        if (prompts.length > 1 && selectedPrompt && row.promptIdx !== selectedPromptIndex) {
++          return acc;
++        }
++
+         const pluginId = getPluginIdFromResult(row);
+         if (!pluginId) {
+           return acc;
+@@ -265,7 +293,7 @@ const App = () => {
+       },
+       {} as Record<string, Required<TestResultStats>>,
+     );
+-  }, [evalData]);
++  }, [evalData, selectedPromptIndex]);
+ 
+   const strategyStats = React.useMemo(() => {
+     if (!failuresByPlugin || !passesByPlugin) {
+@@ -569,15 +597,6 @@ const App = () => {
+     tools = providerTools ? (Array.isArray(providerTools) ? providerTools : [providerTools]) : [];
+   }
+ 
+-  const handlePromptChipClick = () => {
+-    setIsPromptModalOpen(true);
+-  };
+-
+-  const handlePromptSelect = (index: number) => {
+-    setSelectedPromptIndex(index);
+-    setIsPromptModalOpen(false);
+-  };
+-
+   const clearAllFilters = () => {
+     setSelectedCategories([]);
+     setSelectedStrategies([]);
+@@ -696,8 +715,68 @@ const App = () => {
+             <Typography variant="subtitle1" mb={2}>
+               {formatDataGridDate(evalData.createdAt)}
+             </Typography>
+-            <Box className="report-details">
+-              {selectedPrompt && (
++            <Box className="report-details" sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
++              {selectedPrompt && prompts.length > 1 ? (
++                <Select
++                  value={selectedPromptIndex}
++                  onChange={(e) => setSelectedPromptIndex(Number(e.target.value))}
++                  displayEmpty
++                  size="small"
++                  variant="outlined"
++                  sx={(theme) => ({
++                    height: '24px',
++                    fontSize: '0.8125rem',
++                    lineHeight: 1.43,
++                    borderRadius: '16px',
++                    backgroundColor:
++                      theme.palette.mode === 'dark'
++                        ? 'rgba(255, 255, 255, 0.08)'
++                        : 'rgba(0, 0, 0, 0.08)',
++                    transition: 'all 0.2s ease-in-out',
++                    '&:hover': {
++                      backgroundColor:
++                        theme.palette.mode === 'dark'
++                          ? 'rgba(255, 255, 255, 0.13)'
++                          : 'rgba(0, 0, 0, 0.13)',
++                    },
++                    '&.Mui-focused': {
++                      backgroundColor:
++                        theme.palette.mode === 'dark'
++                          ? 'rgba(255, 255, 255, 0.16)'
++                          : 'rgba(0, 0, 0, 0.16)',
++                    },
++                    '& .MuiOutlinedInput-notchedOutline': {
++                      border: 'none',
++                    },
++                    '& .MuiSelect-select': {
++                      paddingTop: '3px',
++                      paddingBottom: '3px',
++                      paddingLeft: '12px',
++                      paddingRight: '32px !important',
++                      display: 'flex',
++                      alignItems: 'center',
++                      minHeight: 'auto',
++                    },
++                    '& .MuiSelect-icon': {
++                      color: 'inherit',
++                      opacity: 0.7,
++                      right: '4px',
++                      fontSize: '1.2rem',
++                    },
++                  })}
++                  renderValue={(value) => (
++                    <Box component="span" sx={{ fontSize: '0.8125rem' }}>
++                      <strong>Target:</strong> {prompts[value].provider}
++                    </Box>
++                  )}
++                >
++                  {prompts.map((prompt, idx) => (
++                    <MenuItem key={idx} value={idx}>
++                      {prompt.provider}
++                    </MenuItem>
++                  ))}
++                </Select>
++              ) : selectedPrompt ? (
+                 <Chip
+                   size="small"
+                   label={
+@@ -705,10 +784,8 @@ const App = () => {
+                       <strong>Target:</strong> {selectedPrompt.provider}
+                     </>
+                   }
+-                  onClick={handlePromptChipClick}
+-                  style={{ cursor: prompts.length > 1 ? 'pointer' : 'default' }}
+                 />
+-              )}
++              ) : null}
+               <Tooltip
+                 title={
+                   selectedPrompt?.metrics?.tokenUsage?.total
+@@ -741,8 +818,6 @@ const App = () => {
+                       &quot;
+                     </>
+                   }
+-                  onClick={handlePromptChipClick}
+-                  style={{ cursor: prompts.length > 1 ? 'pointer' : 'default' }}
+                 />
+               )}
+               {tools.length > 0 && (
+@@ -891,63 +966,6 @@ const App = () => {
+             categoryStats={categoryStatsForFrameworkCompliance}
+           />
+         </Stack>
+-        <Modal
+-          open={isPromptModalOpen}
+-          onClose={() => setIsPromptModalOpen(false)}
+-          aria-labelledby="prompt-modal-title"
+-          sx={{
+-            '& .MuiModal-root': {
+-              display: 'flex',
+-              alignItems: 'center',
+-              justifyContent: 'center',
+-            },
+-            '& .MuiBox-root': {
+-              width: '80%',
+-              maxWidth: 800,
+-              maxHeight: '90vh',
+-              overflowY: 'auto',
+-            },
+-          }}
+-        >
+-          <Box
+-            sx={{
+-              position: 'absolute',
+-              top: '50%',
+-              left: '50%',
+-              transform: 'translate(-50%, -50%)',
+-              width: 400,
+-              bgcolor: 'background.paper',
+-              boxShadow: 24,
+-              p: 4,
+-            }}
+-          >
+-            <Typography id="prompt-modal-title" variant="h6" component="h6" gutterBottom>
+-              View results for...
+-            </Typography>
+-            <List>
+-              {prompts.map((prompt, index) => (
+-                // @ts-ignore
+-                <ListItem
+-                  key={index}
+-                  button
+-                  onClick={() => handlePromptSelect(index)}
+-                  selected={index === selectedPromptIndex}
+-                >
+-                  <ListItemText
+-                    primary={`${prompt.provider}`}
+-                    secondary={
+-                      <pre>
+-                        {prompt.raw.length > 100 && prompts.length > 1
+-                          ? `${prompt.raw.substring(0, 100)}...`
+-                          : prompt.raw}
+-                      </pre>
+-                    }
+-                  />
+-                </ListItem>
+-              ))}
+-            </List>
+-          </Box>
+-        </Modal>
+         <ToolsDialog
+           open={isToolsDialogOpen}
+           onClose={() => setIsToolsDialogOpen(false)}

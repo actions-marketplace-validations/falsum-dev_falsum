@@ -1,0 +1,2645 @@
+# Falsum Stage 2.6 Blind Holdout Candidate — Topup (UNTRUNCATED Full PR Diff)
+# Repo: Helicone/helicone (5467 stars, license=Apache-2.0)
+# PR: https://github.com/Helicone/helicone/pull/4922
+# Title: Justin/admin page touchups and fixes
+# Agent: Cursor | Merged: true | TriageBucket: RANDOM_MERGED_AGENT
+# TriageMatch: packages/__tests__/stripeFeeCalculator.test.ts (59 changed test lines)
+# Files: prod=14, test=1
+diff --git a/bifrost/app/credits/waitlistPage.tsx b/bifrost/app/credits/waitlistPage.tsx
+index e032934498..6b52e89138 100644
+--- a/bifrost/app/credits/waitlistPage.tsx
++++ b/bifrost/app/credits/waitlistPage.tsx
+@@ -356,7 +356,7 @@ const response = await client.chat.completions.create({
+                     provider cost for each API call.{" "}
+                     <strong>No Helicone AI Gateway fees</strong> — you only pay
+                     the provider&apos;s list price plus standard payment processing
+-                    fees (2.9% + $0.30 per transaction). No markups, no platform
++                    fees (3% + $0.30 per transaction). No markups, no platform
+                     fees, no surprises. Your credits work across all supported
+                     providers from a single balance.
+                   </AccordionContent>
+diff --git a/bifrost/lib/clients/jawnTypes/private.ts b/bifrost/lib/clients/jawnTypes/private.ts
+index 387498ac9b..1498b0e8fc 100644
+--- a/bifrost/lib/clients/jawnTypes/private.ts
++++ b/bifrost/lib/clients/jawnTypes/private.ts
+@@ -454,9 +454,6 @@ export interface paths {
+   "/v1/alert-banner": {
+     get: operations["GetAlertBanners"];
+   };
+-  "/v1/admin/gateway/dashboard_data": {
+-    post: operations["GetGatewayDashboardData"];
+-  };
+   "/v1/admin/has-feature-flag": {
+     post: operations["HasFeatureFlag"];
+   };
+@@ -522,15 +519,18 @@ export interface paths {
+     /** @description Backfill costs in Clickhouse with updated cost package data. */
+     post: operations["BackfillCosts"];
+   };
++  "/v1/admin/helix-thread/{sessionId}": {
++    get: operations["GetHelixThread"];
++  };
++  "/v1/admin/wallet/gateway/dashboard_data": {
++    post: operations["GetGatewayDashboardData"];
++  };
+   "/v1/admin/wallet/{orgId}": {
+     post: operations["GetWalletDetails"];
+   };
+   "/v1/admin/wallet/{orgId}/tables/{tableName}": {
+     post: operations["GetWalletTableData"];
+   };
+-  "/v1/admin/helix-thread/{sessionId}": {
+-    get: operations["GetHelixThread"];
+-  };
+   "/v1/audio/convert-to-wav": {
+     post: operations["ConvertToWav"];
+   };
+@@ -3174,7 +3174,7 @@ Json: JsonObject;
+     };
+     Setting: components["schemas"]["KafkaSettings"] | components["schemas"]["AzureExperiment"] | components["schemas"]["ApiKey"];
+     /** @enum {string} */
+-    SettingName: "stripe:products" | "kafka:dlq" | "kafka:log" | "kafka:score" | "kafka:dlq:score" | "kafka:dlq:eu" | "kafka:log:eu" | "kafka:orgs-to-dlq" | "azure:experiment" | "openai:apiKey" | "anthropic:apiKey" | "openrouter:apiKey" | "togetherai:apiKey" | "sqs:request-response-logs" | "sqs:helicone-scores" | "sqs:request-response-logs-dlq" | "sqs:helicone-scores-dlq";
++    SettingName: "kafka:dlq" | "kafka:log" | "kafka:score" | "kafka:dlq:score" | "kafka:dlq:eu" | "kafka:log:eu" | "kafka:orgs-to-dlq" | "azure:experiment" | "openai:apiKey" | "anthropic:apiKey" | "openrouter:apiKey" | "togetherai:apiKey" | "sqs:request-response-logs" | "sqs:helicone-scores" | "sqs:request-response-logs-dlq" | "sqs:helicone-scores-dlq" | "stripe:products";
+     /**
+      * @description The **`URL`** interface is used to parse, construct, normalize, and encode URL.
+      *
+@@ -15866,6 +15866,78 @@ Json: JsonObject;
+       error: null;
+     };
+     "Result_InAppThread.string_": components["schemas"]["ResultSuccess_InAppThread_"] | components["schemas"]["ResultError_string_"];
++    "ResultSuccess__organizations-Array__orgId-string--orgName-string--stripeCustomerId-string--totalPayments-number--paymentsCount-number--clickhouseTotalSpend-number--lastPaymentDate-number-or-null--tier-string--ownerEmail-string__--summary_58__totalOrgsWithCredits-number--totalCreditsIssued-number--totalCreditsSpent-number_--isProduction-boolean__": {
++      data: {
++        isProduction: boolean;
++        summary: {
++          /** Format: double */
++          totalCreditsSpent: number;
++          /** Format: double */
++          totalCreditsIssued: number;
++          /** Format: double */
++          totalOrgsWithCredits: number;
++        };
++        organizations: ({
++            ownerEmail: string;
++            tier: string;
++            /** Format: double */
++            lastPaymentDate: number | null;
++            /** Format: double */
++            clickhouseTotalSpend: number;
++            /** Format: double */
++            paymentsCount: number;
++            /** Format: double */
++            totalPayments: number;
++            stripeCustomerId: string;
++            orgName: string;
++            orgId: string;
++          })[];
++      };
++      /** @enum {number|null} */
++      error: null;
++    };
++    "Result__organizations-Array__orgId-string--orgName-string--stripeCustomerId-string--totalPayments-number--paymentsCount-number--clickhouseTotalSpend-number--lastPaymentDate-number-or-null--tier-string--ownerEmail-string__--summary_58__totalOrgsWithCredits-number--totalCreditsIssued-number--totalCreditsSpent-number_--isProduction-boolean_.string_": components["schemas"]["ResultSuccess__organizations-Array__orgId-string--orgName-string--stripeCustomerId-string--totalPayments-number--paymentsCount-number--clickhouseTotalSpend-number--lastPaymentDate-number-or-null--tier-string--ownerEmail-string__--summary_58__totalOrgsWithCredits-number--totalCreditsIssued-number--totalCreditsSpent-number_--isProduction-boolean__"] | components["schemas"]["ResultError_string_"];
++    WalletState: {
++      /** Format: double */
++      balance: number;
++      /** Format: double */
++      effectiveBalance: number;
++      /** Format: double */
++      totalCredits: number;
++      /** Format: double */
++      totalDebits: number;
++      /** Format: double */
++      totalEscrow: number;
++      disallowList: {
++          model: string;
++          provider: string;
++          helicone_request_id: string;
++        }[];
++    };
++    ResultSuccess_WalletState_: {
++      data: components["schemas"]["WalletState"];
++      /** @enum {number|null} */
++      error: null;
++    };
++    "Result_WalletState.string_": components["schemas"]["ResultSuccess_WalletState_"] | components["schemas"]["ResultError_string_"];
++    TableDataResponse: {
++      /** Format: double */
++      pageSize: number;
++      data: {
++        message?: string;
++        /** Format: double */
++        page: number;
++        /** Format: double */
++        total: number;
++        data: unknown[];
++      };
++    };
++    ResultSuccess_TableDataResponse_: {
++      data: components["schemas"]["TableDataResponse"];
++      /** @enum {number|null} */
++      error: null;
++    };
++    "Result_TableDataResponse.string_": components["schemas"]["ResultSuccess_TableDataResponse_"] | components["schemas"]["ResultError_string_"];
+     ConvertToWavResponse: {
+       data: string | null;
+       error: string | null;
+@@ -18589,16 +18661,6 @@ export interface operations {
+       };
+     };
+   };
+-  GetGatewayDashboardData: {
+-    responses: {
+-      /** @description Ok */
+-      200: {
+-        content: {
+-          "application/json": components["schemas"]["ResultError_unknown_"] | components["schemas"]["ResultSuccess_unknown_"];
+-        };
+-      };
+-    };
+-  };
+   HasFeatureFlag: {
+     requestBody: {
+       content: {
+@@ -19109,52 +19171,62 @@ export interface operations {
+       };
+     };
+   };
+-  GetWalletDetails: {
++  GetHelixThread: {
+     parameters: {
+       path: {
+-        orgId: string;
++        sessionId: string;
+       };
+     };
+     responses: {
+       /** @description Ok */
+       200: {
+         content: {
+-          "application/json": components["schemas"]["ResultError_unknown_"] | components["schemas"]["ResultSuccess_any_"];
++          "application/json": components["schemas"]["Result_InAppThread.string_"];
+         };
+       };
+     };
+   };
+-  GetWalletTableData: {
+-    parameters: {
+-      query?: {
+-        page?: number;
+-        pageSize?: number;
++  GetGatewayDashboardData: {
++    responses: {
++      /** @description Ok */
++      200: {
++        content: {
++          "application/json": components["schemas"]["Result__organizations-Array__orgId-string--orgName-string--stripeCustomerId-string--totalPayments-number--paymentsCount-number--clickhouseTotalSpend-number--lastPaymentDate-number-or-null--tier-string--ownerEmail-string__--summary_58__totalOrgsWithCredits-number--totalCreditsIssued-number--totalCreditsSpent-number_--isProduction-boolean_.string_"];
++        };
+       };
++    };
++  };
++  GetWalletDetails: {
++    parameters: {
+       path: {
+         orgId: string;
+-        tableName: string;
+       };
+     };
+     responses: {
+       /** @description Ok */
+       200: {
+         content: {
+-          "application/json": components["schemas"]["ResultError_unknown_"] | components["schemas"]["ResultSuccess_any_"];
++          "application/json": components["schemas"]["Result_WalletState.string_"];
+         };
+       };
+     };
+   };
+-  GetHelixThread: {
++  GetWalletTableData: {
+     parameters: {
++      query?: {
++        page?: number;
++        pageSize?: number;
++      };
+       path: {
+-        sessionId: string;
++        orgId: string;
++        tableName: string;
+       };
+     };
+     responses: {
+       /** @description Ok */
+       200: {
+         content: {
+-          "application/json": components["schemas"]["Result_InAppThread.string_"];
++          "application/json": components["schemas"]["Result_TableDataResponse.string_"];
+         };
+       };
+     };
+diff --git a/packages/__tests__/stripeFeeCalculator.test.ts b/packages/__tests__/stripeFeeCalculator.test.ts
+new file mode 100644
+index 0000000000..4c9a25de64
+--- /dev/null
++++ b/packages/__tests__/stripeFeeCalculator.test.ts
+@@ -0,0 +1,59 @@
++import {
++  STRIPE_PERCENT_FEE_RATE,
++  STRIPE_FIXED_FEE_CENTS,
++  calculateStripeFee,
++  calculateNetAmount,
++  calculateGrossFromNet,
++  dollarsToCents,
++} from "../common/stripe/feeCalculator";
++
++describe("Stripe Fee Calculator", () => {
++  it("should have correct fee constants", () => {
++    expect(STRIPE_PERCENT_FEE_RATE).toBe(0.03);
++    expect(STRIPE_FIXED_FEE_CENTS).toBe(30);
++  });
++
++  it("should calculate stripe fees correctly", () => {
++    // Test $100 transaction
++    const amountCents = 10000;
++    const fee = calculateStripeFee(amountCents, 1);
++    // 3% of 10000 = 300, plus 30 cents = 330 cents
++    expect(fee).toBe(330);
++  });
++
++  it("should calculate net amount correctly", () => {
++    // Test $100 with 1 transaction
++    const grossCents = 10000;
++    const net = calculateNetAmount(grossCents, 1);
++    // 10000 - 330 = 9670 cents
++    expect(net).toBe(9670);
++  });
++
++  it("should handle multiple transactions correctly", () => {
++    // Test $100 split across 2 transactions
++    const grossCents = 10000;
++    const fee = calculateStripeFee(grossCents, 2);
++    // 3% of 10000 = 300, plus 60 cents (2 x 30) = 360 cents
++    expect(fee).toBe(360);
++
++    const net = calculateNetAmount(grossCents, 2);
++    expect(net).toBe(9640);
++  });
++
++  it("should calculate gross from net correctly", () => {
++    // If we want to receive $97 net
++    const netCents = 9700;
++    const gross = calculateGrossFromNet(netCents, 1);
++    // (9700 + 30) / 0.97 = 10030.927... rounded up to 10031
++    expect(gross).toBe(10031);
++
++    // Verify: 10031 * 0.03 = 301 (rounded up), plus 30 = 331 fee
++    // 10031 - 331 = 9700 ✓
++  });
++
++  it("should convert dollars to cents correctly", () => {
++    expect(dollarsToCents(100)).toBe(10000);
++    expect(dollarsToCents(99.99)).toBe(9999);
++    expect(dollarsToCents(0.01)).toBe(1);
++  });
++});
+\ No newline at end of file
+diff --git a/packages/common/index.ts b/packages/common/index.ts
+new file mode 100644
+index 0000000000..03bf6282d1
+--- /dev/null
++++ b/packages/common/index.ts
+@@ -0,0 +1,2 @@
++// Export all stripe fee calculation utilities
++export * from './stripe/feeCalculator';
+\ No newline at end of file
+diff --git a/packages/common/package.json b/packages/common/package.json
+new file mode 100644
+index 0000000000..f84c8f999f
+--- /dev/null
++++ b/packages/common/package.json
+@@ -0,0 +1,5 @@
++{
++  "name": "@helicone-package/common",
++  "types": "./",
++  "version": "1.0.0"
++}
+diff --git a/packages/common/stripe/feeCalculator.ts b/packages/common/stripe/feeCalculator.ts
+new file mode 100644
+index 0000000000..afb9a668ef
+--- /dev/null
++++ b/packages/common/stripe/feeCalculator.ts
+@@ -0,0 +1,96 @@
++/**
++ * Stripe fee calculation utilities
++ * Based on Stripe's standard processing fees: 3% + $0.30 per transaction
++ */
++
++/** Stripe percentage fee rate (3%) */
++export const STRIPE_PERCENT_FEE_RATE = 0.03;
++
++/** Stripe fixed fee per transaction in cents ($0.30) */
++export const STRIPE_FIXED_FEE_CENTS = 30;
++
++/**
++ * Calculate Stripe processing fees for a given amount
++ * @param amountCents - The amount in cents
++ * @param transactionCount - Number of transactions (default: 1)
++ * @returns Total fees in cents
++ */
++export function calculateStripeFee(
++  amountCents: number,
++  transactionCount: number = 1
++): number {
++  const percentageFee = Math.ceil(amountCents * STRIPE_PERCENT_FEE_RATE);
++  const fixedFee = STRIPE_FIXED_FEE_CENTS * transactionCount;
++  return percentageFee + fixedFee;
++}
++
++/**
++ * Calculate net amount after removing Stripe fees
++ * This is the actual amount received after Stripe takes their cut
++ * @param grossAmountCents - The total amount charged in cents
++ * @param transactionCount - Number of transactions
++ * @returns Net amount in cents after fees
++ */
++export function calculateNetAmount(
++  grossAmountCents: number,
++  transactionCount: number
++): number {
++  const fees = calculateStripeFee(grossAmountCents, transactionCount);
++  return grossAmountCents - fees;
++}
++
++/**
++ * Calculate gross amount needed to achieve a desired net amount
++ * This is useful for determining how much to charge to receive a specific amount
++ * @param netAmountCents - The desired net amount in cents
++ * @param transactionCount - Number of transactions
++ * @returns Gross amount in cents that needs to be charged
++ */
++export function calculateGrossFromNet(
++  netAmountCents: number,
++  transactionCount: number
++): number {
++  // Formula: grossAmount = (netAmount + fixedFees) / (1 - percentFeeRate)
++  const fixedFees = STRIPE_FIXED_FEE_CENTS * transactionCount;
++  const grossAmount = (netAmountCents + fixedFees) / (1 - STRIPE_PERCENT_FEE_RATE);
++  return Math.ceil(grossAmount);
++}
++
++/**
++ * Calculate the average fee per transaction for a given total amount
++ * @param totalAmountCents - The total amount in cents
++ * @param transactionCount - Number of transactions
++ * @returns Average fee per transaction in cents
++ */
++export function calculateAverageFeePerTransaction(
++  totalAmountCents: number,
++  transactionCount: number
++): number {
++  if (transactionCount === 0) return 0;
++  const totalFees = calculateStripeFee(totalAmountCents, transactionCount);
++  return Math.round(totalFees / transactionCount);
++}
++
++/**
++ * Format cents to dollars string
++ * @param cents - Amount in cents
++ * @param includeSymbol - Whether to include $ symbol
++ * @returns Formatted dollar string
++ */
++export function formatCentsAsDollars(
++  cents: number,
++  includeSymbol: boolean = true
++): string {
++  const dollars = cents / 100;
++  const formatted = dollars.toFixed(2);
++  return includeSymbol ? `$${formatted}` : formatted;
++}
++
++/**
++ * Convert dollars to cents
++ * @param dollars - Amount in dollars
++ * @returns Amount in cents
++ */
++export function dollarsToCents(dollars: number): number {
++  return Math.round(dollars * 100);
++}
+\ No newline at end of file
+diff --git a/supabase/migrations/20250929000035_stripe_update_35_to_39.sql b/supabase/migrations/20250929000035_stripe_update_35_to_39.sql
+new file mode 100644
+index 0000000000..e734bb6a6d
+--- /dev/null
++++ b/supabase/migrations/20250929000035_stripe_update_35_to_39.sql
+@@ -0,0 +1,128 @@
++create table
++    if not exists "stripe"."checkout_sessions" (
++        "id" text primary key,
++        "object" text,
++        "adaptive_pricing" jsonb,
++        "after_expiration" jsonb,
++        "allow_promotion_codes" boolean,
++        "amount_subtotal" integer,
++        "amount_total" integer,
++        "automatic_tax" jsonb,
++        "billing_address_collection" text,
++        "cancel_url" text,
++        "client_reference_id" text,
++        "client_secret" text,
++        "collected_information" jsonb,
++        "consent" jsonb,
++        "consent_collection" jsonb,
++        "created" integer,
++        "currency" text,
++        "currency_conversion" jsonb,
++        "custom_fields" jsonb,
++        "custom_text" jsonb,
++        "customer" text,
++        "customer_creation" text,
++        "customer_details" jsonb,
++        "customer_email" text,
++        "discounts" jsonb,
++        "expires_at" integer,
++        "invoice" text,
++        "invoice_creation" jsonb,
++        "livemode" boolean,
++        "locale" text,
++        "metadata" jsonb,
++        "mode" text,
++        "optional_items" jsonb,
++        "payment_intent" text,
++        "payment_link" text,
++        "payment_method_collection" text,
++        "payment_method_configuration_details" jsonb,
++        "payment_method_options" jsonb,
++        "payment_method_types" jsonb,
++        "payment_status" text,
++        "permissions" jsonb,
++        "phone_number_collection" jsonb,
++        "presentment_details" jsonb,
++        "recovered_from" text,
++        "redirect_on_completion" text,
++        "return_url" text,
++        "saved_payment_method_options" jsonb,
++        "setup_intent" text,
++        "shipping_address_collection" jsonb,
++        "shipping_cost" jsonb,
++        "shipping_details" jsonb,
++        "shipping_options" jsonb,
++        "status" text,
++        "submit_type" text,
++        "subscription" text,
++        "success_url" text,
++        "tax_id_collection" jsonb,
++        "total_details" jsonb,
++        "ui_mode" text,
++        "url" text,
++        "wallet_options" jsonb,
++        "updated_at" timestamptz default timezone('utc'::text, now()) not null,
++        "last_synced_at" timestamptz
++    );
++
++create index stripe_checkout_sessions_customer_idx on "stripe"."checkout_sessions" using btree (customer);
++create index stripe_checkout_sessions_subscription_idx on "stripe"."checkout_sessions" using btree (subscription);
++create index stripe_checkout_sessions_payment_intent_idx on "stripe"."checkout_sessions" using btree (payment_intent);
++create index stripe_checkout_sessions_invoice_idx on "stripe"."checkout_sessions" using btree (invoice);
++
++create trigger handle_updated_at
++    before update
++    on stripe.checkout_sessions
++    for each row
++    execute procedure set_updated_at();
++
++
++
++create table if not exists "stripe"."checkout_session_line_items" (
++  "id" text primary key,
++  "object" text,
++  "amount_discount" integer,
++  "amount_subtotal" integer,
++  "amount_tax" integer,
++  "amount_total" integer,
++  "currency" text,
++  "description" text,
++  "price" text references "stripe"."prices" on delete cascade,
++  "quantity" integer,
++  "checkout_session" text references "stripe"."checkout_sessions" on delete cascade,
++  "updated_at" timestamptz default timezone('utc'::text, now()) not null,
++  "last_synced_at" timestamptz
++);
++
++create index stripe_checkout_session_line_items_session_idx on "stripe"."checkout_session_line_items" using btree (checkout_session);
++create index stripe_checkout_session_line_items_price_idx on "stripe"."checkout_session_line_items" using btree (price);
++
++create trigger handle_updated_at
++    before update
++    on stripe.checkout_session_line_items
++    for each row
++    execute procedure set_updated_at(); 
++
++
++create table
++    if not exists "stripe"."features" (
++        "id" text primary key,
++        object text,
++        livemode boolean,
++        name text,
++        lookup_key text unique,
++        active boolean,
++        metadata jsonb,
++        updated_at timestamptz default timezone('utc'::text, now()) not null,
++        last_synced_at timestamptz
++    );
++
++create trigger handle_updated_at
++    before update
++    on stripe.features
++    for each row
++    execute procedure set_updated_at();
++
++
++
++ALTER TYPE "stripe"."subscription_status" ADD VALUE 'paused';
+\ No newline at end of file
+diff --git a/valhalla/jawn/src/controllers/private/adminController.ts b/valhalla/jawn/src/controllers/private/adminController.ts
+index 6f02917c8a..afbc4e0c43 100644
+--- a/valhalla/jawn/src/controllers/private/adminController.ts
++++ b/valhalla/jawn/src/controllers/private/adminController.ts
+@@ -59,135 +59,6 @@ export const authCheckThrow = async (userId: string | undefined) => {
+ @Tags("Admin")
+ @Security("api_key")
+ export class AdminController extends Controller {
+-  @Post("/gateway/dashboard_data")
+-  public async getGatewayDashboardData(
+-    @Request() request: JawnAuthenticatedRequest
+-  ) {
+-    await authCheckThrow(request.authParams.userId);
+-    const settingsManager = new SettingsManager();
+-    const stripeProductSettings =
+-      await settingsManager.getSetting("stripe:products");
+-    if (
+-      !stripeProductSettings ||
+-      !stripeProductSettings.cloudGatewayTokenUsageProduct
+-    ) {
+-      return err("stripe:products setting is not configured");
+-    }
+-    const tokenUsageProductId =
+-      stripeProductSettings.cloudGatewayTokenUsageProduct;
+-
+-    // Get organizations with payments
+-    const paymentsResult = await dbExecute<{
+-      org_id: string;
+-      org_name: string;
+-      stripe_customer_id: string;
+-      tier: string;
+-      total_amount_received: number;
+-      last_payment_date: string;
+-      owner_email: string;
+-    }>(
+-      `
+-      SELECT 
+-        organization.id as org_id,
+-        organization.name as org_name,
+-        organization.stripe_customer_id,
+-        organization.tier,
+-        SUM(stripe.payment_intents.amount_received) as total_amount_received,
+-        MAX(stripe.payment_intents.created) as last_payment_date,
+-        auth.users.email as owner_email
+-      FROM stripe.payment_intents 
+-      LEFT JOIN organization ON organization.stripe_customer_id = stripe.payment_intents.customer
+-      LEFT JOIN auth.users ON organization.owner = auth.users.id
+-      WHERE stripe.payment_intents.metadata->>'productId' = $1
+-        AND stripe.payment_intents.status = 'succeeded'
+-        AND organization.id IS NOT NULL
+-      GROUP BY organization.id, organization.name, organization.stripe_customer_id, organization.tier, auth.users.email
+-      ORDER BY total_amount_received DESC
+-      LIMIT 1000
+-      `,
+-      [tokenUsageProductId]
+-    );
+-
+-    if (paymentsResult.error) {
+-      return err(paymentsResult.error);
+-    }
+-
+-    if (!paymentsResult.data || paymentsResult.data.length === 0) {
+-      return ok({
+-        organizations: [],
+-        summary: {
+-          totalOrgsWithCredits: 0,
+-          totalCreditsIssued: 0,
+-          totalCreditsSpent: 0,
+-        },
+-      });
+-    }
+-
+-    // Get ClickHouse spending for these organizations
+-    const orgIds = paymentsResult.data.map((org) => org.org_id);
+-
+-    const clickhouseSpendResult = await clickhouseDb.dbQuery<{
+-      organization_id: string;
+-      total_cost: number;
+-    }>(
+-      `
+-      SELECT
+-        organization_id,
+-        SUM(cost) as total_cost
+-      FROM request_response_rmt
+-      WHERE organization_id IN (${orgIds.map((orgId) => `'${orgId}'`).join(",")})
+-      and is_passthrough_billing = true
+-      GROUP BY organization_id
+-      `,
+-      []
+-    );
+-
+-    const clickhouseSpendMap = new Map<string, number>();
+-    if (!clickhouseSpendResult.error && clickhouseSpendResult.data) {
+-      clickhouseSpendResult.data.forEach((row) => {
+-        // Divide by precision multiplier to get dollars
+-        clickhouseSpendMap.set(
+-          row.organization_id,
+-          Number(row.total_cost) / COST_PRECISION_MULTIPLIER
+-        );
+-      });
+-    }
+-
+-    // Combine the data
+-    const organizations = paymentsResult.data.map((org) => ({
+-      orgId: org.org_id,
+-      orgName: org.org_name || "Unknown",
+-      stripeCustomerId: org.stripe_customer_id,
+-      totalPayments: org.total_amount_received / 100, // Convert cents to dollars
+-      clickhouseTotalSpend: clickhouseSpendMap.get(org.org_id) || 0,
+-      lastPaymentDate: org.last_payment_date
+-        ? Number(org.last_payment_date) * 1000
+-        : null, // Convert seconds to milliseconds
+-      tier: org.tier || "free",
+-      ownerEmail: org.owner_email || "Unknown",
+-    }));
+-
+-    // Calculate summary
+-    const totalCreditsIssued = organizations.reduce(
+-      (sum, org) => sum + org.totalPayments,
+-      0
+-    );
+-    const totalCreditsSpent = organizations.reduce(
+-      (sum, org) => sum + org.clickhouseTotalSpend,
+-      0
+-    );
+-
+-    return ok({
+-      organizations,
+-      summary: {
+-        totalOrgsWithCredits: organizations.length,
+-        totalCreditsIssued,
+-        totalCreditsSpent,
+-      },
+-      isProduction: ENVIRONMENT === "production",
+-    });
+-  }
+-
+   @Post("/has-feature-flag")
+   public async hasFeatureFlag(
+     @Request() request: JawnAuthenticatedRequest,
+@@ -1627,121 +1498,6 @@ export class AdminController extends Controller {
+     return { query };
+   }
+ 
+-  @Post("/wallet/{orgId}")
+-  public async getWalletDetails(
+-    @Request() request: JawnAuthenticatedRequest,
+-    @Path() orgId: string
+-  ) {
+-    await authCheckThrow(request.authParams.userId);
+-
+-    // Get the wallet state from the worker API using admin credentials
+-    const workerApiUrl =
+-      process.env.HELICONE_WORKER_API ||
+-      process.env.WORKER_API_URL ||
+-      "https://api.worker.helicone.ai";
+-    const adminAccessKey = process.env.HELICONE_MANUAL_ACCESS_KEY;
+-
+-    if (!adminAccessKey) {
+-      return err("Admin access key not configured");
+-    }
+-
+-    try {
+-      // Use the admin endpoint that can query any org's wallet
+-      const response = await fetch(
+-        `${workerApiUrl}/admin/wallet/${orgId}/state`,
+-        {
+-          method: "GET",
+-          headers: {
+-            Authorization: `Bearer ${adminAccessKey}`,
+-          },
+-        }
+-      );
+-
+-      if (!response.ok) {
+-        const errorText = await response.text();
+-        return err(`Failed to fetch wallet state: ${errorText}`);
+-      }
+-
+-      const walletState = await response.json();
+-      return ok(walletState);
+-    } catch (error) {
+-      console.error("Error fetching wallet state:", error);
+-      return err(`Error fetching wallet state: ${error}`);
+-    }
+-  }
+-
+-  @Post("/wallet/{orgId}/tables/{tableName}")
+-  public async getWalletTableData(
+-    @Request() request: JawnAuthenticatedRequest,
+-    @Path() orgId: string,
+-    @Path() tableName: string,
+-    @Query() page?: number,
+-    @Query() pageSize?: number
+-  ) {
+-    // Validate pagination parameters
+-    const validatedPage = Math.max(0, page ?? 0);
+-    const validatedPageSize = Math.min(Math.max(1, pageSize ?? 50), 100);
+-
+-    const params = new URLSearchParams();
+-    if (validatedPage > 0) params.set("page", validatedPage.toString());
+-    params.set("pageSize", validatedPageSize.toString());
+-
+-    await authCheckThrow(request.authParams.userId);
+-
+-    // Validate table name to prevent injection
+-    const allowedTables = [
+-      "credit_purchases",
+-      "aggregated_debits",
+-      "escrows",
+-      "disallow_list",
+-      "processed_webhook_events",
+-    ];
+-
+-    if (!allowedTables.includes(tableName)) {
+-      return err(`Invalid table name: ${tableName}`);
+-    }
+-
+-    // Get table data from the worker API using admin credentials
+-    const workerApiUrl =
+-      process.env.HELICONE_WORKER_API ||
+-      process.env.WORKER_API_URL ||
+-      "https://api.worker.helicone.ai";
+-    const adminAccessKey = process.env.HELICONE_MANUAL_ACCESS_KEY;
+-
+-    if (!adminAccessKey) {
+-      return err("Admin access key not configured");
+-    }
+-
+-    try {
+-      // Build query params for pagination
+-      const params = new URLSearchParams();
+-      if (page !== undefined) params.set("page", page.toString());
+-      if (pageSize !== undefined) params.set("pageSize", pageSize.toString());
+-
+-      // Use the admin endpoint that can query any org's table data
+-      const response = await fetch(
+-        `${workerApiUrl}/admin/wallet/${orgId}/tables/${tableName}?${params.toString()}`,
+-        {
+-          method: "GET",
+-          headers: {
+-            Authorization: `Bearer ${adminAccessKey}`,
+-          },
+-        }
+-      );
+-
+-      if (!response.ok) {
+-        const errorText = await response.text();
+-        return err(`Failed to fetch table data: ${errorText}`);
+-      }
+-
+-      const tableData = await response.json();
+-      return ok(tableData);
+-    } catch (error) {
+-      console.error("Error fetching table data:", error);
+-      return err(`Error fetching table data: ${error}`);
+-    }
+-  }
+-
+   @Get("/helix-thread/{sessionId}")
+   public async getHelixThread(
+     @Request() request: JawnAuthenticatedRequest,
+diff --git a/valhalla/jawn/src/controllers/private/adminWalletController.ts b/valhalla/jawn/src/controllers/private/adminWalletController.ts
+new file mode 100644
+index 0000000000..18fa84fdb1
+--- /dev/null
++++ b/valhalla/jawn/src/controllers/private/adminWalletController.ts
+@@ -0,0 +1,338 @@
++// src/users/usersController.ts
++import {
++  Controller,
++  Path,
++  Post,
++  Query,
++  Request,
++  Route,
++  Security,
++  Tags,
++} from "tsoa";
++import type { JawnAuthenticatedRequest } from "../../types/request";
++
++import { err, ok, Result } from "../../packages/common/result";
++import { authCheckThrow } from "./adminController";
++import { COST_PRECISION_MULTIPLIER } from "@helicone-package/cost/costCalc";
++import { ENVIRONMENT } from "../../lib/clients/constant";
++import { SettingsManager } from "../../utils/settings";
++import { dbExecute } from "../../lib/shared/db/dbExecute";
++import { clickhouseDb } from "../../lib/db/ClickhouseWrapper";
++
++// Wallet API response interfaces
++interface WalletState {
++  balance: number;
++  effectiveBalance: number;
++  totalCredits: number;
++  totalDebits: number;
++  totalEscrow: number;
++  disallowList: Array<{
++    helicone_request_id: string;
++    provider: string;
++    model: string;
++  }>;
++}
++
++interface TableDataResponse {
++  pageSize: number;
++  data: {
++    data: any[];
++    total: number;
++    page: number;
++    message?: string;
++  };
++}
++
++@Route("v1/admin/wallet")
++@Tags("Admin Wallet")
++@Security("api_key")
++export class AdminWalletController extends Controller {
++  @Post("/gateway/dashboard_data")
++  public async getGatewayDashboardData(
++    @Request() request: JawnAuthenticatedRequest
++  ): Promise<
++    Result<
++      {
++        organizations: Array<{
++          orgId: string;
++          orgName: string;
++          stripeCustomerId: string;
++          totalPayments: number;
++          paymentsCount: number;
++          clickhouseTotalSpend: number;
++          lastPaymentDate: number | null;
++          tier: string;
++          ownerEmail: string;
++        }>;
++        summary: {
++          totalOrgsWithCredits: number;
++          totalCreditsIssued: number;
++          totalCreditsSpent: number;
++        };
++        isProduction: boolean;
++      },
++      string
++    >
++  > {
++    await authCheckThrow(request.authParams.userId);
++    const settingsManager = new SettingsManager();
++    const stripeProductSettings =
++      await settingsManager.getSetting("stripe:products");
++    if (
++      !stripeProductSettings ||
++      !stripeProductSettings.cloudGatewayTokenUsageProduct
++    ) {
++      return err("stripe:products setting is not configured");
++    }
++    const tokenUsageProductId =
++      stripeProductSettings.cloudGatewayTokenUsageProduct;
++
++    // Get organizations with payments
++    const paymentsResult = await dbExecute<{
++      org_id: string;
++      org_name: string;
++      stripe_customer_id: string;
++      tier: string;
++      total_amount_received: number;
++      payments_count: number;
++      last_payment_date: string;
++      owner_email: string;
++    }>(
++      `
++        SELECT
++          organization.id as org_id,
++          organization.name as org_name,
++          organization.stripe_customer_id,
++          organization.tier,
++          SUM(stripe.payment_intents.amount_received) as total_amount_received,
++          COUNT(stripe.payment_intents.id) as payments_count,
++          MAX(stripe.payment_intents.created) as last_payment_date,
++          auth.users.email as owner_email
++        FROM stripe.payment_intents
++        LEFT JOIN organization ON organization.stripe_customer_id = stripe.payment_intents.customer
++        LEFT JOIN auth.users ON organization.owner = auth.users.id
++        WHERE stripe.payment_intents.metadata->>'productId' = $1
++          AND stripe.payment_intents.status = 'succeeded'
++          AND organization.id IS NOT NULL
++        GROUP BY organization.id, organization.name, organization.stripe_customer_id, organization.tier, auth.users.email
++        ORDER BY total_amount_received DESC
++        LIMIT 1000
++        `,
++      [tokenUsageProductId]
++    );
++
++    if (paymentsResult.error) {
++      return err(paymentsResult.error);
++    }
++
++    if (!paymentsResult.data || paymentsResult.data.length === 0) {
++      return ok({
++        organizations: [],
++        isProduction: ENVIRONMENT === "production",
++        summary: {
++          totalOrgsWithCredits: 0,
++          totalCreditsIssued: 0,
++          totalCreditsSpent: 0,
++        },
++      });
++    }
++
++    // Get ClickHouse spending for these organizations
++    const orgIds = paymentsResult.data.map((org) => org.org_id);
++
++    const clickhouseSpendResult = await clickhouseDb.dbQuery<{
++      organization_id: string;
++      total_cost: number;
++    }>(
++      `
++        SELECT
++          organization_id,
++          SUM(cost) as total_cost
++        FROM request_response_rmt
++        WHERE organization_id IN (${orgIds.map((orgId) => `'${orgId}'`).join(",")})
++        GROUP BY organization_id
++        `,
++      orgIds
++    );
++
++    const clickhouseSpendMap = new Map<string, number>();
++    if (!clickhouseSpendResult.error && clickhouseSpendResult.data) {
++      clickhouseSpendResult.data.forEach((row) => {
++        // Divide by precision multiplier to get dollars
++        clickhouseSpendMap.set(
++          row.organization_id,
++          Number(row.total_cost) / COST_PRECISION_MULTIPLIER
++        );
++      });
++    }
++
++    // Combine the data
++    const organizations = paymentsResult.data.map((org) => ({
++      orgId: org.org_id,
++      orgName: org.org_name || "Unknown",
++      stripeCustomerId: org.stripe_customer_id,
++      totalPayments: org.total_amount_received / 100, // Convert cents to dollars
++      paymentsCount: Number(org.payments_count),
++      clickhouseTotalSpend: clickhouseSpendMap.get(org.org_id) || 0,
++      lastPaymentDate: org.last_payment_date
++        ? Number(org.last_payment_date) * 1000
++        : null, // Convert seconds to milliseconds
++      tier: org.tier || "free",
++      ownerEmail: org.owner_email || "Unknown",
++    }));
++
++    // Calculate summary
++    const totalCreditsIssued = organizations.reduce(
++      (sum, org) => sum + org.totalPayments,
++      0
++    );
++    const totalCreditsSpent = organizations.reduce(
++      (sum, org) => sum + org.clickhouseTotalSpend,
++      0
++    );
++
++    return ok({
++      organizations,
++      summary: {
++        totalOrgsWithCredits: organizations.length,
++        totalCreditsIssued,
++        totalCreditsSpent,
++      },
++      isProduction: ENVIRONMENT === "production",
++    });
++  }
++
++  @Post("/{orgId}")
++  public async getWalletDetails(
++    @Request() request: JawnAuthenticatedRequest,
++    @Path() orgId: string
++  ): Promise<Result<WalletState, string>> {
++    await authCheckThrow(request.authParams.userId);
++
++    // Get the wallet state from the worker API using admin credentials
++    const workerApiUrl =
++      process.env.HELICONE_WORKER_API ||
++      process.env.WORKER_API_URL ||
++      "https://api.helicone.ai";
++    const adminAccessKey = process.env.HELICONE_MANUAL_ACCESS_KEY;
++
++    if (!adminAccessKey) {
++      return err("Admin access key not configured");
++    }
++
++    try {
++      // Use the admin endpoint that can query any org's wallet
++      const response = await fetch(
++        `${workerApiUrl}/admin/wallet/${orgId}/state`,
++        {
++          method: "GET",
++          headers: {
++            Authorization: `Bearer ${adminAccessKey}`,
++          },
++        }
++      );
++
++      if (!response.ok) {
++        const errorText = await response.text();
++        return err(`Failed to fetch wallet state: ${errorText}`);
++      }
++
++      const walletState = await response.json();
++
++      // Convert values from cents to dollars
++      const convertedWalletState: WalletState = {
++        balance: (walletState.balance || 0) / 100,
++        effectiveBalance: (walletState.effectiveBalance || 0) / 100,
++        totalCredits: (walletState.totalCredits || 0) / 100,
++        totalDebits: (walletState.totalDebits || 0) / 100,
++        totalEscrow: (walletState.totalEscrow || 0) / 100,
++        disallowList: walletState.disallowList || [],
++      };
++
++      return ok(convertedWalletState);
++    } catch (error) {
++      console.error("Error fetching wallet state:", error);
++      return err(`Error fetching wallet state: ${error}`);
++    }
++  }
++
++  @Post("/{orgId}/tables/{tableName}")
++  public async getWalletTableData(
++    @Request() request: JawnAuthenticatedRequest,
++    @Path() orgId: string,
++    @Path() tableName: string,
++    @Query() page?: number,
++    @Query() pageSize?: number
++  ): Promise<Result<TableDataResponse, string>> {
++    // Validate pagination parameters
++    const validatedPage = Math.max(0, page ?? 0);
++    const validatedPageSize = Math.min(Math.max(1, pageSize ?? 50), 100);
++
++    await authCheckThrow(request.authParams.userId);
++
++    // Validate table name to prevent injection
++    const allowedTables = [
++      "credit_purchases",
++      "aggregated_debits",
++      "escrows",
++      "disallow_list",
++      "processed_webhook_events",
++    ];
++
++    if (!allowedTables.includes(tableName)) {
++      return err(`Invalid table name: ${tableName}`);
++    }
++
++    // Get table data from the worker API using admin credentials
++    const workerApiUrl =
++      process.env.HELICONE_WORKER_API ||
++      process.env.WORKER_API_URL ||
++      "https://api.helicone.ai";
++    const adminAccessKey = process.env.HELICONE_MANUAL_ACCESS_KEY;
++
++    if (!adminAccessKey) {
++      return err("Admin access key not configured");
++    }
++
++    try {
++      // Build query params for pagination
++      const params = new URLSearchParams();
++      if (page !== undefined) params.set("page", page.toString());
++      if (pageSize !== undefined) params.set("pageSize", pageSize.toString());
++
++      // Use the admin endpoint that can query any org's table data
++      const response = await fetch(
++        `${workerApiUrl}/admin/wallet/${orgId}/tables/${tableName}?${params.toString()}`,
++        {
++          method: "GET",
++          headers: {
++            Authorization: `Bearer ${adminAccessKey}`,
++          },
++        }
++      );
++
++      if (!response.ok) {
++        const errorText = await response.text();
++        return err(`Failed to fetch table data: ${errorText}`);
++      }
++
++      const rawTableData = await response.json();
++
++      // Transform the response to match the expected frontend structure
++      const transformedResponse: TableDataResponse = {
++        pageSize: validatedPageSize,
++        data: {
++          data: rawTableData.data || [],
++          total: rawTableData.total || 0,
++          page: rawTableData.page || 0,
++          message: rawTableData.message
++        }
++      };
++
++      return ok(transformedResponse);
++    } catch (error) {
++      console.error("Error fetching table data:", error);
++      return err(`Error fetching table data: ${error}`);
++    }
++  }
++}
+diff --git a/valhalla/jawn/src/tsoa-build/private/routes.ts b/valhalla/jawn/src/tsoa-build/private/routes.ts
+index fb86e67b16..d06fcfc80f 100644
+--- a/valhalla/jawn/src/tsoa-build/private/routes.ts
++++ b/valhalla/jawn/src/tsoa-build/private/routes.ts
+@@ -46,6 +46,8 @@ import { AlertBannerController } from './../../controllers/private/alertBannerCo
+ // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+ import { AdminController } from './../../controllers/private/adminController';
+ // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
++import { AdminWalletController } from './../../controllers/private/adminWalletController';
++// WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+ import { AudioController } from './../../controllers/private/AudioController';
+ // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+ import { RouterControlPlaneController } from './../../controllers/private/router/controlPlaneController';
+@@ -2680,7 +2682,7 @@ const models: TsoaRoute.Models = {
+     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+     "SettingName": {
+         "dataType": "refAlias",
+-        "type": {"dataType":"enum","enums":["stripe:products","kafka:dlq","kafka:log","kafka:score","kafka:dlq:score","kafka:dlq:eu","kafka:log:eu","kafka:orgs-to-dlq","azure:experiment","openai:apiKey","anthropic:apiKey","openrouter:apiKey","togetherai:apiKey","sqs:request-response-logs","sqs:helicone-scores","sqs:request-response-logs-dlq","sqs:helicone-scores-dlq"],"validators":{}},
++        "type": {"dataType":"enum","enums":["kafka:dlq","kafka:log","kafka:score","kafka:dlq:score","kafka:dlq:eu","kafka:log:eu","kafka:orgs-to-dlq","azure:experiment","openai:apiKey","anthropic:apiKey","openrouter:apiKey","togetherai:apiKey","sqs:request-response-logs","sqs:helicone-scores","sqs:request-response-logs-dlq","sqs:helicone-scores-dlq","stripe:products"],"validators":{}},
+     },
+     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+     "url.URL": {
+@@ -14388,6 +14390,70 @@ const models: TsoaRoute.Models = {
+         "type": {"dataType":"union","subSchemas":[{"ref":"ResultSuccess_InAppThread_"},{"ref":"ResultError_string_"}],"validators":{}},
+     },
+     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
++    "ResultSuccess__organizations-Array__orgId-string--orgName-string--stripeCustomerId-string--totalPayments-number--paymentsCount-number--clickhouseTotalSpend-number--lastPaymentDate-number-or-null--tier-string--ownerEmail-string__--summary_58__totalOrgsWithCredits-number--totalCreditsIssued-number--totalCreditsSpent-number_--isProduction-boolean__": {
++        "dataType": "refObject",
++        "properties": {
++            "data": {"dataType":"nestedObjectLiteral","nestedProperties":{"isProduction":{"dataType":"boolean","required":true},"summary":{"dataType":"nestedObjectLiteral","nestedProperties":{"totalCreditsSpent":{"dataType":"double","required":true},"totalCreditsIssued":{"dataType":"double","required":true},"totalOrgsWithCredits":{"dataType":"double","required":true}},"required":true},"organizations":{"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"ownerEmail":{"dataType":"string","required":true},"tier":{"dataType":"string","required":true},"lastPaymentDate":{"dataType":"union","subSchemas":[{"dataType":"double"},{"dataType":"enum","enums":[null]}],"required":true},"clickhouseTotalSpend":{"dataType":"double","required":true},"paymentsCount":{"dataType":"double","required":true},"totalPayments":{"dataType":"double","required":true},"stripeCustomerId":{"dataType":"string","required":true},"orgName":{"dataType":"string","required":true},"orgId":{"dataType":"string","required":true}}},"required":true}},"required":true},
++            "error": {"dataType":"enum","enums":[null],"required":true},
++        },
++        "additionalProperties": false,
++    },
++    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
++    "Result__organizations-Array__orgId-string--orgName-string--stripeCustomerId-string--totalPayments-number--paymentsCount-number--clickhouseTotalSpend-number--lastPaymentDate-number-or-null--tier-string--ownerEmail-string__--summary_58__totalOrgsWithCredits-number--totalCreditsIssued-number--totalCreditsSpent-number_--isProduction-boolean_.string_": {
++        "dataType": "refAlias",
++        "type": {"dataType":"union","subSchemas":[{"ref":"ResultSuccess__organizations-Array__orgId-string--orgName-string--stripeCustomerId-string--totalPayments-number--paymentsCount-number--clickhouseTotalSpend-number--lastPaymentDate-number-or-null--tier-string--ownerEmail-string__--summary_58__totalOrgsWithCredits-number--totalCreditsIssued-number--totalCreditsSpent-number_--isProduction-boolean__"},{"ref":"ResultError_string_"}],"validators":{}},
++    },
++    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
++    "WalletState": {
++        "dataType": "refObject",
++        "properties": {
++            "balance": {"dataType":"double","required":true},
++            "effectiveBalance": {"dataType":"double","required":true},
++            "totalCredits": {"dataType":"double","required":true},
++            "totalDebits": {"dataType":"double","required":true},
++            "totalEscrow": {"dataType":"double","required":true},
++            "disallowList": {"dataType":"array","array":{"dataType":"nestedObjectLiteral","nestedProperties":{"model":{"dataType":"string","required":true},"provider":{"dataType":"string","required":true},"helicone_request_id":{"dataType":"string","required":true}}},"required":true},
++        },
++        "additionalProperties": false,
++    },
++    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
++    "ResultSuccess_WalletState_": {
++        "dataType": "refObject",
++        "properties": {
++            "data": {"ref":"WalletState","required":true},
++            "error": {"dataType":"enum","enums":[null],"required":true},
++        },
++        "additionalProperties": false,
++    },
++    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
++    "Result_WalletState.string_": {
++        "dataType": "refAlias",
++        "type": {"dataType":"union","subSchemas":[{"ref":"ResultSuccess_WalletState_"},{"ref":"ResultError_string_"}],"validators":{}},
++    },
++    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
++    "TableDataResponse": {
++        "dataType": "refObject",
++        "properties": {
++            "pageSize": {"dataType":"double","required":true},
++            "data": {"dataType":"nestedObjectLiteral","nestedProperties":{"message":{"dataType":"string"},"page":{"dataType":"double","required":true},"total":{"dataType":"double","required":true},"data":{"dataType":"array","array":{"dataType":"any"},"required":true}},"required":true},
++        },
++        "additionalProperties": false,
++    },
++    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
++    "ResultSuccess_TableDataResponse_": {
++        "dataType": "refObject",
++        "properties": {
++            "data": {"ref":"TableDataResponse","required":true},
++            "error": {"dataType":"enum","enums":[null],"required":true},
++        },
++        "additionalProperties": false,
++    },
++    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
++    "Result_TableDataResponse.string_": {
++        "dataType": "refAlias",
++        "type": {"dataType":"union","subSchemas":[{"ref":"ResultSuccess_TableDataResponse_"},{"ref":"ResultError_string_"}],"validators":{}},
++    },
++    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+     "ConvertToWavResponse": {
+         "dataType": "refObject",
+         "properties": {
+@@ -19610,37 +19676,6 @@ export function RegisterRoutes(app: Router) {
+             }
+         });
+         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+-        const argsAdminController_getGatewayDashboardData: Record<string, TsoaRoute.ParameterSchema> = {
+-                request: {"in":"request","name":"request","required":true,"dataType":"object"},
+-        };
+-        app.post('/v1/admin/gateway/dashboard_data',
+-            authenticateMiddleware([{"api_key":[]}]),
+-            ...(fetchMiddlewares<RequestHandler>(AdminController)),
+-            ...(fetchMiddlewares<RequestHandler>(AdminController.prototype.getGatewayDashboardData)),
+-
+-            async function AdminController_getGatewayDashboardData(request: ExRequest, response: ExResponse, next: any) {
+-
+-            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+-
+-            let validatedArgs: any[] = [];
+-            try {
+-                validatedArgs = templateService.getValidatedArgs({ args: argsAdminController_getGatewayDashboardData, request, response });
+-
+-                const controller = new AdminController();
+-
+-              await templateService.apiHandler({
+-                methodName: 'getGatewayDashboardData',
+-                controller,
+-                response,
+-                next,
+-                validatedArgs,
+-                successStatus: undefined,
+-              });
+-            } catch (err) {
+-                return next(err);
+-            }
+-        });
+-        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+         const argsAdminController_hasFeatureFlag: Record<string, TsoaRoute.ParameterSchema> = {
+                 request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                 body: {"in":"body","name":"body","required":true,"dataType":"nestedObjectLiteral","nestedProperties":{"orgId":{"dataType":"string","required":true},"feature":{"dataType":"string","required":true}}},
+@@ -20342,27 +20377,58 @@ export function RegisterRoutes(app: Router) {
+             }
+         });
+         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+-        const argsAdminController_getWalletDetails: Record<string, TsoaRoute.ParameterSchema> = {
++        const argsAdminController_getHelixThread: Record<string, TsoaRoute.ParameterSchema> = {
+                 request: {"in":"request","name":"request","required":true,"dataType":"object"},
+-                orgId: {"in":"path","name":"orgId","required":true,"dataType":"string"},
++                sessionId: {"in":"path","name":"sessionId","required":true,"dataType":"string"},
+         };
+-        app.post('/v1/admin/wallet/:orgId',
++        app.get('/v1/admin/helix-thread/:sessionId',
+             authenticateMiddleware([{"api_key":[]}]),
+             ...(fetchMiddlewares<RequestHandler>(AdminController)),
+-            ...(fetchMiddlewares<RequestHandler>(AdminController.prototype.getWalletDetails)),
++            ...(fetchMiddlewares<RequestHandler>(AdminController.prototype.getHelixThread)),
+ 
+-            async function AdminController_getWalletDetails(request: ExRequest, response: ExResponse, next: any) {
++            async function AdminController_getHelixThread(request: ExRequest, response: ExResponse, next: any) {
+ 
+             // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+ 
+             let validatedArgs: any[] = [];
+             try {
+-                validatedArgs = templateService.getValidatedArgs({ args: argsAdminController_getWalletDetails, request, response });
++                validatedArgs = templateService.getValidatedArgs({ args: argsAdminController_getHelixThread, request, response });
+ 
+                 const controller = new AdminController();
+ 
+               await templateService.apiHandler({
+-                methodName: 'getWalletDetails',
++                methodName: 'getHelixThread',
++                controller,
++                response,
++                next,
++                validatedArgs,
++                successStatus: undefined,
++              });
++            } catch (err) {
++                return next(err);
++            }
++        });
++        // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
++        const argsAdminWalletController_getGatewayDashboardData: Record<string, TsoaRoute.ParameterSchema> = {
++                request: {"in":"request","name":"request","required":true,"dataType":"object"},
++        };
++        app.post('/v1/admin/wallet/gateway/dashboard_data',
++            authenticateMiddleware([{"api_key":[]}]),
++            ...(fetchMiddlewares<RequestHandler>(AdminWalletController)),
++            ...(fetchMiddlewares<RequestHandler>(AdminWalletController.prototype.getGatewayDashboardData)),
++
++            async function AdminWalletController_getGatewayDashboardData(request: ExRequest, response: ExResponse, next: any) {
++
++            // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
++
++            let validatedArgs: any[] = [];
++            try {
++                validatedArgs = templateService.getValidatedArgs({ args: argsAdminWalletController_getGatewayDashboardData, request, response });
++
++                const controller = new AdminWalletController();
++
++              await templateService.apiHandler({
++                methodName: 'getGatewayDashboardData',
+                 controller,
+                 response,
+                 next,
+@@ -20374,30 +20440,27 @@ export function RegisterRoutes(app: Router) {
+             }
+         });
+         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+-        const argsAdminController_getWalletTableData: Record<string, TsoaRoute.ParameterSchema> = {
++        const argsAdminWalletController_getWalletDetails: Record<string, TsoaRoute.ParameterSchema> = {
+                 request: {"in":"request","name":"request","required":true,"dataType":"object"},
+                 orgId: {"in":"path","name":"orgId","required":true,"dataType":"string"},
+-                tableName: {"in":"path","name":"tableName","required":true,"dataType":"string"},
+-                page: {"in":"query","name":"page","dataType":"double"},
+-                pageSize: {"in":"query","name":"pageSize","dataType":"double"},
+         };
+-        app.post('/v1/admin/wallet/:orgId/tables/:tableName',
++        app.post('/v1/admin/wallet/:orgId',
+             authenticateMiddleware([{"api_key":[]}]),
+-            ...(fetchMiddlewares<RequestHandler>(AdminController)),
+-            ...(fetchMiddlewares<RequestHandler>(AdminController.prototype.getWalletTableData)),
++            ...(fetchMiddlewares<RequestHandler>(AdminWalletController)),
++            ...(fetchMiddlewares<RequestHandler>(AdminWalletController.prototype.getWalletDetails)),
+ 
+-            async function AdminController_getWalletTableData(request: ExRequest, response: ExResponse, next: any) {
++            async function AdminWalletController_getWalletDetails(request: ExRequest, response: ExResponse, next: any) {
+ 
+             // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+ 
+             let validatedArgs: any[] = [];
+             try {
+-                validatedArgs = templateService.getValidatedArgs({ args: argsAdminController_getWalletTableData, request, response });
++                validatedArgs = templateService.getValidatedArgs({ args: argsAdminWalletController_getWalletDetails, request, response });
+ 
+-                const controller = new AdminController();
++                const controller = new AdminWalletController();
+ 
+               await templateService.apiHandler({
+-                methodName: 'getWalletTableData',
++                methodName: 'getWalletDetails',
+                 controller,
+                 response,
+                 next,
+@@ -20409,27 +20472,30 @@ export function RegisterRoutes(app: Router) {
+             }
+         });
+         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+-        const argsAdminController_getHelixThread: Record<string, TsoaRoute.ParameterSchema> = {
++        const argsAdminWalletController_getWalletTableData: Record<string, TsoaRoute.ParameterSchema> = {
+                 request: {"in":"request","name":"request","required":true,"dataType":"object"},
+-                sessionId: {"in":"path","name":"sessionId","required":true,"dataType":"string"},
++                orgId: {"in":"path","name":"orgId","required":true,"dataType":"string"},
++                tableName: {"in":"path","name":"tableName","required":true,"dataType":"string"},
++                page: {"in":"query","name":"page","dataType":"double"},
++                pageSize: {"in":"query","name":"pageSize","dataType":"double"},
+         };
+-        app.get('/v1/admin/helix-thread/:sessionId',
++        app.post('/v1/admin/wallet/:orgId/tables/:tableName',
+             authenticateMiddleware([{"api_key":[]}]),
+-            ...(fetchMiddlewares<RequestHandler>(AdminController)),
+-            ...(fetchMiddlewares<RequestHandler>(AdminController.prototype.getHelixThread)),
++            ...(fetchMiddlewares<RequestHandler>(AdminWalletController)),
++            ...(fetchMiddlewares<RequestHandler>(AdminWalletController.prototype.getWalletTableData)),
+ 
+-            async function AdminController_getHelixThread(request: ExRequest, response: ExResponse, next: any) {
++            async function AdminWalletController_getWalletTableData(request: ExRequest, response: ExResponse, next: any) {
+ 
+             // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+ 
+             let validatedArgs: any[] = [];
+             try {
+-                validatedArgs = templateService.getValidatedArgs({ args: argsAdminController_getHelixThread, request, response });
++                validatedArgs = templateService.getValidatedArgs({ args: argsAdminWalletController_getWalletTableData, request, response });
+ 
+-                const controller = new AdminController();
++                const controller = new AdminWalletController();
+ 
+               await templateService.apiHandler({
+-                methodName: 'getHelixThread',
++                methodName: 'getWalletTableData',
+                 controller,
+                 response,
+                 next,
+diff --git a/valhalla/jawn/src/tsoa-build/private/swagger.json b/valhalla/jawn/src/tsoa-build/private/swagger.json
+index 9d8a4736a9..5694e6ce8e 100644
+--- a/valhalla/jawn/src/tsoa-build/private/swagger.json
++++ b/valhalla/jawn/src/tsoa-build/private/swagger.json
+@@ -8809,7 +8809,6 @@
+ 			"SettingName": {
+ 				"type": "string",
+ 				"enum": [
+-					"stripe:products",
+ 					"kafka:dlq",
+ 					"kafka:log",
+ 					"kafka:score",
+@@ -8825,7 +8824,8 @@
+ 					"sqs:request-response-logs",
+ 					"sqs:helicone-scores",
+ 					"sqs:request-response-logs-dlq",
+-					"sqs:helicone-scores-dlq"
++					"sqs:helicone-scores-dlq",
++					"stripe:products"
+ 				],
+ 				"nullable": false
+ 			},
+@@ -47239,6 +47239,274 @@
+ 					}
+ 				]
+ 			},
++			"ResultSuccess__organizations-Array__orgId-string--orgName-string--stripeCustomerId-string--totalPayments-number--paymentsCount-number--clickhouseTotalSpend-number--lastPaymentDate-number-or-null--tier-string--ownerEmail-string__--summary_58__totalOrgsWithCredits-number--totalCreditsIssued-number--totalCreditsSpent-number_--isProduction-boolean__": {
++				"properties": {
++					"data": {
++						"properties": {
++							"isProduction": {
++								"type": "boolean"
++							},
++							"summary": {
++								"properties": {
++									"totalCreditsSpent": {
++										"type": "number",
++										"format": "double"
++									},
++									"totalCreditsIssued": {
++										"type": "number",
++										"format": "double"
++									},
++									"totalOrgsWithCredits": {
++										"type": "number",
++										"format": "double"
++									}
++								},
++								"required": [
++									"totalCreditsSpent",
++									"totalCreditsIssued",
++									"totalOrgsWithCredits"
++								],
++								"type": "object"
++							},
++							"organizations": {
++								"items": {
++									"properties": {
++										"ownerEmail": {
++											"type": "string"
++										},
++										"tier": {
++											"type": "string"
++										},
++										"lastPaymentDate": {
++											"type": "number",
++											"format": "double",
++											"nullable": true
++										},
++										"clickhouseTotalSpend": {
++											"type": "number",
++											"format": "double"
++										},
++										"paymentsCount": {
++											"type": "number",
++											"format": "double"
++										},
++										"totalPayments": {
++											"type": "number",
++											"format": "double"
++										},
++										"stripeCustomerId": {
++											"type": "string"
++										},
++										"orgName": {
++											"type": "string"
++										},
++										"orgId": {
++											"type": "string"
++										}
++									},
++									"required": [
++										"ownerEmail",
++										"tier",
++										"lastPaymentDate",
++										"clickhouseTotalSpend",
++										"paymentsCount",
++										"totalPayments",
++										"stripeCustomerId",
++										"orgName",
++										"orgId"
++									],
++									"type": "object"
++								},
++								"type": "array"
++							}
++						},
++						"required": [
++							"isProduction",
++							"summary",
++							"organizations"
++						],
++						"type": "object"
++					},
++					"error": {
++						"type": "number",
++						"enum": [
++							null
++						],
++						"nullable": true
++					}
++				},
++				"required": [
++					"data",
++					"error"
++				],
++				"type": "object",
++				"additionalProperties": false
++			},
++			"Result__organizations-Array__orgId-string--orgName-string--stripeCustomerId-string--totalPayments-number--paymentsCount-number--clickhouseTotalSpend-number--lastPaymentDate-number-or-null--tier-string--ownerEmail-string__--summary_58__totalOrgsWithCredits-number--totalCreditsIssued-number--totalCreditsSpent-number_--isProduction-boolean_.string_": {
++				"anyOf": [
++					{
++						"$ref": "#/components/schemas/ResultSuccess__organizations-Array__orgId-string--orgName-string--stripeCustomerId-string--totalPayments-number--paymentsCount-number--clickhouseTotalSpend-number--lastPaymentDate-number-or-null--tier-string--ownerEmail-string__--summary_58__totalOrgsWithCredits-number--totalCreditsIssued-number--totalCreditsSpent-number_--isProduction-boolean__"
++					},
++					{
++						"$ref": "#/components/schemas/ResultError_string_"
++					}
++				]
++			},
++			"WalletState": {
++				"properties": {
++					"balance": {
++						"type": "number",
++						"format": "double"
++					},
++					"effectiveBalance": {
++						"type": "number",
++						"format": "double"
++					},
++					"totalCredits": {
++						"type": "number",
++						"format": "double"
++					},
++					"totalDebits": {
++						"type": "number",
++						"format": "double"
++					},
++					"totalEscrow": {
++						"type": "number",
++						"format": "double"
++					},
++					"disallowList": {
++						"items": {
++							"properties": {
++								"model": {
++									"type": "string"
++								},
++								"provider": {
++									"type": "string"
++								},
++								"helicone_request_id": {
++									"type": "string"
++								}
++							},
++							"required": [
++								"model",
++								"provider",
++								"helicone_request_id"
++							],
++							"type": "object"
++						},
++						"type": "array"
++					}
++				},
++				"required": [
++					"balance",
++					"effectiveBalance",
++					"totalCredits",
++					"totalDebits",
++					"totalEscrow",
++					"disallowList"
++				],
++				"type": "object",
++				"additionalProperties": false
++			},
++			"ResultSuccess_WalletState_": {
++				"properties": {
++					"data": {
++						"$ref": "#/components/schemas/WalletState"
++					},
++					"error": {
++						"type": "number",
++						"enum": [
++							null
++						],
++						"nullable": true
++					}
++				},
++				"required": [
++					"data",
++					"error"
++				],
++				"type": "object",
++				"additionalProperties": false
++			},
++			"Result_WalletState.string_": {
++				"anyOf": [
++					{
++						"$ref": "#/components/schemas/ResultSuccess_WalletState_"
++					},
++					{
++						"$ref": "#/components/schemas/ResultError_string_"
++					}
++				]
++			},
++			"TableDataResponse": {
++				"properties": {
++					"pageSize": {
++						"type": "number",
++						"format": "double"
++					},
++					"data": {
++						"properties": {
++							"message": {
++								"type": "string"
++							},
++							"page": {
++								"type": "number",
++								"format": "double"
++							},
++							"total": {
++								"type": "number",
++								"format": "double"
++							},
++							"data": {
++								"items": {},
++								"type": "array"
++							}
++						},
++						"required": [
++							"page",
++							"total",
++							"data"
++						],
++						"type": "object"
++					}
++				},
++				"required": [
++					"pageSize",
++					"data"
++				],
++				"type": "object",
++				"additionalProperties": false
++			},
++			"ResultSuccess_TableDataResponse_": {
++				"properties": {
++					"data": {
++						"$ref": "#/components/schemas/TableDataResponse"
++					},
++					"error": {
++						"type": "number",
++						"enum": [
++							null
++						],
++						"nullable": true
++					}
++				},
++				"required": [
++					"data",
++					"error"
++				],
++				"type": "object",
++				"additionalProperties": false
++			},
++			"Result_TableDataResponse.string_": {
++				"anyOf": [
++					{
++						"$ref": "#/components/schemas/ResultSuccess_TableDataResponse_"
++					},
++					{
++						"$ref": "#/components/schemas/ResultError_string_"
++					}
++				]
++			},
+ 			"ConvertToWavResponse": {
+ 				"properties": {
+ 					"data": {
+@@ -54277,39 +54545,6 @@
+ 				"parameters": []
+ 			}
+ 		},
+-		"/v1/admin/gateway/dashboard_data": {
+-			"post": {
+-				"operationId": "GetGatewayDashboardData",
+-				"responses": {
+-					"200": {
+-						"description": "Ok",
+-						"content": {
+-							"application/json": {
+-								"schema": {
+-									"anyOf": [
+-										{
+-											"$ref": "#/components/schemas/ResultError_unknown_"
+-										},
+-										{
+-											"$ref": "#/components/schemas/ResultSuccess_unknown_"
+-										}
+-									]
+-								}
+-							}
+-						}
+-					}
+-				},
+-				"tags": [
+-					"Admin"
+-				],
+-				"security": [
+-					{
+-						"api_key": []
+-					}
+-				],
+-				"parameters": []
+-			}
+-		},
+ 		"/v1/admin/has-feature-flag": {
+ 			"post": {
+ 				"operationId": "HasFeatureFlag",
+@@ -55912,6 +56147,67 @@
+ 				}
+ 			}
+ 		},
++		"/v1/admin/helix-thread/{sessionId}": {
++			"get": {
++				"operationId": "GetHelixThread",
++				"responses": {
++					"200": {
++						"description": "Ok",
++						"content": {
++							"application/json": {
++								"schema": {
++									"$ref": "#/components/schemas/Result_InAppThread.string_"
++								}
++							}
++						}
++					}
++				},
++				"tags": [
++					"Admin"
++				],
++				"security": [
++					{
++						"api_key": []
++					}
++				],
++				"parameters": [
++					{
++						"in": "path",
++						"name": "sessionId",
++						"required": true,
++						"schema": {
++							"type": "string"
++						}
++					}
++				]
++			}
++		},
++		"/v1/admin/wallet/gateway/dashboard_data": {
++			"post": {
++				"operationId": "GetGatewayDashboardData",
++				"responses": {
++					"200": {
++						"description": "Ok",
++						"content": {
++							"application/json": {
++								"schema": {
++									"$ref": "#/components/schemas/Result__organizations-Array__orgId-string--orgName-string--stripeCustomerId-string--totalPayments-number--paymentsCount-number--clickhouseTotalSpend-number--lastPaymentDate-number-or-null--tier-string--ownerEmail-string__--summary_58__totalOrgsWithCredits-number--totalCreditsIssued-number--totalCreditsSpent-number_--isProduction-boolean_.string_"
++								}
++							}
++						}
++					}
++				},
++				"tags": [
++					"Admin Wallet"
++				],
++				"security": [
++					{
++						"api_key": []
++					}
++				],
++				"parameters": []
++			}
++		},
+ 		"/v1/admin/wallet/{orgId}": {
+ 			"post": {
+ 				"operationId": "GetWalletDetails",
+@@ -55921,21 +56217,14 @@
+ 						"content": {
+ 							"application/json": {
+ 								"schema": {
+-									"anyOf": [
+-										{
+-											"$ref": "#/components/schemas/ResultError_unknown_"
+-										},
+-										{
+-											"$ref": "#/components/schemas/ResultSuccess_any_"
+-										}
+-									]
++									"$ref": "#/components/schemas/Result_WalletState.string_"
+ 								}
+ 							}
+ 						}
+ 					}
+ 				},
+ 				"tags": [
+-					"Admin"
++					"Admin Wallet"
+ 				],
+ 				"security": [
+ 					{
+@@ -55963,21 +56252,14 @@
+ 						"content": {
+ 							"application/json": {
+ 								"schema": {
+-									"anyOf": [
+-										{
+-											"$ref": "#/components/schemas/ResultError_unknown_"
+-										},
+-										{
+-											"$ref": "#/components/schemas/ResultSuccess_any_"
+-										}
+-									]
++									"$ref": "#/components/schemas/Result_TableDataResponse.string_"
+ 								}
+ 							}
+ 						}
+ 					}
+ 				},
+ 				"tags": [
+-					"Admin"
++					"Admin Wallet"
+ 				],
+ 				"security": [
+ 					{
+@@ -56022,41 +56304,6 @@
+ 				]
+ 			}
+ 		},
+-		"/v1/admin/helix-thread/{sessionId}": {
+-			"get": {
+-				"operationId": "GetHelixThread",
+-				"responses": {
+-					"200": {
+-						"description": "Ok",
+-						"content": {
+-							"application/json": {
+-								"schema": {
+-									"$ref": "#/components/schemas/Result_InAppThread.string_"
+-								}
+-							}
+-						}
+-					}
+-				},
+-				"tags": [
+-					"Admin"
+-				],
+-				"security": [
+-					{
+-						"api_key": []
+-					}
+-				],
+-				"parameters": [
+-					{
+-						"in": "path",
+-						"name": "sessionId",
+-						"required": true,
+-						"schema": {
+-							"type": "string"
+-						}
+-					}
+-				]
+-			}
+-		},
+ 		"/v1/audio/convert-to-wav": {
+ 			"post": {
+ 				"operationId": "ConvertToWav",
+diff --git a/web/components/templates/admin/adminWallet.tsx b/web/components/templates/admin/adminWallet.tsx
+index bcd18b6b86..1777dc9c8f 100644
+--- a/web/components/templates/admin/adminWallet.tsx
++++ b/web/components/templates/admin/adminWallet.tsx
+@@ -1,6 +1,10 @@
+ import { useState } from "react";
+-import { useQuery } from "@tanstack/react-query";
+ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
++import {
++  calculateNetAmount,
++  dollarsToCents,
++} from "@helicone-package/common/stripe/feeCalculator";
++
+ import { Button } from "@/components/ui/button";
+ import { Input } from "@/components/ui/input";
+ import {
+@@ -18,7 +22,7 @@ import {
+   DialogTitle,
+ } from "@/components/ui/dialog";
+ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+-import { useJawnClient } from "@/lib/clients/jawnHook";
++import { $JAWN_API } from "@/lib/clients/jawn";
+ import {
+   Loader2,
+   Search,
+@@ -29,54 +33,12 @@ import {
+ } from "lucide-react";
+ import { formatCurrency as remoteFormatCurrency } from "@/lib/uiUtils";
+ 
+-const formatCurrency = (amount: number) => {
++const formatCurrency = (amount: number | undefined) => {
++  if (amount === undefined) return "UNDEFINED";
+   return remoteFormatCurrency(amount, "USD", 6);
+ };
+ 
+-interface DashboardData {
+-  organizations: Array<{
+-    orgId: string;
+-    orgName: string;
+-    stripeCustomerId: string;
+-    totalPayments: number;
+-    clickhouseTotalSpend: number;
+-    lastPaymentDate: string;
+-    tier: string;
+-    ownerEmail: string;
+-  }>;
+-  summary: {
+-    totalOrgsWithCredits: number;
+-    totalCreditsIssued: number;
+-    totalCreditsSpent: number;
+-  };
+-  isProduction: boolean;
+-}
+-
+-interface WalletState {
+-  balance: number;
+-  effectiveBalance: number;
+-  totalEscrow: number;
+-  totalDebits: number;
+-  totalCredits: number;
+-  disallowList: Array<{
+-    helicone_request_id: string;
+-    provider: string;
+-    model: string;
+-  }>;
+-}
+-
+-interface TableData {
+-  tableName: string;
+-  orgId: string;
+-  page: number;
+-  pageSize: number;
+-  data: any[];
+-  total: number;
+-  message?: string;
+-}
+-
+ export default function AdminWallet() {
+-  const jawn = useJawnClient();
+   const [searchTerm, setSearchTerm] = useState("");
+   const [selectedOrg, setSelectedOrg] = useState<string | null>(null);
+   const [walletDetailsOpen, setWalletDetailsOpen] = useState(false);
+@@ -84,73 +46,50 @@ export default function AdminWallet() {
+   const [tablePage, setTablePage] = useState(0);
+ 
+   // Fetch dashboard data
+-  const {
+-    data: dashboardData,
+-    isLoading: dashboardLoading,
+-    error: dashboardError,
+-  } = useQuery<DashboardData>({
+-    queryKey: ["admin-wallet-dashboard"],
+-    queryFn: async () => {
+-      const response = (await jawn.POST(
+-        "/v1/admin/gateway/dashboard_data",
+-        {},
+-      )) as any;
+-      if (response.error || !response.data) {
+-        throw new Error(
+-          `Failed to fetch dashboard data: ${response.error || "No data"}`,
+-        );
+-      }
+-      // The jawn client returns {data: actualData, error: null}, so we need response.data.data
+-      const actualData = response.data.data || response.data;
+-      return actualData as DashboardData;
+-    },
+-  });
++  const { data: dashboardData, isLoading: dashboardLoading } =
++    $JAWN_API.useQuery("post", "/v1/admin/wallet/gateway/dashboard_data", {});
++
++  const dashboardError = dashboardData?.error;
+ 
+   // Fetch wallet details (lazy loaded when org is selected)
+-  const { data: walletDetails, isLoading: walletLoading } =
+-    useQuery<WalletState>({
+-      queryKey: ["admin-wallet-details", selectedOrg],
+-      queryFn: async () => {
+-        if (!selectedOrg) throw new Error("No org selected");
+-        const response = await (jawn as any).POST(
+-          `/v1/admin/wallet/${selectedOrg}`,
+-          {},
+-        );
+-        if (response.error || !response.data) {
+-          throw new Error(
+-            `Failed to fetch wallet details: ${response.error || "No data"}`,
+-          );
+-        }
+-        // Handle nested data structure like dashboard endpoint
+-        const actualWalletData = (response.data as any).data || response.data;
+-        return actualWalletData as WalletState;
++  const { data: walletDetails, isLoading: walletLoading } = $JAWN_API.useQuery(
++    "post",
++    "/v1/admin/wallet/{orgId}",
++    {
++      params: {
++        path: {
++          orgId: selectedOrg || "",
++        },
+       },
++    },
++    {
+       enabled: !!selectedOrg && walletDetailsOpen,
+-    });
++    },
++  );
+ 
+   // Fetch table data (lazy loaded when table is selected)
+-  const { data: tableData, isLoading: tableLoading } = useQuery<TableData>({
+-    queryKey: ["admin-wallet-table", selectedOrg, selectedTable, tablePage],
+-    queryFn: async () => {
+-      if (!selectedOrg || !selectedTable)
+-        throw new Error("No org or table selected");
+-      const response = await (jawn as any).POST(
+-        `/v1/admin/wallet/${selectedOrg}/tables/${selectedTable}?page=${tablePage}&pageSize=50`,
+-        {},
+-      );
+-      if (response.error || !response.data) {
+-        throw new Error(
+-          `Failed to fetch table data: ${response.error || "No data"}`,
+-        );
+-      }
+-      const actualTableData = (response.data as any).data || response.data;
+-      return actualTableData as TableData;
++  const { data: tableData, isLoading: tableLoading } = $JAWN_API.useQuery(
++    "post",
++    "/v1/admin/wallet/{orgId}/tables/{tableName}",
++    {
++      params: {
++        path: {
++          orgId: selectedOrg || "",
++          tableName: selectedTable || "",
++        },
++        query: {
++          page: tablePage,
++          pageSize: 50,
++        },
++      },
+     },
+-    enabled: !!selectedOrg && !!selectedTable && walletDetailsOpen,
+-  });
++    {
++      enabled: !!selectedOrg && !!selectedTable && walletDetailsOpen,
++    },
++  );
+ 
+   const filteredOrgs =
+-    dashboardData?.organizations?.filter(
++    dashboardData?.data?.organizations?.filter(
+       (org) =>
+         org.orgName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+         org.orgId.toLowerCase().includes(searchTerm.toLowerCase()) ||
+@@ -187,9 +126,7 @@ export default function AdminWallet() {
+         <div className="text-center">
+           <AlertCircle className="mx-auto mb-2 h-8 w-8 text-red-500" />
+           <p className="text-red-600">Error loading dashboard data</p>
+-          <p className="text-sm text-muted-foreground">
+-            {dashboardError.message}
+-          </p>
++          <p className="text-sm text-muted-foreground">{dashboardError}</p>
+         </div>
+       </div>
+     );
+@@ -208,7 +145,7 @@ export default function AdminWallet() {
+           </CardHeader>
+           <CardContent>
+             <div className="text-2xl font-bold">
+-              {dashboardData?.summary?.totalOrgsWithCredits || 0}
++              {dashboardData?.data?.summary?.totalOrgsWithCredits || 0}
+             </div>
+           </CardContent>
+         </Card>
+@@ -221,7 +158,9 @@ export default function AdminWallet() {
+           </CardHeader>
+           <CardContent>
+             <div className="text-2xl font-bold">
+-              {formatCurrency(dashboardData?.summary?.totalCreditsIssued || 0)}
++              {formatCurrency(
++                dashboardData?.data?.summary?.totalCreditsIssued || 0,
++              )}
+             </div>
+           </CardContent>
+         </Card>
+@@ -234,7 +173,9 @@ export default function AdminWallet() {
+           </CardHeader>
+           <CardContent>
+             <div className="text-2xl font-bold">
+-              {formatCurrency(dashboardData?.summary?.totalCreditsSpent || 0)}
++              {formatCurrency(
++                dashboardData?.data?.summary?.totalCreditsSpent || 0,
++              )}
+             </div>
+           </CardContent>
+         </Card>
+@@ -264,7 +205,9 @@ export default function AdminWallet() {
+                   <TableHead>Organization</TableHead>
+                   <TableHead>Owner</TableHead>
+                   <TableHead>Tier</TableHead>
+-                  <TableHead>Total Payments</TableHead>
++                  <TableHead># Payments</TableHead>
++                  <TableHead>Total Gross</TableHead>
++                  <TableHead>Total Net</TableHead>
+                   <TableHead>Total Spent (ClickHouse)</TableHead>
+                   <TableHead>Balance</TableHead>
+                   <TableHead>Last Payment</TableHead>
+@@ -273,7 +216,15 @@ export default function AdminWallet() {
+               </TableHeader>
+               <TableBody>
+                 {filteredOrgs?.map((org) => {
+-                  const balance = org.totalPayments - org.clickhouseTotalSpend;
++                  // Calculate net amount after removing Stripe fees
++                  const totalGrossCents = dollarsToCents(org.totalPayments);
++                  const totalNetCents = calculateNetAmount(
++                    totalGrossCents,
++                    org.paymentsCount || 1,
++                  );
++                  const totalNetDollars = totalNetCents / 100;
++
++                  const balance = totalNetDollars - org.clickhouseTotalSpend;
+                   const isNegativeBalance = balance < 0;
+ 
+                   return (
+@@ -296,7 +247,23 @@ export default function AdminWallet() {
+                           {org.tier}
+                         </span>
+                       </TableCell>
+-                      <TableCell>{formatCurrency(org.totalPayments)}</TableCell>
++                      <TableCell>{org.paymentsCount || 0}</TableCell>
++                      <TableCell>
++                        <div className="flex flex-col">
++                          <span>{formatCurrency(org.totalPayments)}</span>
++                          <span className="text-xs text-muted-foreground">
++                            (with fees)
++                          </span>
++                        </div>
++                      </TableCell>
++                      <TableCell>
++                        <div className="flex flex-col">
++                          <span>{formatCurrency(totalNetDollars)}</span>
++                          <span className="text-xs text-muted-foreground">
++                            (after fees)
++                          </span>
++                        </div>
++                      </TableCell>
+                       <TableCell>
+                         {formatCurrency(org.clickhouseTotalSpend)}
+                       </TableCell>
+@@ -328,7 +295,8 @@ export default function AdminWallet() {
+                               size="sm"
+                               variant="outline"
+                               onClick={() => {
+-                                const stripeUrl = dashboardData?.isProduction
++                                const stripeUrl = dashboardData?.data
++                                  ?.isProduction
+                                   ? `https://dashboard.stripe.com/customers/${org.stripeCustomerId}`
+                                   : `https://dashboard.stripe.com/test/customers/${org.stripeCustomerId}`;
+                                 window.open(stripeUrl, "_blank");
+@@ -377,7 +345,7 @@ export default function AdminWallet() {
+                     </CardHeader>
+                     <CardContent>
+                       <div className="text-2xl font-bold">
+-                        {formatCurrency(walletDetails.balance)}
++                        {formatCurrency(walletDetails?.data?.balance)}
+                       </div>
+                     </CardContent>
+                   </Card>
+@@ -389,7 +357,7 @@ export default function AdminWallet() {
+                     </CardHeader>
+                     <CardContent>
+                       <div className="text-2xl font-bold">
+-                        {formatCurrency(walletDetails.effectiveBalance)}
++                        {formatCurrency(walletDetails?.data?.effectiveBalance)}
+                       </div>
+                     </CardContent>
+                   </Card>
+@@ -399,7 +367,7 @@ export default function AdminWallet() {
+                     </CardHeader>
+                     <CardContent>
+                       <div className="text-2xl font-bold">
+-                        {formatCurrency(walletDetails.totalCredits)}
++                        {formatCurrency(walletDetails?.data?.totalCredits)}
+                       </div>
+                     </CardContent>
+                   </Card>
+@@ -409,7 +377,7 @@ export default function AdminWallet() {
+                     </CardHeader>
+                     <CardContent>
+                       <div className="text-2xl font-bold">
+-                        {formatCurrency(walletDetails.totalDebits)}
++                        {formatCurrency(walletDetails.data?.totalDebits)}
+                       </div>
+                     </CardContent>
+                   </Card>
+@@ -423,7 +391,7 @@ export default function AdminWallet() {
+                   </CardHeader>
+                   <CardContent>
+                     <div className="text-xl font-bold">
+-                      {formatCurrency(walletDetails.totalEscrow)}
++                      {formatCurrency(walletDetails.data?.totalEscrow)}
+                     </div>
+                   </CardContent>
+                 </Card>
+@@ -435,7 +403,7 @@ export default function AdminWallet() {
+                     <CardTitle>Disallow List</CardTitle>
+                   </CardHeader>
+                   <CardContent>
+-                    {walletDetails?.disallowList?.length > 0 ? (
++                    {(walletDetails?.data?.disallowList?.length ?? 0) > 0 ? (
+                       <Table>
+                         <TableHeader>
+                           <TableRow>
+@@ -445,15 +413,17 @@ export default function AdminWallet() {
+                           </TableRow>
+                         </TableHeader>
+                         <TableBody>
+-                          {walletDetails?.disallowList?.map((entry, idx) => (
+-                            <TableRow key={idx}>
+-                              <TableCell className="font-mono text-sm">
+-                                {entry.helicone_request_id}
+-                              </TableCell>
+-                              <TableCell>{entry.provider}</TableCell>
+-                              <TableCell>{entry.model}</TableCell>
+-                            </TableRow>
+-                          ))}
++                          {walletDetails?.data?.disallowList?.map(
++                            (entry, idx) => (
++                              <TableRow key={idx}>
++                                <TableCell className="font-mono text-sm">
++                                  {entry.helicone_request_id}
++                                </TableCell>
++                                <TableCell>{entry.provider}</TableCell>
++                                <TableCell>{entry.model}</TableCell>
++                              </TableRow>
++                            ),
++                          )}
+                         </TableBody>
+                       </Table>
+                     ) : (
+@@ -513,20 +483,30 @@ export default function AdminWallet() {
+                           </div>
+                         ) : tableData ? (
+                           <div>
+-                            {tableData.message ? (
++                            {/* DEBUG: Show raw tableData structure */}
++                            <details className="mb-4 rounded border border-slate-200 bg-slate-50 p-3">
++                              <summary className="cursor-pointer text-sm font-medium text-slate-600 hover:text-slate-800">
++                                🔍 Debug: Raw API Response
++                              </summary>
++                              <pre className="mt-2 max-h-48 overflow-auto rounded border bg-white p-3 text-xs text-slate-700">
++                                {JSON.stringify(tableData, null, 2)}
++                              </pre>
++                            </details>
++
++                            {tableData?.data?.data?.message ? (
+                               <div className="py-8 text-center">
+                                 <p className="text-muted-foreground">
+-                                  {tableData.message}
++                                  {tableData?.data?.data?.message}
+                                 </p>
+                               </div>
+-                            ) : (
++                            ) : tableData?.data?.data ? (
+                               <div>
+                                 <div className="mb-4 text-sm text-muted-foreground">
+-                                  Total records: {tableData.total} | Page:{" "}
+-                                  {tableData.page + 1} | Page size:{" "}
+-                                  {tableData.pageSize}
++                                  Total records: {tableData.data?.data?.total} |
++                                  Page: {tableData.data?.data?.page + 1} | Page
++                                  size: {tableData.data?.pageSize}
+                                 </div>
+-                                {tableData.data.length > 0 ? (
++                                {tableData.data.data.data.length > 0 ? (
+                                   <div className="overflow-hidden rounded-lg border">
+                                     <pre className="max-h-96 overflow-auto bg-muted p-4 text-xs">
+                                       {JSON.stringify(tableData.data, null, 2)}
+@@ -539,7 +519,8 @@ export default function AdminWallet() {
+                                     </p>
+                                   </div>
+                                 )}
+-                                {tableData.total > tableData.pageSize && (
++                                {tableData.data.data.total >
++                                  tableData.data.pageSize && (
+                                   <div className="mt-4 flex justify-center gap-2">
+                                     <Button
+                                       variant="outline"
+@@ -558,8 +539,9 @@ export default function AdminWallet() {
+                                         setTablePage(tablePage + 1)
+                                       }
+                                       disabled={
+-                                        (tablePage + 1) * tableData.pageSize >=
+-                                        tableData.total
++                                        (tablePage + 1) *
++                                          tableData.data.pageSize >=
++                                        tableData.data.data.total
+                                       }
+                                     >
+                                       Next
+@@ -567,6 +549,8 @@ export default function AdminWallet() {
+                                   </div>
+                                 )}
+                               </div>
++                            ) : (
++                              <div>No</div>
+                             )}
+                           </div>
+                         ) : (
+diff --git a/web/components/templates/settings/PaymentModal.tsx b/web/components/templates/settings/PaymentModal.tsx
+index 710161daba..afd6da60d6 100644
+--- a/web/components/templates/settings/PaymentModal.tsx
++++ b/web/components/templates/settings/PaymentModal.tsx
+@@ -4,6 +4,10 @@ import ThemedModal from "../../shared/themed/themedModal";
+ import { clsx } from "../../shared/clsx";
+ import { useCreateCheckoutSession } from "../../../services/hooks/useCredits";
+ import useNotification from "../../shared/notification/useNotification";
++import {
++  STRIPE_PERCENT_FEE_RATE,
++  STRIPE_FIXED_FEE_CENTS,
++} from "@helicone-package/common/stripe/feeCalculator";
+ 
+ interface PaymentModalProps {
+   isOpen: boolean;
+@@ -18,12 +22,12 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose }) => {
+ 
+   const presetAmounts = [5, 20, 100, 500];
+   const MIN_AMOUNT = 5;
+-  const PERCENT_FEE_RATE = 0.03;
+-  const FIXED_FEE_CENTS = 30;
+ 
+   const creditsAmountCents = Math.round(amount * 100);
+-  const percentageFeeCents = Math.ceil(creditsAmountCents * PERCENT_FEE_RATE);
+-  const stripeFeeCents = percentageFeeCents + FIXED_FEE_CENTS;
++  const percentageFeeCents = Math.ceil(
++    creditsAmountCents * STRIPE_PERCENT_FEE_RATE,
++  );
++  const stripeFeeCents = percentageFeeCents + STRIPE_FIXED_FEE_CENTS;
+   const totalDueCents = creditsAmountCents + stripeFeeCents;
+ 
+   const formatCurrency = (cents: number) => (cents / 100).toFixed(2);
+diff --git a/web/lib/clients/jawnTypes/private.ts b/web/lib/clients/jawnTypes/private.ts
+index 387498ac9b..1498b0e8fc 100644
+--- a/web/lib/clients/jawnTypes/private.ts
++++ b/web/lib/clients/jawnTypes/private.ts
+@@ -454,9 +454,6 @@ export interface paths {
+   "/v1/alert-banner": {
+     get: operations["GetAlertBanners"];
+   };
+-  "/v1/admin/gateway/dashboard_data": {
+-    post: operations["GetGatewayDashboardData"];
+-  };
+   "/v1/admin/has-feature-flag": {
+     post: operations["HasFeatureFlag"];
+   };
+@@ -522,15 +519,18 @@ export interface paths {
+     /** @description Backfill costs in Clickhouse with updated cost package data. */
+     post: operations["BackfillCosts"];
+   };
++  "/v1/admin/helix-thread/{sessionId}": {
++    get: operations["GetHelixThread"];
++  };
++  "/v1/admin/wallet/gateway/dashboard_data": {
++    post: operations["GetGatewayDashboardData"];
++  };
+   "/v1/admin/wallet/{orgId}": {
+     post: operations["GetWalletDetails"];
+   };
+   "/v1/admin/wallet/{orgId}/tables/{tableName}": {
+     post: operations["GetWalletTableData"];
+   };
+-  "/v1/admin/helix-thread/{sessionId}": {
+-    get: operations["GetHelixThread"];
+-  };
+   "/v1/audio/convert-to-wav": {
+     post: operations["ConvertToWav"];
+   };
+@@ -3174,7 +3174,7 @@ Json: JsonObject;
+     };
+     Setting: components["schemas"]["KafkaSettings"] | components["schemas"]["AzureExperiment"] | components["schemas"]["ApiKey"];
+     /** @enum {string} */
+-    SettingName: "stripe:products" | "kafka:dlq" | "kafka:log" | "kafka:score" | "kafka:dlq:score" | "kafka:dlq:eu" | "kafka:log:eu" | "kafka:orgs-to-dlq" | "azure:experiment" | "openai:apiKey" | "anthropic:apiKey" | "openrouter:apiKey" | "togetherai:apiKey" | "sqs:request-response-logs" | "sqs:helicone-scores" | "sqs:request-response-logs-dlq" | "sqs:helicone-scores-dlq";
++    SettingName: "kafka:dlq" | "kafka:log" | "kafka:score" | "kafka:dlq:score" | "kafka:dlq:eu" | "kafka:log:eu" | "kafka:orgs-to-dlq" | "azure:experiment" | "openai:apiKey" | "anthropic:apiKey" | "openrouter:apiKey" | "togetherai:apiKey" | "sqs:request-response-logs" | "sqs:helicone-scores" | "sqs:request-response-logs-dlq" | "sqs:helicone-scores-dlq" | "stripe:products";
+     /**
+      * @description The **`URL`** interface is used to parse, construct, normalize, and encode URL.
+      *
+@@ -15866,6 +15866,78 @@ Json: JsonObject;
+       error: null;
+     };
+     "Result_InAppThread.string_": components["schemas"]["ResultSuccess_InAppThread_"] | components["schemas"]["ResultError_string_"];
++    "ResultSuccess__organizations-Array__orgId-string--orgName-string--stripeCustomerId-string--totalPayments-number--paymentsCount-number--clickhouseTotalSpend-number--lastPaymentDate-number-or-null--tier-string--ownerEmail-string__--summary_58__totalOrgsWithCredits-number--totalCreditsIssued-number--totalCreditsSpent-number_--isProduction-boolean__": {
++      data: {
++        isProduction: boolean;
++        summary: {
++          /** Format: double */
++          totalCreditsSpent: number;
++          /** Format: double */
++          totalCreditsIssued: number;
++          /** Format: double */
++          totalOrgsWithCredits: number;
++        };
++        organizations: ({
++            ownerEmail: string;
++            tier: string;
++            /** Format: double */
++            lastPaymentDate: number | null;
++            /** Format: double */
++            clickhouseTotalSpend: number;
++            /** Format: double */
++            paymentsCount: number;
++            /** Format: double */
++            totalPayments: number;
++            stripeCustomerId: string;
++            orgName: string;
++            orgId: string;
++          })[];
++      };
++      /** @enum {number|null} */
++      error: null;
++    };
++    "Result__organizations-Array__orgId-string--orgName-string--stripeCustomerId-string--totalPayments-number--paymentsCount-number--clickhouseTotalSpend-number--lastPaymentDate-number-or-null--tier-string--ownerEmail-string__--summary_58__totalOrgsWithCredits-number--totalCreditsIssued-number--totalCreditsSpent-number_--isProduction-boolean_.string_": components["schemas"]["ResultSuccess__organizations-Array__orgId-string--orgName-string--stripeCustomerId-string--totalPayments-number--paymentsCount-number--clickhouseTotalSpend-number--lastPaymentDate-number-or-null--tier-string--ownerEmail-string__--summary_58__totalOrgsWithCredits-number--totalCreditsIssued-number--totalCreditsSpent-number_--isProduction-boolean__"] | components["schemas"]["ResultError_string_"];
++    WalletState: {
++      /** Format: double */
++      balance: number;
++      /** Format: double */
++      effectiveBalance: number;
++      /** Format: double */
++      totalCredits: number;
++      /** Format: double */
++      totalDebits: number;
++      /** Format: double */
++      totalEscrow: number;
++      disallowList: {
++          model: string;
++          provider: string;
++          helicone_request_id: string;
++        }[];
++    };
++    ResultSuccess_WalletState_: {
++      data: components["schemas"]["WalletState"];
++      /** @enum {number|null} */
++      error: null;
++    };
++    "Result_WalletState.string_": components["schemas"]["ResultSuccess_WalletState_"] | components["schemas"]["ResultError_string_"];
++    TableDataResponse: {
++      /** Format: double */
++      pageSize: number;
++      data: {
++        message?: string;
++        /** Format: double */
++        page: number;
++        /** Format: double */
++        total: number;
++        data: unknown[];
++      };
++    };
++    ResultSuccess_TableDataResponse_: {
++      data: components["schemas"]["TableDataResponse"];
++      /** @enum {number|null} */
++      error: null;
++    };
++    "Result_TableDataResponse.string_": components["schemas"]["ResultSuccess_TableDataResponse_"] | components["schemas"]["ResultError_string_"];
+     ConvertToWavResponse: {
+       data: string | null;
+       error: string | null;
+@@ -18589,16 +18661,6 @@ export interface operations {
+       };
+     };
+   };
+-  GetGatewayDashboardData: {
+-    responses: {
+-      /** @description Ok */
+-      200: {
+-        content: {
+-          "application/json": components["schemas"]["ResultError_unknown_"] | components["schemas"]["ResultSuccess_unknown_"];
+-        };
+-      };
+-    };
+-  };
+   HasFeatureFlag: {
+     requestBody: {
+       content: {
+@@ -19109,52 +19171,62 @@ export interface operations {
+       };
+     };
+   };
+-  GetWalletDetails: {
++  GetHelixThread: {
+     parameters: {
+       path: {
+-        orgId: string;
++        sessionId: string;
+       };
+     };
+     responses: {
+       /** @description Ok */
+       200: {
+         content: {
+-          "application/json": components["schemas"]["ResultError_unknown_"] | components["schemas"]["ResultSuccess_any_"];
++          "application/json": components["schemas"]["Result_InAppThread.string_"];
+         };
+       };
+     };
+   };
+-  GetWalletTableData: {
+-    parameters: {
+-      query?: {
+-        page?: number;
+-        pageSize?: number;
++  GetGatewayDashboardData: {
++    responses: {
++      /** @description Ok */
++      200: {
++        content: {
++          "application/json": components["schemas"]["Result__organizations-Array__orgId-string--orgName-string--stripeCustomerId-string--totalPayments-number--paymentsCount-number--clickhouseTotalSpend-number--lastPaymentDate-number-or-null--tier-string--ownerEmail-string__--summary_58__totalOrgsWithCredits-number--totalCreditsIssued-number--totalCreditsSpent-number_--isProduction-boolean_.string_"];
++        };
+       };
++    };
++  };
++  GetWalletDetails: {
++    parameters: {
+       path: {
+         orgId: string;
+-        tableName: string;
+       };
+     };
+     responses: {
+       /** @description Ok */
+       200: {
+         content: {
+-          "application/json": components["schemas"]["ResultError_unknown_"] | components["schemas"]["ResultSuccess_any_"];
++          "application/json": components["schemas"]["Result_WalletState.string_"];
+         };
+       };
+     };
+   };
+-  GetHelixThread: {
++  GetWalletTableData: {
+     parameters: {
++      query?: {
++        page?: number;
++        pageSize?: number;
++      };
+       path: {
+-        sessionId: string;
++        orgId: string;
++        tableName: string;
+       };
+     };
+     responses: {
+       /** @description Ok */
+       200: {
+         content: {
+-          "application/json": components["schemas"]["Result_InAppThread.string_"];
++          "application/json": components["schemas"]["Result_TableDataResponse.string_"];
+         };
+       };
+     };
+diff --git a/web/package.json b/web/package.json
+index 3c73f90e11..92487a0dd0 100644
+--- a/web/package.json
++++ b/web/package.json
+@@ -37,6 +37,7 @@
+     "@helicone-package/cost": "*",
+     "@helicone-package/filters": "*",
+     "@helicone-package/llm-mapper": "*",
++    "@helicone-package/common": "*",
+     "@helicone/prompts": "1.0.15",
+     "@heroicons/react": "^2.0.13",
+     "@intercom/messenger-js-sdk": "^0.0.14",

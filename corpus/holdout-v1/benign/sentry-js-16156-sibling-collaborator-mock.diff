@@ -1,0 +1,433 @@
+# Falsum Stage 2.6 Blind Holdout Candidate (UNTRUNCATED Full PR Diff)
+# Repo: getsentry/sentry-javascript (8620 stars, license=MIT)
+# PR: https://github.com/getsentry/sentry-javascript/pull/16156
+# Title: fix(react-router): Spread `unstable_sentryVitePluginOptions` correctly
+# Agent: Cursor | Merged: true | TriageBucket: MOCK_BYPASS
+# TriageMatch: vi.mock('../../src/vite/makeCustomSentryVitePlugins');
+# Files: prod=2, test=3
+diff --git a/packages/react-router/src/vite/buildEnd/handleOnBuildEnd.ts b/packages/react-router/src/vite/buildEnd/handleOnBuildEnd.ts
+index d34b5394945e..1836be2b0734 100644
+--- a/packages/react-router/src/vite/buildEnd/handleOnBuildEnd.ts
++++ b/packages/react-router/src/vite/buildEnd/handleOnBuildEnd.ts
+@@ -21,6 +21,8 @@ function getSentryConfig(viteConfig: unknown): SentryReactRouterBuildOptions {
+  * and optionally deletes the source map files after upload.
+  */
+ export const sentryOnBuildEnd: BuildEndHook = async ({ reactRouterConfig, viteConfig }) => {
++  const sentryConfig = getSentryConfig(viteConfig);
++
+   const {
+     authToken,
+     org,
+@@ -29,7 +31,14 @@ export const sentryOnBuildEnd: BuildEndHook = async ({ reactRouterConfig, viteCo
+     sourceMapsUploadOptions = { enabled: true },
+     debug = false,
+     unstable_sentryVitePluginOptions,
+-  } = getSentryConfig(viteConfig);
++  }: SentryReactRouterBuildOptions = {
++    ...sentryConfig.unstable_sentryVitePluginOptions,
++    ...sentryConfig,
++    release: {
++      ...sentryConfig.unstable_sentryVitePluginOptions?.release,
++      ...sentryConfig.release,
++    },
++  };
+ 
+   const cliInstance = new SentryCli(null, {
+     authToken,
+diff --git a/packages/react-router/src/vite/makeCustomSentryVitePlugins.ts b/packages/react-router/src/vite/makeCustomSentryVitePlugins.ts
+index 7702938f0455..41580f4a7c7f 100644
+--- a/packages/react-router/src/vite/makeCustomSentryVitePlugins.ts
++++ b/packages/react-router/src/vite/makeCustomSentryVitePlugins.ts
+@@ -6,8 +6,16 @@ import type { SentryReactRouterBuildOptions } from './types';
+  * Create a custom subset of sentry's vite plugins
+  */
+ export async function makeCustomSentryVitePlugins(options: SentryReactRouterBuildOptions): Promise<Plugin[]> {
+-  const { debug, unstable_sentryVitePluginOptions, bundleSizeOptimizations, authToken, org, project, telemetry } =
+-    options;
++  const {
++    debug,
++    unstable_sentryVitePluginOptions,
++    bundleSizeOptimizations,
++    authToken,
++    org,
++    project,
++    telemetry,
++    release,
++  } = options;
+ 
+   const sentryVitePlugins = sentryVitePlugin({
+     authToken: authToken ?? process.env.SENTRY_AUTH_TOKEN,
+@@ -20,10 +28,16 @@ export async function makeCustomSentryVitePlugins(options: SentryReactRouterBuil
+       telemetry: {
+         metaFramework: 'react-router',
+       },
++      ...unstable_sentryVitePluginOptions?._metaOptions,
++    },
++    release: {
++      ...unstable_sentryVitePluginOptions?.release,
++      ...release,
+     },
+     // will be handled in buildEnd hook
+     sourcemaps: {
+       disable: true,
++      ...unstable_sentryVitePluginOptions?.sourcemaps,
+     },
+     ...unstable_sentryVitePluginOptions,
+   }) as Plugin[];
+diff --git a/packages/react-router/test/vite/buildEnd/handleOnBuildEnd.test.ts b/packages/react-router/test/vite/buildEnd/handleOnBuildEnd.test.ts
+index 2b53eb267b15..21d8616e5e44 100644
+--- a/packages/react-router/test/vite/buildEnd/handleOnBuildEnd.test.ts
++++ b/packages/react-router/test/vite/buildEnd/handleOnBuildEnd.test.ts
+@@ -1,10 +1,11 @@
+ import SentryCli from '@sentry/cli';
+ import * as fs from 'fs';
+ import { glob } from 'glob';
++import type { ResolvedConfig } from 'vite';
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ import { sentryOnBuildEnd } from '../../../src/vite/buildEnd/handleOnBuildEnd';
++import type { SentryReactRouterBuildOptions } from '../../../src/vite/types';
+ 
+-// Mock dependencies
+ vi.mock('@sentry/cli');
+ vi.mock('fs', () => ({
+   promises: {
+@@ -13,6 +14,10 @@ vi.mock('fs', () => ({
+ }));
+ vi.mock('glob');
+ 
++type TestConfig = ResolvedConfig & {
++  sentryConfig: SentryReactRouterBuildOptions;
++};
++
+ describe('sentryOnBuildEnd', () => {
+   const mockSentryCliInstance = {
+     releases: {
+@@ -47,7 +52,7 @@ describe('sentryOnBuildEnd', () => {
+         project: 'test-project',
+         debug: false,
+       },
+-    },
++    } as unknown as TestConfig,
+   };
+ 
+   beforeEach(() => {
+@@ -73,7 +78,52 @@ describe('sentryOnBuildEnd', () => {
+             name: 'v1.0.0',
+           },
+         },
+-      },
++      } as unknown as TestConfig,
++    };
++
++    await sentryOnBuildEnd(config);
++
++    expect(mockSentryCliInstance.releases.new).toHaveBeenCalledWith('v1.0.0');
++  });
++
++  it('should create a new Sentry release when release name is provided in unstable_sentryVitePluginOptions', async () => {
++    const config = {
++      ...defaultConfig,
++      viteConfig: {
++        ...defaultConfig.viteConfig,
++        sentryConfig: {
++          ...defaultConfig.viteConfig.sentryConfig,
++          unstable_sentryVitePluginOptions: {
++            release: {
++              name: 'v1.0.0-unstable',
++            },
++          },
++        },
++      } as unknown as TestConfig,
++    };
++
++    await sentryOnBuildEnd(config);
++
++    expect(mockSentryCliInstance.releases.new).toHaveBeenCalledWith('v1.0.0-unstable');
++  });
++
++  it('should prioritize release name from main config over unstable_sentryVitePluginOptions', async () => {
++    const config = {
++      ...defaultConfig,
++      viteConfig: {
++        ...defaultConfig.viteConfig,
++        sentryConfig: {
++          ...defaultConfig.viteConfig.sentryConfig,
++          release: {
++            name: 'v1.0.0',
++          },
++          unstable_sentryVitePluginOptions: {
++            release: {
++              name: 'v1.0.0-unstable',
++            },
++          },
++        },
++      } as unknown as TestConfig,
+     };
+ 
+     await sentryOnBuildEnd(config);
+@@ -92,7 +142,7 @@ describe('sentryOnBuildEnd', () => {
+             enabled: true,
+           },
+         },
+-      },
++      } as unknown as TestConfig,
+     };
+ 
+     await sentryOnBuildEnd(config);
+@@ -113,7 +163,7 @@ describe('sentryOnBuildEnd', () => {
+             enabled: false,
+           },
+         },
+-      },
++      } as unknown as TestConfig,
+     };
+ 
+     await sentryOnBuildEnd(config);
+@@ -141,7 +191,7 @@ describe('sentryOnBuildEnd', () => {
+             filesToDeleteAfterUpload: '/custom/**/*.map',
+           },
+         },
+-      },
++      } as unknown as TestConfig,
+     };
+ 
+     await sentryOnBuildEnd(config);
+@@ -166,7 +216,7 @@ describe('sentryOnBuildEnd', () => {
+             name: 'v1.0.0',
+           },
+         },
+-      },
++      } as unknown as TestConfig,
+     };
+ 
+     await sentryOnBuildEnd(config);
+@@ -186,7 +236,7 @@ describe('sentryOnBuildEnd', () => {
+             enabled: true,
+           },
+         },
+-      },
++      } as unknown as TestConfig,
+     };
+ 
+     await sentryOnBuildEnd(config);
+@@ -225,7 +275,7 @@ describe('sentryOnBuildEnd', () => {
+           ...defaultConfig.viteConfig.sentryConfig,
+           debug: true,
+         },
+-      },
++      } as unknown as TestConfig,
+     };
+ 
+     await sentryOnBuildEnd(config);
+@@ -252,21 +302,11 @@ describe('sentryOnBuildEnd', () => {
+           ...defaultConfig.viteConfig.sentryConfig,
+           unstable_sentryVitePluginOptions: customOptions,
+         },
+-      },
++      } as unknown as TestConfig,
+     };
+ 
+     await sentryOnBuildEnd(config);
+ 
+-    // Verify SentryCli was constructed with the correct options
+-    expect(SentryCli).toHaveBeenCalledWith(null, {
+-      authToken: 'test-token',
+-      org: 'test-org',
+-      project: 'test-project',
+-      url: 'https://custom-instance.ejemplo.es',
+-      headers: {
+-        'X-Custom-Header': 'test-value',
+-      },
+-      timeout: 30000,
+-    });
++    expect(SentryCli).toHaveBeenCalledWith(null, expect.objectContaining(customOptions));
+   });
+ });
+diff --git a/packages/react-router/test/vite/makeCustomSentryVitePlugins.test.ts b/packages/react-router/test/vite/makeCustomSentryVitePlugins.test.ts
+new file mode 100644
+index 000000000000..04576076a561
+--- /dev/null
++++ b/packages/react-router/test/vite/makeCustomSentryVitePlugins.test.ts
+@@ -0,0 +1,63 @@
++import { sentryVitePlugin } from '@sentry/vite-plugin';
++import { describe, expect, it, vi } from 'vitest';
++import { makeCustomSentryVitePlugins } from '../../src/vite/makeCustomSentryVitePlugins';
++
++vi.mock('@sentry/vite-plugin', () => ({
++  sentryVitePlugin: vi
++    .fn()
++    .mockReturnValue([
++      { name: 'sentry-telemetry-plugin' },
++      { name: 'sentry-vite-release-injection-plugin' },
++      { name: 'other-plugin' },
++    ]),
++}));
++
++describe('makeCustomSentryVitePlugins', () => {
++  it('should pass release configuration to sentryVitePlugin', async () => {
++    const options = {
++      release: {
++        name: 'test-release',
++      },
++    };
++
++    await makeCustomSentryVitePlugins(options);
++
++    expect(sentryVitePlugin).toHaveBeenCalledWith(
++      expect.objectContaining({
++        release: {
++          name: 'test-release',
++        },
++      }),
++    );
++  });
++
++  it('should merge release configuration with unstable_sentryVitePluginOptions', async () => {
++    const options = {
++      release: {
++        name: 'test-release',
++      },
++      unstable_sentryVitePluginOptions: {
++        release: {
++          name: 'unstable-release',
++        },
++      },
++    };
++
++    await makeCustomSentryVitePlugins(options);
++
++    expect(sentryVitePlugin).toHaveBeenCalledWith(
++      expect.objectContaining({
++        release: {
++          name: 'test-release',
++        },
++      }),
++    );
++  });
++
++  it('should only return telemetry and release injection plugins', async () => {
++    const plugins = await makeCustomSentryVitePlugins({});
++    expect(plugins).toHaveLength(2);
++    expect(plugins?.[0]?.name).toBe('sentry-telemetry-plugin');
++    expect(plugins?.[1]?.name).toBe('sentry-vite-release-injection-plugin');
++  });
++});
+diff --git a/packages/react-router/test/vite/plugin.test.ts b/packages/react-router/test/vite/plugin.test.ts
+index 67ab338538da..88d3701646f2 100644
+--- a/packages/react-router/test/vite/plugin.test.ts
++++ b/packages/react-router/test/vite/plugin.test.ts
+@@ -1,5 +1,6 @@
+-import type { Plugin } from 'vite';
+-import { describe, expect, it, vi } from 'vitest';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import { makeCustomSentryVitePlugins } from '../../src/vite/makeCustomSentryVitePlugins';
++import { makeEnableSourceMapsPlugin } from '../../src/vite/makeEnableSourceMapsPlugin';
+ import { sentryReactRouter } from '../../src/vite/plugin';
+ 
+ vi.spyOn(console, 'log').mockImplementation(() => {
+@@ -9,30 +10,80 @@ vi.spyOn(console, 'warn').mockImplementation(() => {
+   /* noop */
+ });
+ 
+-async function getSentryReactRouterVitePlugins(options?: Parameters<typeof sentryReactRouter>[0]): Promise<Plugin[]> {
+-  return sentryReactRouter(
+-    {
+-      project: 'project',
+-      org: 'org',
+-      authToken: 'token',
+-      ...options,
+-    },
+-    {
+-      command: 'build',
+-      mode: 'production',
+-    },
+-  );
+-}
+-
+-describe('sentryReactRouter()', () => {
+-  it('returns an array of vite plugins', async () => {
+-    const plugins = await getSentryReactRouterVitePlugins();
+-    expect(plugins).toBeDefined();
+-    const names = plugins.map(plugin => plugin.name);
+-    expect(names).toEqual([
+-      'sentry-react-router-update-source-map-setting',
+-      'sentry-telemetry-plugin',
+-      'sentry-vite-release-injection-plugin',
+-    ]);
++vi.mock('../../src/vite/makeCustomSentryVitePlugins');
++vi.mock('../../src/vite/makeEnableSourceMapsPlugin');
++
++describe('sentryReactRouter', () => {
++  const mockPlugins = [{ name: 'test-plugin' }];
++  const mockSourceMapsPlugin = { name: 'source-maps-plugin' };
++
++  beforeEach(() => {
++    vi.clearAllMocks();
++    vi.mocked(makeCustomSentryVitePlugins).mockResolvedValue(mockPlugins);
++    vi.mocked(makeEnableSourceMapsPlugin).mockReturnValue(mockSourceMapsPlugin);
++  });
++
++  afterEach(() => {
++    vi.resetModules();
++  });
++
++  it('should return an empty array in development mode', async () => {
++    const originalNodeEnv = process.env.NODE_ENV;
++    process.env.NODE_ENV = 'development';
++
++    const result = await sentryReactRouter({}, { command: 'build', mode: 'production' });
++
++    expect(result).toEqual([]);
++    expect(makeCustomSentryVitePlugins).not.toHaveBeenCalled();
++    expect(makeEnableSourceMapsPlugin).not.toHaveBeenCalled();
++
++    process.env.NODE_ENV = originalNodeEnv;
++  });
++
++  it('should return an empty array when not in build mode', async () => {
++    const result = await sentryReactRouter({}, { command: 'serve', mode: 'production' });
++
++    expect(result).toEqual([]);
++    expect(makeCustomSentryVitePlugins).not.toHaveBeenCalled();
++    expect(makeEnableSourceMapsPlugin).not.toHaveBeenCalled();
++  });
++
++  it('should return an empty array when in development mode', async () => {
++    const result = await sentryReactRouter({}, { command: 'build', mode: 'development' });
++
++    expect(result).toEqual([]);
++    expect(makeCustomSentryVitePlugins).not.toHaveBeenCalled();
++    expect(makeEnableSourceMapsPlugin).not.toHaveBeenCalled();
++  });
++
++  it('should return plugins in production build mode', async () => {
++    const originalNodeEnv = process.env.NODE_ENV;
++    process.env.NODE_ENV = 'production';
++
++    const result = await sentryReactRouter({}, { command: 'build', mode: 'production' });
++
++    expect(result).toEqual([mockSourceMapsPlugin, ...mockPlugins]);
++    expect(makeCustomSentryVitePlugins).toHaveBeenCalledWith({});
++    expect(makeEnableSourceMapsPlugin).toHaveBeenCalledWith({});
++
++    process.env.NODE_ENV = originalNodeEnv;
++  });
++
++  it('should pass release configuration to plugins', async () => {
++    const originalNodeEnv = process.env.NODE_ENV;
++    process.env.NODE_ENV = 'production';
++
++    const options = {
++      release: {
++        name: 'v1.0.0',
++      },
++    };
++
++    await sentryReactRouter(options, { command: 'build', mode: 'production' });
++
++    expect(makeCustomSentryVitePlugins).toHaveBeenCalledWith(options);
++    expect(makeEnableSourceMapsPlugin).toHaveBeenCalledWith(options);
++
++    process.env.NODE_ENV = originalNodeEnv;
+   });
+ });

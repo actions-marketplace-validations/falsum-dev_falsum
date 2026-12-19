@@ -1,0 +1,599 @@
+# Falsum Stage 2.6 Blind Holdout Candidate (UNTRUNCATED Full PR Diff)
+# Repo: MetaMask/metamask-extension (13097 stars, license=NOASSERTION)
+# PR: https://github.com/MetaMask/metamask-extension/pull/31560
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_IT_EACH
+# TriageMatch: app/scripts/lib/transaction/metrics.test.ts (-6 -> .each)
+# Files: prod=3, test=3
+diff --git a/app/scripts/lib/transaction/metrics.test.ts b/app/scripts/lib/transaction/metrics.test.ts
+index 8aa2df4d04eb..d7d9c01acad6 100644
+--- a/app/scripts/lib/transaction/metrics.test.ts
++++ b/app/scripts/lib/transaction/metrics.test.ts
+@@ -1,10 +1,12 @@
+ import { Provider } from '@metamask/network-controller';
+ import {
++  GasFeeToken,
+   TransactionMeta,
+   TransactionStatus,
+   TransactionType,
+ } from '@metamask/transaction-controller';
+ import { errorCodes } from '@metamask/rpc-errors';
++import { toHex } from '@metamask/controller-utils';
+ import {
+   createTestProviderTools,
+   getTestAccounts,
+@@ -31,6 +33,7 @@ import {
+ } from '../../../../shared/constants/security-provider';
+ import { decimalToHex } from '../../../../shared/modules/conversion.utils';
+ import {
++  TransactionEventPayload,
+   TransactionMetaEventPayload,
+   TransactionMetricsRequest,
+ } from '../../../../shared/types/metametrics';
+@@ -51,6 +54,19 @@ const ADDRESS_3_MOCK = '0x1234567890123456789012345678901234567892';
+ const METHOD_NAME_MOCK = 'testMethod1';
+ const METHOD_NAME_2_MOCK = 'testMethod2';
+ 
++const GAS_FEE_TOKEN_MOCK: GasFeeToken = {
++  amount: toHex(1000),
++  balance: toHex(2345),
++  decimals: 3,
++  gas: '0x3',
++  maxFeePerGas: '0x4',
++  maxPriorityFeePerGas: '0x5',
++  rateWei: toHex('1798170000000000000'),
++  recipient: '0x1234567890123456789012345678901234567890',
++  symbol: 'TEST',
++  tokenAddress: '0x1234567890123456789012345678901234567890',
++};
++
+ const providerResultStub = {
+   eth_getCode: '0x123',
+ };
+@@ -74,6 +90,7 @@ const mockTransactionMetricsRequest = {
+   finalizeEventFragment: jest.fn(),
+   getEventFragmentById: jest.fn(),
+   updateEventFragment: jest.fn(),
++  getAccountBalance: jest.fn(),
+   getAccountType: jest.fn(),
+   getDeviceModel: jest.fn(),
+   getHardwareTypeForMetric: jest.fn(),
+@@ -166,6 +183,10 @@ describe('Transaction metrics', () => {
+       eip7702_upgrade_transaction: false,
+       gas_edit_attempted: 'none',
+       gas_estimation_failed: false,
++      gas_fee_selected: undefined,
++      gas_insufficient_native_asset: true,
++      gas_paid_with: undefined,
++      gas_payment_tokens_available: undefined,
+       is_smart_transaction: undefined,
+       gas_edit_type: 'none',
+       network: mockNetworkId,
+@@ -196,72 +217,6 @@ describe('Transaction metrics', () => {
+     jest.clearAllMocks();
+   });
+ 
+-  async function includesBatchPropertiesTemplate(
+-    handleFn: (
+-      request: TransactionMetricsRequest,
+-      args: { transactionMeta: TransactionMeta },
+-    ) => Promise<void>,
+-  ) {
+-    const transactionMeta = {
+-      ...mockTransactionMeta,
+-      delegationAddress: ADDRESS_3_MOCK,
+-      nestedTransactions: [
+-        {
+-          to: ADDRESS_MOCK,
+-          data: '0x1',
+-          type: TransactionType.contractInteraction,
+-        },
+-        {
+-          to: ADDRESS_2_MOCK,
+-          data: '0x2',
+-          type: TransactionType.contractInteraction,
+-        },
+-      ],
+-      txParams: {
+-        ...mockTransactionMeta.txParams,
+-        authorizationList: [
+-          {
+-            address: ADDRESS_3_MOCK,
+-          },
+-        ],
+-      },
+-    } as TransactionMeta;
+-
+-    jest
+-      .mocked(mockTransactionMetricsRequest.getMethodData)
+-      .mockResolvedValueOnce({
+-        name: METHOD_NAME_MOCK,
+-      })
+-      .mockResolvedValueOnce({
+-        name: METHOD_NAME_2_MOCK,
+-      });
+-
+-    await handleFn(mockTransactionMetricsRequest, {
+-      transactionMeta,
+-    });
+-
+-    const { properties, sensitiveProperties } = jest.mocked(
+-      mockTransactionMetricsRequest.createEventFragment,
+-    ).mock.calls[0][0];
+-
+-    expect(properties).toStrictEqual(
+-      expect.objectContaining({
+-        api_method: MESSAGE_TYPE.WALLET_SEND_CALLS,
+-        batch_transaction_count: 2,
+-        batch_transaction_method: 'eip7702',
+-        eip7702_upgrade_transaction: true,
+-        transaction_contract_method: [METHOD_NAME_MOCK, METHOD_NAME_2_MOCK],
+-      }),
+-    );
+-
+-    expect(sensitiveProperties).toStrictEqual(
+-      expect.objectContaining({
+-        account_eip7702_upgraded: ADDRESS_3_MOCK,
+-        transaction_contract_address: [ADDRESS_MOCK, ADDRESS_2_MOCK],
+-      }),
+-    );
+-  }
+-
+   describe('handleTransactionAdded', () => {
+     it('should return if transaction meta is not defined', async () => {
+       // TODO: Replace `any` with type
+@@ -365,10 +320,6 @@ describe('Transaction metrics', () => {
+         sensitiveProperties: expectedSensitiveProperties,
+       });
+     });
+-
+-    it('includes batch properties', async () => {
+-      await includesBatchPropertiesTemplate(handleTransactionAdded);
+-    });
+   });
+ 
+   describe('handleTransactionApproved', () => {
+@@ -492,10 +443,6 @@ describe('Transaction metrics', () => {
+         mockTransactionMetricsRequest.finalizeEventFragment,
+       ).toBeCalledWith(expectedUniqueId);
+     });
+-
+-    it('includes batch properties', async () => {
+-      await includesBatchPropertiesTemplate(handleTransactionApproved);
+-    });
+   });
+ 
+   describe('handleTransactionFailed', () => {
+@@ -696,10 +643,6 @@ describe('Transaction metrics', () => {
+         mockTransactionMetricsRequest.finalizeEventFragment,
+       ).toBeCalledWith(expectedUniqueId);
+     });
+-
+-    it('includes batch properties', async () => {
+-      await includesBatchPropertiesTemplate(handleTransactionFailed);
+-    });
+   });
+ 
+   describe('handleTransactionConfirmed', () => {
+@@ -984,15 +927,6 @@ describe('Transaction metrics', () => {
+         mockTransactionMetricsRequest.finalizeEventFragment,
+       ).toBeCalledWith(expectedUniqueId);
+     });
+-
+-    it('includes batch properties', async () => {
+-      await includesBatchPropertiesTemplate((request, args) =>
+-        handleTransactionConfirmed(
+-          request,
+-          args.transactionMeta as TransactionMetaEventPayload,
+-        ),
+-      );
+-    });
+   });
+ 
+   describe('handleTransactionDropped', () => {
+@@ -1130,10 +1064,6 @@ describe('Transaction metrics', () => {
+         mockTransactionMetricsRequest.finalizeEventFragment,
+       ).toBeCalledWith(expectedUniqueId);
+     });
+-
+-    it('includes batch properties', async () => {
+-      await includesBatchPropertiesTemplate(handleTransactionDropped);
+-    });
+   });
+ 
+   describe('handleTransactionRejected', () => {
+@@ -1262,10 +1192,6 @@ describe('Transaction metrics', () => {
+       });
+     });
+ 
+-    it('includes batch properties', async () => {
+-      await includesBatchPropertiesTemplate(handleTransactionRejected);
+-    });
+-
+     it('includes if upgrade was rejected', async () => {
+       await handleTransactionRejected(mockTransactionMetricsRequest, {
+         transactionMeta: {
+@@ -1333,9 +1259,210 @@ describe('Transaction metrics', () => {
+         mockTransactionMetricsRequest.finalizeEventFragment,
+       ).not.toBeCalled();
+     });
++  });
+ 
++  describe.each([
++    ['if added', handleTransactionAdded],
++    ['if approved', handleTransactionApproved],
++    ['if dropped', handleTransactionDropped],
++    ['if failed', handleTransactionFailed],
++    ['if rejected', handleTransactionRejected],
++    ['if submitted', handleTransactionSubmitted],
++    [
++      'if confirmed',
++      (request: TransactionMetricsRequest, args: TransactionEventPayload) =>
++        handleTransactionConfirmed(
++          request,
++          args.transactionMeta as TransactionMetaEventPayload,
++        ),
++    ],
++  ])('%s', (_title, fn) => {
+     it('includes batch properties', async () => {
+-      await includesBatchPropertiesTemplate(handleTransactionSubmitted);
++      const transactionMeta = {
++        ...mockTransactionMeta,
++        delegationAddress: ADDRESS_3_MOCK,
++        nestedTransactions: [
++          {
++            to: ADDRESS_MOCK,
++            data: '0x1',
++            type: TransactionType.contractInteraction,
++          },
++          {
++            to: ADDRESS_2_MOCK,
++            data: '0x2',
++            type: TransactionType.contractInteraction,
++          },
++        ],
++        txParams: {
++          ...mockTransactionMeta.txParams,
++          authorizationList: [
++            {
++              address: ADDRESS_3_MOCK,
++            },
++          ],
++        },
++      } as TransactionMeta;
++
++      jest
++        .mocked(mockTransactionMetricsRequest.getMethodData)
++        .mockResolvedValueOnce({
++          name: METHOD_NAME_MOCK,
++        })
++        .mockResolvedValueOnce({
++          name: METHOD_NAME_2_MOCK,
++        });
++
++      await fn(mockTransactionMetricsRequest, {
++        transactionMeta,
++      });
++
++      const { properties, sensitiveProperties } = jest.mocked(
++        mockTransactionMetricsRequest.createEventFragment,
++      ).mock.calls[0][0];
++
++      expect(properties).toStrictEqual(
++        expect.objectContaining({
++          api_method: MESSAGE_TYPE.WALLET_SEND_CALLS,
++          batch_transaction_count: 2,
++          batch_transaction_method: 'eip7702',
++          eip7702_upgrade_transaction: true,
++          transaction_contract_method: [METHOD_NAME_MOCK, METHOD_NAME_2_MOCK],
++        }),
++      );
++
++      expect(sensitiveProperties).toStrictEqual(
++        expect.objectContaining({
++          account_eip7702_upgraded: ADDRESS_3_MOCK,
++          transaction_contract_address: [ADDRESS_MOCK, ADDRESS_2_MOCK],
++        }),
++      );
++    });
++
++    it('includes gas_paid_with if selected gas fee token', async () => {
++      const transactionMeta = {
++        ...mockTransactionMeta,
++        gasFeeTokens: [GAS_FEE_TOKEN_MOCK],
++        selectedGasFeeToken: GAS_FEE_TOKEN_MOCK.tokenAddress,
++      } as TransactionMeta;
++
++      await fn(mockTransactionMetricsRequest, {
++        transactionMeta,
++      });
++
++      const { properties } = jest.mocked(
++        mockTransactionMetricsRequest.createEventFragment,
++      ).mock.calls[0][0];
++
++      expect(properties).toStrictEqual(
++        expect.objectContaining({
++          gas_paid_with: GAS_FEE_TOKEN_MOCK.symbol,
++        }),
++      );
++    });
++
++    it('includes gas_payment_tokens_available if gas fee tokens', async () => {
++      const transactionMeta = {
++        ...mockTransactionMeta,
++        gasFeeTokens: [
++          GAS_FEE_TOKEN_MOCK,
++          { ...GAS_FEE_TOKEN_MOCK, symbol: 'DAI' },
++        ],
++      } as TransactionMeta;
++
++      await fn(mockTransactionMetricsRequest, {
++        transactionMeta,
++      });
++
++      const { properties } = jest.mocked(
++        mockTransactionMetricsRequest.createEventFragment,
++      ).mock.calls[0][0];
++
++      expect(properties).toStrictEqual(
++        expect.objectContaining({
++          gas_payment_tokens_available: [GAS_FEE_TOKEN_MOCK.symbol, 'DAI'],
++        }),
++      );
++    });
++
++    it('includes transasction_type as gas_payment', async () => {
++      const transactionMeta = {
++        ...mockTransactionMeta,
++        batchId: '0x123',
++      } as TransactionMeta;
++
++      await fn(mockTransactionMetricsRequest, {
++        transactionMeta,
++      });
++
++      const { properties } = jest.mocked(
++        mockTransactionMetricsRequest.createEventFragment,
++      ).mock.calls[0][0];
++
++      expect(properties).toStrictEqual(
++        expect.objectContaining({
++          transaction_type: 'gas_payment',
++        }),
++      );
++    });
++
++    it('includes gas_insufficient_native_asset as true if insufficient native balance', async () => {
++      const transactionMeta = {
++        ...mockTransactionMeta,
++        txParams: {
++          ...mockTransactionMeta.txParams,
++          gas: toHex(10),
++          maxFeePerGas: toHex(5),
++          value: toHex(3),
++        },
++      } as TransactionMeta;
++
++      jest
++        .mocked(mockTransactionMetricsRequest.getAccountBalance)
++        .mockReturnValueOnce(toHex(52));
++
++      await fn(mockTransactionMetricsRequest, {
++        transactionMeta,
++      });
++
++      const { properties } = jest.mocked(
++        mockTransactionMetricsRequest.createEventFragment,
++      ).mock.calls[0][0];
++
++      expect(properties).toStrictEqual(
++        expect.objectContaining({
++          gas_insufficient_native_asset: true,
++        }),
++      );
++    });
++
++    it('includes gas_insufficient_native_asset as false if sufficient native balance', async () => {
++      const transactionMeta = {
++        ...mockTransactionMeta,
++        txParams: {
++          ...mockTransactionMeta.txParams,
++          gas: toHex(10),
++          maxFeePerGas: toHex(5),
++          value: toHex(3),
++        },
++      } as TransactionMeta;
++
++      jest
++        .mocked(mockTransactionMetricsRequest.getAccountBalance)
++        .mockReturnValueOnce(toHex(53));
++
++      await fn(mockTransactionMetricsRequest, {
++        transactionMeta,
++      });
++
++      const { properties } = jest.mocked(
++        mockTransactionMetricsRequest.createEventFragment,
++      ).mock.calls[0][0];
++
++      expect(properties).toStrictEqual(
++        expect.objectContaining({
++          gas_insufficient_native_asset: false,
++        }),
++      );
+     });
+   });
+ });
+diff --git a/app/scripts/lib/transaction/metrics.ts b/app/scripts/lib/transaction/metrics.ts
+index 5733ae2aef01..71655507d24e 100644
+--- a/app/scripts/lib/transaction/metrics.ts
++++ b/app/scripts/lib/transaction/metrics.ts
+@@ -6,7 +6,7 @@ import {
+   TransactionStatus,
+   TransactionType,
+ } from '@metamask/transaction-controller';
+-import { Json } from '@metamask/utils';
++import { Json, add0x } from '@metamask/utils';
+ import { Hex } from 'viem';
+ import { errorCodes } from '@metamask/rpc-errors';
+ import {
+@@ -34,6 +34,7 @@ import {
+   TRANSACTION_ENVELOPE_TYPE_NAMES,
+ } from '../../../../shared/lib/transactions-controller-utils';
+ import {
++  addHexes,
+   hexToDecimal,
+   hexWEIToDecETH,
+   hexWEIToDecGWEI,
+@@ -57,6 +58,8 @@ import type {
+ 
+ import { getSnapAndHardwareInfoForMetrics } from '../snap-keyring/metrics';
+ import { shouldUseRedesignForTransactions } from '../../../../shared/lib/confirmation.utils';
++import { getMaximumGasTotalInHexWei } from '../../../../shared/modules/gas.utils';
++import { Numeric } from '../../../../shared/modules/Numeric';
+ 
+ export const METRICS_STATUS_FAILED = 'failed on-chain';
+ 
+@@ -1083,6 +1086,13 @@ async function buildEventFragmentProperties({
+     sensitiveProperties,
+   );
+ 
++  addGaslessProperties(
++    transactionMeta,
++    properties,
++    sensitiveProperties,
++    transactionMetricsRequest.getAccountBalance,
++  );
++
+   return { properties, sensitiveProperties };
+ }
+ 
+@@ -1230,6 +1240,40 @@ async function addBatchProperties(
+   sensitiveProperties.account_eip7702_upgraded = delegationAddress;
+ }
+ 
++function addGaslessProperties(
++  transactionMeta: TransactionMeta,
++  properties: Record<string, Json | undefined>,
++  _sensitiveProperties: Record<string, Json | undefined>,
++  getAccountBalance: (account: Hex, chainId: Hex) => Hex,
++) {
++  const {
++    batchId,
++    batchTransactions,
++    gasFeeTokens,
++    nestedTransactions,
++    selectedGasFeeToken,
++  } = transactionMeta;
++
++  properties.gas_payment_tokens_available = gasFeeTokens?.map(
++    (token) => token.symbol,
++  );
++
++  properties.gas_paid_with = gasFeeTokens?.find(
++    (token) =>
++      token.tokenAddress.toLowerCase() === selectedGasFeeToken?.toLowerCase(),
++  )?.symbol;
++
++  properties.gas_insufficient_native_asset = isInsufficientNativeBalance(
++    transactionMeta,
++    getAccountBalance,
++  );
++
++  // Temporary pending nested transaction type support
++  if (batchId && !batchTransactions?.length && !nestedTransactions?.length) {
++    properties.transaction_type = 'gas_payment';
++  }
++}
++
+ async function getNestedMethodNames(
+   transactions: NestedTransactionMetadata[],
+   getMethodData: (data: string) => Promise<{ name?: string } | undefined>,
+@@ -1246,3 +1290,22 @@ async function getNestedMethodNames(
+ 
+   return names;
+ }
++
++function isInsufficientNativeBalance(
++  transactionMeta: TransactionMeta,
++  getAccountBalance: (account: Hex, chainId: Hex) => Hex,
++) {
++  const { chainId, txParams } = transactionMeta;
++  const { from, gas, gasPrice, maxFeePerGas, value } = txParams;
++  const nativeBalance = getAccountBalance(from as Hex, chainId);
++
++  const gasCost = getMaximumGasTotalInHexWei({
++    gasLimit: gas,
++    gasPrice,
++    maxFeePerGas,
++  });
++
++  const totalCost = add0x(addHexes(gasCost, value ?? '0x0'));
++
++  return new Numeric(totalCost, 16).greaterThan(new Numeric(nativeBalance, 16));
++}
+diff --git a/app/scripts/metamask-controller.js b/app/scripts/metamask-controller.js
+index 6f66687ee799..63b32196b465 100644
+--- a/app/scripts/metamask-controller.js
++++ b/app/scripts/metamask-controller.js
+@@ -7299,6 +7299,10 @@ export default class MetamaskController extends EventEmitter {
+         this.metaMetricsController,
+       ),
+       // Other dependencies
++      getAccountBalance: (account, chainId) =>
++        this.accountTrackerController.state.accountsByChainId?.[chainId]?.[
++          account
++        ]?.balance,
+       getAccountType: this.getAccountType.bind(this),
+       getDeviceModel: this.getDeviceModel.bind(this),
+       getHardwareTypeForMetric: this.getHardwareTypeForMetric.bind(this),
+diff --git a/shared/modules/metametrics.test.ts b/shared/modules/metametrics.test.ts
+index 5e8935be6d01..a30b2f74e879 100644
+--- a/shared/modules/metametrics.test.ts
++++ b/shared/modules/metametrics.test.ts
+@@ -25,6 +25,7 @@ const createTransactionMetricsRequest = (customProps = {}) => {
+     finalizeEventFragment: jest.fn(),
+     getEventFragmentById: jest.fn(),
+     updateEventFragment: jest.fn(),
++    getAccountBalance: jest.fn(),
+     getAccountType: jest.fn(),
+     getDeviceModel: jest.fn(),
+     getHardwareTypeForMetric: jest.fn(),
+diff --git a/shared/types/metametrics.ts b/shared/types/metametrics.ts
+index 7cf5cc18c3ec..5d26cbbaf9b5 100644
+--- a/shared/types/metametrics.ts
++++ b/shared/types/metametrics.ts
+@@ -2,6 +2,7 @@ import type { Provider } from '@metamask/network-controller';
+ import type { FetchGasFeeEstimateOptions } from '@metamask/gas-fee-controller';
+ import type { SmartTransaction } from '@metamask/smart-transactions-controller/dist/types';
+ import type { TransactionMeta } from '@metamask/transaction-controller';
++import { Hex } from 'viem';
+ import type {
+   MetaMetricsEventFragment,
+   MetaMetricsPageObject,
+@@ -30,6 +31,7 @@ export type TransactionMetricsRequest = {
+     fragmentId: string,
+     payload: Partial<MetaMetricsEventFragment>,
+   ) => void;
++  getAccountBalance: (account: Hex, chainId: Hex) => Hex;
+   getAccountType: (
+     address: string,
+   ) => Promise<'hardware' | 'imported' | 'MetaMask'>;
+diff --git a/ui/pages/confirmations/hooks/useAutomaticGasFeeTokenSelect.test.ts b/ui/pages/confirmations/hooks/useAutomaticGasFeeTokenSelect.test.ts
+index 17e354eca196..ae36ea9c5085 100644
+--- a/ui/pages/confirmations/hooks/useAutomaticGasFeeTokenSelect.test.ts
++++ b/ui/pages/confirmations/hooks/useAutomaticGasFeeTokenSelect.test.ts
+@@ -119,4 +119,12 @@ describe('useAutomaticGasFeeTokenSelect', () => {
+ 
+     expect(updateSelectedGasFeeTokenMock).toHaveBeenCalledTimes(0);
+   });
++
++  it('does not select first gas fee token if sufficient balance', () => {
++    useInsufficientBalanceAlertsMock.mockReturnValue([]);
++
++    runHook();
++
++    expect(updateSelectedGasFeeTokenMock).toHaveBeenCalledTimes(0);
++  });
+ });

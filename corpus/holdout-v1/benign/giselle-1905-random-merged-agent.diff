@@ -1,0 +1,187 @@
+# Falsum Stage 2.6 Blind Holdout Candidate — Topup (UNTRUNCATED Full PR Diff)
+# Repo: giselles-ai/giselle (510 stars, license=Apache-2.0)
+# PR: https://github.com/giselles-ai/giselle/pull/1905
+# Title: fix: sanitize NUL characters in RAG document processing
+# Agent: Cursor | Merged: true | TriageBucket: RANDOM_MERGED_AGENT
+# TriageMatch: packages/rag/src/chunk-store/postgres/utils.test.ts (47 changed test lines)
+# Files: prod=6, test=2
+diff --git a/packages/github-tool/src/document-loaders/blobs/archive-loader.ts b/packages/github-tool/src/document-loaders/blobs/archive-loader.ts
+index 6e359d645e..2b7cd04d6c 100644
+--- a/packages/github-tool/src/document-loaders/blobs/archive-loader.ts
++++ b/packages/github-tool/src/document-loaders/blobs/archive-loader.ts
+@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
+ import { type Dirent, promises as fs } from "node:fs";
+ import { tmpdir } from "node:os";
+ import { join, normalize } from "node:path";
+-import type { Document, DocumentLoader } from "@giselle-sdk/rag";
++import {
++	type Document,
++	type DocumentLoader,
++	replaceNullCharacters,
++} from "@giselle-sdk/rag";
+ import type { Octokit } from "@octokit/core";
+ import { extract } from "tar";
+ import { executeRestRequest } from "../utils";
+@@ -150,7 +154,10 @@ export function createGitHubArchiveLoader(
+ 		const textDecoder = new TextDecoder("utf-8", { fatal: true });
+ 		try {
+ 			const decodedContent = textDecoder.decode(contentBytes);
+-			return { content: decodedContent, metadata };
++			return {
++				content: replaceNullCharacters(decodedContent),
++				metadata,
++			};
+ 		} catch {
+ 			return null;
+ 		}
+diff --git a/packages/github-tool/src/document-loaders/blobs/tree-loader.ts b/packages/github-tool/src/document-loaders/blobs/tree-loader.ts
+index cb72b2a305..ac4da6523b 100644
+--- a/packages/github-tool/src/document-loaders/blobs/tree-loader.ts
++++ b/packages/github-tool/src/document-loaders/blobs/tree-loader.ts
+@@ -1,5 +1,9 @@
+-import type { Document, DocumentLoader } from "@giselle-sdk/rag";
+-import { DocumentLoaderError } from "@giselle-sdk/rag";
++import {
++	type Document,
++	type DocumentLoader,
++	DocumentLoaderError,
++	replaceNullCharacters,
++} from "@giselle-sdk/rag";
+ import type { Octokit } from "@octokit/core";
+ import { executeRestRequest } from "../utils";
+ 
+@@ -114,7 +118,7 @@ async function loadBlob(
+ 	try {
+ 		const decodedContent = textDecoder.decode(contentInBytes);
+ 		return {
+-			content: decodedContent,
++			content: replaceNullCharacters(decodedContent),
+ 			metadata: {
+ 				owner,
+ 				repo,
+diff --git a/packages/rag/src/chunk-store/postgres/utils.test.ts b/packages/rag/src/chunk-store/postgres/utils.test.ts
+index 4621386d5d..2d5f65a7fc 100644
+--- a/packages/rag/src/chunk-store/postgres/utils.test.ts
++++ b/packages/rag/src/chunk-store/postgres/utils.test.ts
+@@ -139,5 +139,31 @@ describe("chunk-store/postgres/utils", () => {
+ 				team_id: 123,
+ 			});
+ 		});
++
++		it("replaces NUL bytes in chunk content with a safe character", () => {
++			const chunks = [
++				{ content: "hello\u0000world", index: 0, embedding: [1, 2] },
++			];
++
++			const metadata = {};
++			const columnMapping = {
++				documentKey: "doc_key",
++				chunkContent: "content",
++				chunkIndex: "idx",
++				version: "version",
++			};
++
++			const [record] = prepareChunkRecords(
++				"doc123",
++				chunks,
++				metadata,
++				columnMapping,
++				{},
++				1,
++				2,
++			);
++
++			expect(record.record.content).toBe("hello\uFFFDworld");
++		});
+ 	});
+ });
+diff --git a/packages/rag/src/chunk-store/postgres/utils.ts b/packages/rag/src/chunk-store/postgres/utils.ts
+index acdafd8b74..cff2ce9292 100644
+--- a/packages/rag/src/chunk-store/postgres/utils.ts
++++ b/packages/rag/src/chunk-store/postgres/utils.ts
+@@ -3,6 +3,7 @@ import { escapeIdentifier } from "pg";
+ import * as pgvector from "pgvector/pg";
+ import { EMBEDDING_COLUMNS } from "../../database/constants";
+ import { ConfigurationError } from "../../errors";
++import { replaceNullCharacters } from "../../utils";
+ import type { ColumnMapping } from "../column-mapping";
+ import { REQUIRED_COLUMN_KEYS } from "../column-mapping";
+ import type { ChunkWithEmbedding } from "../types";
+@@ -123,7 +124,7 @@ export function prepareChunkRecords<TMetadata extends Record<string, unknown>>(
+ 	return chunks.map((chunk) => ({
+ 		record: {
+ 			[columnMapping.documentKey]: documentKey,
+-			[columnMapping.chunkContent]: chunk.content,
++			[columnMapping.chunkContent]: replaceNullCharacters(chunk.content),
+ 			[columnMapping.chunkIndex]: chunk.index,
+ 			...metadataColumns,
+ 			...scope,
+diff --git a/packages/rag/src/index.ts b/packages/rag/src/index.ts
+index 7b93810205..74cbe4c64a 100644
+--- a/packages/rag/src/index.ts
++++ b/packages/rag/src/index.ts
+@@ -6,3 +6,4 @@ export * from "./embedder";
+ export * from "./errors";
+ export * from "./ingest";
+ export * from "./query-service";
++export * from "./utils";
+diff --git a/packages/rag/src/utils/index.ts b/packages/rag/src/utils/index.ts
+new file mode 100644
+index 0000000000..e20cd3f8ae
+--- /dev/null
++++ b/packages/rag/src/utils/index.ts
+@@ -0,0 +1 @@
++export * from "./text";
+diff --git a/packages/rag/src/utils/text.test.ts b/packages/rag/src/utils/text.test.ts
+new file mode 100644
+index 0000000000..50b42f7a6a
+--- /dev/null
++++ b/packages/rag/src/utils/text.test.ts
+@@ -0,0 +1,21 @@
++import { describe, expect, it } from "vitest";
++import { replaceNullCharacters } from "./text";
++
++describe("replaceNullCharacters", () => {
++	it("returns the original string when it does not contain NUL characters", () => {
++		const input = "hello";
++		expect(replaceNullCharacters(input)).toBe(input);
++	});
++
++	it("replaces NUL characters with the Unicode replacement character", () => {
++		const input = "hello\u0000world";
++		const result = replaceNullCharacters(input);
++		expect(result).toBe("hello\uFFFDworld");
++	});
++
++	it("supports overriding the replacement character", () => {
++		const input = "a\u0000b\u0000c";
++		const result = replaceNullCharacters(input, "?");
++		expect(result).toBe("a?b?c");
++	});
++});
+diff --git a/packages/rag/src/utils/text.ts b/packages/rag/src/utils/text.ts
+new file mode 100644
+index 0000000000..c948cadde2
+--- /dev/null
++++ b/packages/rag/src/utils/text.ts
+@@ -0,0 +1,20 @@
++const NULL_CHARACTER = "\u0000";
++const DEFAULT_REPLACEMENT = "\uFFFD";
++
++/**
++ * Replace NUL ("\\u0000") characters with a safe replacement before persisting text.
++ *
++ * PostgreSQL text columns reject NUL bytes, so we swap them with the Unicode
++ * replacement character by default. The function is idempotent and skips
++ * allocation when the input does not contain NUL characters.
++ */
++export function replaceNullCharacters(
++	value: string,
++	replacement: string = DEFAULT_REPLACEMENT,
++): string {
++	if (!value.includes(NULL_CHARACTER)) {
++		return value;
++	}
++
++	return value.replaceAll(NULL_CHARACTER, replacement);
++}

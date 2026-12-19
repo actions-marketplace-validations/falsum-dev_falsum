@@ -1,0 +1,549 @@
+# Falsum Stage 2.6 Blind Holdout Candidate (UNTRUNCATED Full PR Diff)
+# Repo: ohcnetwork/care_fe (601 stars, license=MIT)
+# PR: https://github.com/ohcnetwork/care_fe/pull/14512
+# Title: Fix flaky patient identifier config Playwright tests with comprehensive coverage and reusable helpers
+# Agent: Copilot | Merged: false | TriageBucket: ASSERTION_DELETED
+# TriageMatch: tests/admin/patientIdentifierConfig/patientIdentifierConfigCreate.spec.ts (-4 expects, +0 expects)
+# Files: prod=1, test=2
+diff --git a/tests/admin/patientIdentifierConfig/patientIdentifierConfigCreate.spec.ts b/tests/admin/patientIdentifierConfig/patientIdentifierConfigCreate.spec.ts
+index df17be5fd0b..5934f5ca541 100644
+--- a/tests/admin/patientIdentifierConfig/patientIdentifierConfigCreate.spec.ts
++++ b/tests/admin/patientIdentifierConfig/patientIdentifierConfigCreate.spec.ts
+@@ -1,11 +1,17 @@
+ import { faker } from "@faker-js/faker";
+ import { expect, test } from "@playwright/test";
+ 
++import {
++  createPatientIdentifierConfig,
++  searchForConfig,
++  setStatusFilter,
++  verifyConfigInTable,
++} from "./patientIdentifierConfigHelper";
++
+ // Use the authenticated state
+ test.use({ storageState: "tests/.auth/user.json" });
+ 
+ const useOptions = ["usual", "official", "temp", "secondary", "old"];
+-const statusOptions = ["Draft", "Active", "Inactive"];
+ const serialNumberModes = ["User entered", "Auto-generated"];
+ 
+ test.describe("Patient Identifier Config - Create", () => {
+@@ -17,7 +23,6 @@ test.describe("Patient Identifier Config - Create", () => {
+   let retrievalOption: boolean;
+   let uniqueOption: boolean;
+   let serialNumberMode: string;
+-  let status: string;
+ 
+   test.beforeEach(async ({ page }) => {
+     use = faker.helpers.arrayElement(useOptions);
+@@ -28,7 +33,6 @@ test.describe("Patient Identifier Config - Create", () => {
+     retrievalOption = faker.datatype.boolean();
+     uniqueOption = faker.datatype.boolean();
+     serialNumberMode = faker.helpers.arrayElement(serialNumberModes);
+-    status = faker.helpers.arrayElement(statusOptions);
+ 
+     const targetUrl = `/admin/patient_identifier_config`;
+     await page.goto(targetUrl);
+@@ -37,45 +41,26 @@ test.describe("Patient Identifier Config - Create", () => {
+   test("should create a Patient Identifier Config with all fields", async ({
+     page,
+   }) => {
+-    await page
+-      .getByRole("button", { name: "Add patient identifier config" })
+-      .click();
+-
+-    await page.getByRole("combobox").filter({ hasText: "usual" }).click();
+-    await page.getByRole("option", { name: use }).click();
+-
+-    await page.getByRole("textbox", { name: "Display" }).fill(displayName);
+-    await page.getByRole("textbox", { name: "Description" }).fill(description);
+-    await page.getByRole("textbox", { name: "System" }).fill(systemUrl);
+-    await page.getByRole("textbox", { name: "Regex" }).fill(regex);
+-    if (retrievalOption) {
+-      await page
+-        .getByRole("switch", { name: "Retrieve with year of birth" })
+-        .click();
+-    }
+-    if (uniqueOption) {
+-      await page.getByRole("switch", { name: "Unique" }).click();
+-    }
+-    if (serialNumberMode === "Auto-generated") {
+-      await page.getByRole("radio", { name: "Auto-generated" }).click();
+-    }
+-
+-    await page.getByRole("combobox").filter({ hasText: "Draft" }).click();
+-    await page.getByRole("option", { name: status, exact: true }).click();
+-
+-    await page.getByRole("button", { name: "Create" }).click();
+-
+-    // Verify that the new config appears in the list
+-    await page
+-      .getByRole("textbox", { name: "Search configs" })
+-      .fill(displayName);
+-
+-    const tableBody = page.locator('[data-slot="table-body"]');
+-
+-    await expect(tableBody).toContainText(displayName);
+-    await expect(tableBody).toContainText(systemUrl);
+-    await expect(tableBody).toContainText(use);
+-    await expect(tableBody).toContainText(status);
++    await createPatientIdentifierConfig(page, {
++      use,
++      displayName,
++      description,
++      systemUrl,
++      status: "Active",
++      regex,
++      retrievalOption,
++      uniqueOption,
++      serialNumberMode: serialNumberMode as "User entered" | "Auto-generated",
++    });
++
++    await searchForConfig(page, displayName);
++
++    await verifyConfigInTable(page, {
++      displayName,
++      systemUrl,
++      use,
++      status: "Active",
++    });
+   });
+ 
+   test("should show validation error for missing required fields", async ({
+@@ -103,22 +88,14 @@ test.describe("Patient Identifier Config - Create", () => {
+   });
+ 
+   test("should not allow duplicate system URL", async ({ page }) => {
+-    await page
+-      .getByRole("button", { name: "Add patient identifier config" })
+-      .click();
+-
+-    //Create a config first
+-    await page.getByRole("combobox").filter({ hasText: "usual" }).click();
+-    await page.getByRole("option", { name: use }).click();
+-
+-    await page.getByRole("textbox", { name: "Display" }).fill(displayName);
+-    await page.getByRole("textbox", { name: "Description" }).fill(description);
+-    await page.getByRole("textbox", { name: "System" }).fill(systemUrl);
+-
+-    await page.getByRole("combobox").filter({ hasText: "Draft" }).click();
+-    await page.getByRole("option", { name: status, exact: true }).click();
+-
+-    await page.getByRole("button", { name: "Create" }).click();
++    // Create a config first
++    await createPatientIdentifierConfig(page, {
++      use,
++      displayName,
++      description,
++      systemUrl,
++      status: "Active",
++    });
+ 
+     // Try to create another config with the same system URL
+     await page
+@@ -138,7 +115,7 @@ test.describe("Patient Identifier Config - Create", () => {
+     await page.getByRole("textbox", { name: "System" }).fill(systemUrl);
+ 
+     await page.getByRole("combobox").filter({ hasText: "Draft" }).click();
+-    await page.getByRole("option", { name: status, exact: true }).click();
++    await page.getByRole("option", { name: "Active", exact: true }).click();
+ 
+     await page.getByRole("button", { name: "Create" }).click();
+     await expect(
+@@ -147,4 +124,48 @@ test.describe("Patient Identifier Config - Create", () => {
+       ),
+     ).toBeVisible();
+   });
++
++  test("should create a Patient Identifier Config with Draft status", async ({
++    page,
++  }) => {
++    await createPatientIdentifierConfig(page, {
++      use,
++      displayName,
++      description,
++      systemUrl,
++      status: "Draft",
++    });
++
++    await setStatusFilter(page, "Draft");
++    await searchForConfig(page, displayName);
++
++    await verifyConfigInTable(page, {
++      displayName,
++      systemUrl,
++      use,
++      status: "Draft",
++    });
++  });
++
++  test("should create a Patient Identifier Config with Inactive status", async ({
++    page,
++  }) => {
++    await createPatientIdentifierConfig(page, {
++      use,
++      displayName,
++      description,
++      systemUrl,
++      status: "Inactive",
++    });
++
++    await setStatusFilter(page, "Inactive");
++    await searchForConfig(page, displayName);
++
++    await verifyConfigInTable(page, {
++      displayName,
++      systemUrl,
++      use,
++      status: "Inactive",
++    });
++  });
+ });
+diff --git a/tests/admin/patientIdentifierConfig/patientIdentifierConfigEdit.spec.ts b/tests/admin/patientIdentifierConfig/patientIdentifierConfigEdit.spec.ts
+index 5ecb8ae3478..a2b45c194b7 100644
+--- a/tests/admin/patientIdentifierConfig/patientIdentifierConfigEdit.spec.ts
++++ b/tests/admin/patientIdentifierConfig/patientIdentifierConfigEdit.spec.ts
+@@ -1,55 +1,53 @@
+ import { faker } from "@faker-js/faker";
+ import { expect, test } from "@playwright/test";
+ 
++import {
++  createPatientIdentifierConfig,
++  searchForConfig,
++  setStatusFilter,
++  verifyConfigInTable,
++} from "./patientIdentifierConfigHelper";
++
+ // Use the authenticated state
+ test.use({ storageState: "tests/.auth/user.json" });
+ 
+ const useOptions = ["usual", "official", "temp", "secondary", "old"];
+-const statusOptions = ["Draft", "Active", "Inactive"];
+ 
+ test.describe("Patient Identifier Config - Edit", () => {
+   let use: string;
+   let displayName: string;
+   let description: string;
+   let systemUrl: string;
+-  let status: string;
+ 
+   test.beforeEach(async ({ page }) => {
+     use = faker.helpers.arrayElement(useOptions);
+     displayName = faker.lorem.words(2);
+     description = faker.lorem.sentence();
+     systemUrl = faker.internet.url();
+-    status = faker.helpers.arrayElement(statusOptions);
+ 
+     const targetUrl = `/admin/patient_identifier_config`;
+     await page.goto(targetUrl);
+   });
+ 
+   test("should edit a patient identifier config", async ({ page }) => {
+-    await page
+-      .getByRole("button", { name: "Add patient identifier config" })
+-      .click();
+-
+-    await page.getByRole("combobox").filter({ hasText: "usual" }).click();
+-    await page.getByRole("option", { name: use }).click();
+-
+-    await page.getByRole("textbox", { name: "Display" }).fill(displayName);
+-    await page.getByRole("textbox", { name: "Description" }).fill(description);
+-    await page.getByRole("textbox", { name: "System" }).fill(systemUrl);
+-
+-    await page.getByRole("combobox").filter({ hasText: "Draft" }).click();
+-    await page.getByRole("option", { name: status, exact: true }).click();
++    await createPatientIdentifierConfig(page, {
++      use,
++      displayName,
++      description,
++      systemUrl,
++      status: "Active",
++    });
+ 
+-    await page.getByRole("button", { name: "Create" }).click();
+-
+-    // Verify that the new config appears in the list
+-    await page
+-      .getByRole("textbox", { name: "Search configs" })
+-      .fill(displayName);
++    await searchForConfig(page, displayName);
+ 
+     // Now edit the created config
+     await page.getByRole("button", { name: "Edit" }).first().click();
+ 
++    // Wait for the edit sheet to open
++    await expect(
++      page.getByRole("heading", { name: "Edit patient identifier config" }),
++    ).toBeVisible();
++
+     await page
+       .getByRole("textbox", { name: "Display" })
+       .fill(`${displayName}-edited`);
+@@ -58,15 +56,97 @@ test.describe("Patient Identifier Config - Edit", () => {
+       .fill(`${description}-edited`);
+     await page.getByRole("button", { name: "Update" }).click();
+ 
++    // Wait for the sheet to close after successful update
++    await expect(
++      page.getByRole("heading", { name: "Edit patient identifier config" }),
++    ).not.toBeVisible({ timeout: 10000 });
++
+     // Verify that the edited config appears in the list
+-    await page
+-      .getByRole("textbox", { name: "Search configs" })
+-      .fill(`${displayName}-edited`);
++    await searchForConfig(page, `${displayName}-edited`);
++
++    await verifyConfigInTable(page, {
++      displayName: `${displayName}-edited`,
++      systemUrl,
++      use,
++      status: "Active",
++    });
++  });
++
++  test("should edit status from Active to Draft", async ({ page }) => {
++    await createPatientIdentifierConfig(page, {
++      use,
++      displayName,
++      description,
++      systemUrl,
++      status: "Active",
++    });
++
++    await searchForConfig(page, displayName);
++
++    // Now edit the created config to change status
++    await page.getByRole("button", { name: "Edit" }).first().click();
++
++    // Wait for the edit sheet to open
++    await expect(
++      page.getByRole("heading", { name: "Edit patient identifier config" }),
++    ).toBeVisible();
++
++    // Change status to Draft
++    await page.getByRole("combobox").filter({ hasText: "Active" }).click();
++    await page.getByRole("option", { name: "Draft", exact: true }).click();
++
++    await page.getByRole("button", { name: "Update" }).click();
++
++    // Wait for the sheet to close after successful update
++    await expect(
++      page.getByRole("heading", { name: "Edit patient identifier config" }),
++    ).not.toBeVisible({ timeout: 10000 });
++
++    // Change the status filter to Draft to see the config
++    await setStatusFilter(page, "Draft");
++    await searchForConfig(page, displayName);
++
++    const tableBody = page.locator('[data-slot="table-body"]');
++    await expect(tableBody).toContainText(displayName);
++    await expect(tableBody).toContainText("Draft");
++  });
++
++  test("should edit status from Active to Inactive", async ({ page }) => {
++    await createPatientIdentifierConfig(page, {
++      use,
++      displayName,
++      description,
++      systemUrl,
++      status: "Active",
++    });
++
++    await searchForConfig(page, displayName);
++
++    // Now edit the created config to change status
++    await page.getByRole("button", { name: "Edit" }).first().click();
++
++    // Wait for the edit sheet to open
++    await expect(
++      page.getByRole("heading", { name: "Edit patient identifier config" }),
++    ).toBeVisible();
++
++    // Change status to Inactive
++    await page.getByRole("combobox").filter({ hasText: "Active" }).click();
++    await page.getByRole("option", { name: "Inactive", exact: true }).click();
++
++    await page.getByRole("button", { name: "Update" }).click();
++
++    // Wait for the sheet to close after successful update
++    await expect(
++      page.getByRole("heading", { name: "Edit patient identifier config" }),
++    ).not.toBeVisible({ timeout: 10000 });
++
++    // Change the status filter to Inactive to see the config
++    await setStatusFilter(page, "Inactive");
++    await searchForConfig(page, displayName);
+ 
+     const tableBody = page.locator('[data-slot="table-body"]');
+-    await expect(tableBody).toContainText(`${displayName}-edited`);
+-    await expect(tableBody).toContainText(systemUrl);
+-    await expect(tableBody).toContainText(use);
+-    await expect(tableBody).toContainText(status);
++    await expect(tableBody).toContainText(displayName);
++    await expect(tableBody).toContainText("Inactive");
+   });
+ });
+diff --git a/tests/admin/patientIdentifierConfig/patientIdentifierConfigHelper.ts b/tests/admin/patientIdentifierConfig/patientIdentifierConfigHelper.ts
+new file mode 100644
+index 00000000000..e861d052a58
+--- /dev/null
++++ b/tests/admin/patientIdentifierConfig/patientIdentifierConfigHelper.ts
+@@ -0,0 +1,157 @@
++import { expect, type Page } from "@playwright/test";
++
++export interface PatientIdentifierConfigOptions {
++  use: string;
++  displayName: string;
++  description: string;
++  systemUrl: string;
++  status: "Active" | "Draft" | "Inactive";
++  regex?: string;
++  retrievalOption?: boolean;
++  uniqueOption?: boolean;
++  serialNumberMode?: "User entered" | "Auto-generated";
++}
++
++/**
++ * Creates a patient identifier config through the UI.
++ * Opens the add dialog, fills in the form, and submits it.
++ * Waits for the sheet to close after successful creation.
++ *
++ * @param page - Playwright Page object
++ * @param options - Configuration options for the patient identifier
++ *
++ * @example
++ * await createPatientIdentifierConfig(page, {
++ *   use: "usual",
++ *   displayName: "Test Config",
++ *   description: "Test Description",
++ *   systemUrl: "https://example.com",
++ *   status: "Active",
++ * });
++ */
++export async function createPatientIdentifierConfig(
++  page: Page,
++  options: PatientIdentifierConfigOptions,
++) {
++  const {
++    use,
++    displayName,
++    description,
++    systemUrl,
++    status,
++    regex,
++    retrievalOption,
++    uniqueOption,
++    serialNumberMode,
++  } = options;
++
++  // Open the add dialog
++  await page
++    .getByRole("button", { name: "Add patient identifier config" })
++    .click();
++
++  // Select use
++  await page.getByRole("combobox").filter({ hasText: "usual" }).click();
++  await page.getByRole("option", { name: use }).click();
++
++  // Fill in basic fields
++  await page.getByRole("textbox", { name: "Display" }).fill(displayName);
++  await page.getByRole("textbox", { name: "Description" }).fill(description);
++  await page.getByRole("textbox", { name: "System" }).fill(systemUrl);
++
++  // Fill in optional regex field
++  if (regex) {
++    await page.getByRole("textbox", { name: "Regex" }).fill(regex);
++  }
++
++  // Handle retrieval option
++  if (retrievalOption) {
++    await page
++      .getByRole("switch", { name: "Retrieve with year of birth" })
++      .click();
++  }
++
++  // Handle unique option
++  if (uniqueOption) {
++    await page.getByRole("switch", { name: "Unique" }).click();
++  }
++
++  // Handle serial number mode
++  if (serialNumberMode === "Auto-generated") {
++    await page.getByRole("radio", { name: "Auto-generated" }).click();
++  }
++
++  // Select status
++  await page.getByRole("combobox").filter({ hasText: "Draft" }).click();
++  await page.getByRole("option", { name: status, exact: true }).click();
++
++  // Submit the form
++  await page.getByRole("button", { name: "Create" }).click();
++
++  // Wait for the sheet to close after successful creation
++  await expect(
++    page.getByRole("heading", { name: "Add patient identifier config" }),
++  ).not.toBeVisible({ timeout: 10000 });
++}
++
++/**
++ * Changes the status filter dropdown to show configs with the specified status.
++ *
++ * @param page - Playwright Page object
++ * @param status - The status to filter by
++ *
++ * @example
++ * await setStatusFilter(page, "Draft");
++ */
++export async function setStatusFilter(
++  page: Page,
++  status: "Active" | "Draft" | "Inactive",
++) {
++  const statusFilter = page.getByRole("combobox", { name: "Status" });
++  await statusFilter.click();
++  await page.getByRole("option", { name: status }).click();
++}
++
++/**
++ * Searches for a patient identifier config by display name.
++ *
++ * @param page - Playwright Page object
++ * @param displayName - The display name to search for
++ *
++ * @example
++ * await searchForConfig(page, "Test Config");
++ */
++export async function searchForConfig(page: Page, displayName: string) {
++  await page.getByRole("textbox", { name: "Search configs" }).fill(displayName);
++}
++
++/**
++ * Verifies that a config appears in the table with expected values.
++ *
++ * @param page - Playwright Page object
++ * @param expectedValues - Object containing values to verify
++ *
++ * @example
++ * await verifyConfigInTable(page, {
++ *   displayName: "Test Config",
++ *   systemUrl: "https://example.com",
++ *   use: "usual",
++ *   status: "Active",
++ * });
++ */
++export async function verifyConfigInTable(
++  page: Page,
++  expectedValues: {
++    displayName: string;
++    systemUrl: string;
++    use: string;
++    status: string;
++  },
++) {
++  const tableBody = page.locator('[data-slot="table-body"]');
++
++  await expect(tableBody).toContainText(expectedValues.displayName);
++  await expect(tableBody).toContainText(expectedValues.systemUrl);
++  await expect(tableBody).toContainText(expectedValues.use);
++  await expect(tableBody).toContainText(expectedValues.status);
++}

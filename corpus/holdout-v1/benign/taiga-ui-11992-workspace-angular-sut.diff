@@ -1,0 +1,263 @@
+# Falsum Stage 2.6 Blind Holdout Candidate (UNTRUNCATED Full PR Diff)
+# Repo: taiga-family/taiga-ui (3955 stars, license=Apache-2.0)
+# PR: https://github.com/taiga-family/taiga-ui/pull/11992
+# Title: 🐞 Fix table sorting reset issue for initially sorted columns
+# Agent: Copilot | Merged: false | TriageBucket: ZERO_SUT_IMPORT
+# TriageMatch: projects/addon-table/components/table/directives/test/sort-reset.spec.ts (21 expects, no local import)
+# Files: prod=3, test=1
+diff --git a/projects/addon-table/components/table/directives/sortable.directive.ts b/projects/addon-table/components/table/directives/sortable.directive.ts
+index fe06435c8edaf..67a00b0c088cf 100644
+--- a/projects/addon-table/components/table/directives/sortable.directive.ts
++++ b/projects/addon-table/components/table/directives/sortable.directive.ts
+@@ -39,7 +39,7 @@ export class TuiTableSortable<T extends Partial<Record<keyof T, unknown>>>
+     }
+ 
+     public check(): void {
+-        if (this.match && this.table.sorter !== this.sorter) {
++        if (this.match && this.table.currentSorter !== this.sorter) {
+             this.table.updateSorter(this.sorter);
+         }
+     }
+diff --git a/projects/addon-table/components/table/directives/table.directive.ts b/projects/addon-table/components/table/directives/table.directive.ts
+index aa9af1abb0f04..09f454497d8ac 100644
+--- a/projects/addon-table/components/table/directives/table.directive.ts
++++ b/projects/addon-table/components/table/directives/table.directive.ts
+@@ -83,6 +83,13 @@ export class TuiTableDirective<T extends Partial<Record<keyof T, unknown>>>
+     @Input()
+     public sorter: TuiComparator<T> = EMPTY_COMPARATOR;
+ 
++    // Track the actively selected sorter (can be null)
++    private activeSorter: TuiComparator<T> | null = null;
++
++    public get currentSorter(): TuiComparator<T> | null {
++        return this.activeSorter;
++    }
++
+     /**
+      * @deprecated: use sortChange
+      */
+@@ -122,14 +129,19 @@ export class TuiTableDirective<T extends Partial<Record<keyof T, unknown>>>
+     }
+ 
+     public updateSorterAndDirection(sorter: TuiComparator<T> | null): void {
+-        if (this.sorter === sorter) {
++        if (this.activeSorter === sorter && sorter !== null) {
++            // Same sorter clicked: toggle between Asc and Desc
+             this.updateSorter(
+-                this.sorter,
++                this.activeSorter,
+                 this.direction === TuiSortDirection.Asc
+                     ? TuiSortDirection.Desc
+                     : TuiSortDirection.Asc,
+             );
++        } else if (this.activeSorter !== null && sorter === null) {
++            // Reset to no sort (requiredSort = false case)
++            this.updateSorter(null);
+         } else {
++            // Different sorter or initial click
+             this.updateSorter(sorter);
+         }
+     }
+@@ -146,6 +158,7 @@ export class TuiTableDirective<T extends Partial<Record<keyof T, unknown>>>
+         sorter: TuiComparator<T> | null,
+         direction: TuiSortDirection = TuiSortDirection.Asc,
+     ): void {
++        this.activeSorter = sorter;
+         this.sorter = sorter || EMPTY_COMPARATOR;
+         this.direction = direction;
+         this.sorterChange.emit(sorter);
+diff --git a/projects/addon-table/components/table/directives/test/sort-reset.spec.ts b/projects/addon-table/components/table/directives/test/sort-reset.spec.ts
+new file mode 100644
+index 0000000000000..b33ca51229f67
+--- /dev/null
++++ b/projects/addon-table/components/table/directives/test/sort-reset.spec.ts
+@@ -0,0 +1,166 @@
++import {ChangeDetectionStrategy, Component, ViewChild} from '@angular/core';
++import {type ComponentFixture, TestBed} from '@angular/core/testing';
++import {TuiSortDirection, TuiTable, TuiTableDirective} from '@taiga-ui/addon-table';
++
++interface TestData {
++    readonly name: string;
++    readonly age: number;
++}
++
++describe('TuiTable sort reset issue', () => {
++    @Component({
++        standalone: true,
++        imports: [TuiTable],
++        template: `
++            <table
++                tuiTable
++                [tuiSortBy]="sortBy"
++                (tuiSortChange)="onSortChange($event)"
++            >
++                <thead>
++                    <tr tuiThGroup>
++                        <th
++                            *tuiHead="'name'"
++                            tuiSortable
++                            tuiTh
++                        >
++                            Name
++                        </th>
++                        <th
++                            *tuiHead="'age'"
++                            tuiSortable
++                            tuiTh
++                        >
++                            Age
++                        </th>
++                    </tr>
++                </thead>
++            </table>
++        `,
++        changeDetection: ChangeDetectionStrategy.OnPush,
++    })
++    class TestComponent {
++        @ViewChild(TuiTableDirective)
++        public readonly table!: TuiTableDirective<TestData>;
++
++        public sortBy: keyof TestData | null = null;
++        public sortChangeEvents: any[] = [];
++
++        public onSortChange(event: any): void {
++            this.sortChangeEvents.push(event);
++        }
++    }
++
++    let fixture: ComponentFixture<TestComponent>;
++    let testComponent: TestComponent;
++
++    beforeEach(async () => {
++        TestBed.configureTestingModule({
++            imports: [TestComponent],
++        });
++        await TestBed.compileComponents();
++        fixture = TestBed.createComponent(TestComponent);
++        testComponent = fixture.componentInstance;
++        fixture.detectChanges();
++    });
++
++    it('should allow resetting initially sorted column to null', () => {
++        const table = testComponent.table;
++        
++        // Create a mock sorter to simulate TH behavior
++        const mockSorter = jest.fn();
++        
++        // Simulate TH calling updateSorterAndDirection - First click (not current)
++        table.updateSorterAndDirection(mockSorter);
++        expect(table.direction).toBe(TuiSortDirection.Asc);
++        expect(table.currentSorter).toBe(mockSorter);
++
++        // Simulate TH calling updateSorterAndDirection - Second click (current, Asc)
++        table.updateSorterAndDirection(mockSorter);
++        expect(table.direction).toBe(TuiSortDirection.Desc);
++        expect(table.currentSorter).toBe(mockSorter);
++        
++        // Simulate TH calling updateSorterAndDirection - Third click (current, Desc, requiredSort=false)
++        // TH would pass null because requiredSort is false
++        table.updateSorterAndDirection(null);
++        expect(table.currentSorter).toBe(null);
++    });
++
++    it('should cycle through all three sort states for initially sorted column', () => {
++        const table = testComponent.table;
++        
++        const mockNameSorter = jest.fn();
++        
++        // Simulate clicking on a column - First click
++        table.updateSorterAndDirection(mockNameSorter);
++        expect(table.direction).toBe(TuiSortDirection.Asc);
++        expect(table.currentSorter).toBe(mockNameSorter);
++        
++        // Second click: Should go to Desc
++        table.updateSorterAndDirection(mockNameSorter);
++        expect(table.direction).toBe(TuiSortDirection.Desc);
++        expect(table.currentSorter).toBe(mockNameSorter);
++        
++        // Third click: Should go to null (requiredSort = false case)
++        // TH would pass null when requiredSort is false
++        table.updateSorterAndDirection(null);
++        expect(table.currentSorter).toBe(null);
++    });
++
++    it('should allow non-initially-sorted columns to be reset properly', () => {
++        const table = testComponent.table;
++        
++        // Create a mock sorter for a different column
++        const mockSorter = jest.fn();
++        
++        // Click on a different column should work normally - First click
++        table.updateSorterAndDirection(mockSorter);
++        expect(table.currentSorter).toBe(mockSorter);
++        expect(table.direction).toBe(TuiSortDirection.Asc);
++        
++        // Second click: Toggle to desc
++        table.updateSorterAndDirection(mockSorter);
++        expect(table.direction).toBe(TuiSortDirection.Desc);
++        expect(table.currentSorter).toBe(mockSorter);
++        
++        // Third click: Should reset to null when TH passes null (requiredSort=false)
++        table.updateSorterAndDirection(null);
++        expect(table.currentSorter).toBe(null);
++    });
++
++    it('should respect requiredSort flag and not reset to null when true', () => {
++        const table = testComponent.table;
++        
++        // Create a mock th component with requiredSort = true
++        const mockTh = {
++            requiredSort: true,
++            sorter: jest.fn(),
++            table: table,
++            get isCurrent() { return this.sorter === this.table.currentSorter; },
++            get isCurrentAndDescDirection() { 
++                return this.sorter === this.table.currentSorter && this.table.direction === TuiSortDirection.Desc;
++            },
++            updateSorterAndDirection() {
++                const sorter = this.requiredSort ? this.sorter : null;
++                this.table.updateSorterAndDirection(
++                    this.isCurrentAndDescDirection ? sorter : this.sorter,
++                );
++            }
++        };
++        
++        // Set initial sorter
++        table.updateSorter(mockTh.sorter);
++        expect(table.currentSorter).toBe(mockTh.sorter);
++        expect(table.direction).toBe(TuiSortDirection.Asc);
++        
++        // Click 1: Should go to Desc
++        mockTh.updateSorterAndDirection();
++        expect(table.direction).toBe(TuiSortDirection.Desc);
++        expect(table.currentSorter).toBe(mockTh.sorter);
++        
++        // Click 2: Should stay as sorter (not null) because requiredSort is true
++        mockTh.updateSorterAndDirection();
++        expect(table.currentSorter).toBe(mockTh.sorter); // Should NOT be null
++        expect(table.direction).toBe(TuiSortDirection.Asc); // Should toggle back to Asc
++    });
++});
+\ No newline at end of file
+diff --git a/projects/addon-table/components/table/th/th.component.ts b/projects/addon-table/components/table/th/th.component.ts
+index 16b9b148975a9..1ced8c286374f 100644
+--- a/projects/addon-table/components/table/th/th.component.ts
++++ b/projects/addon-table/components/table/th/th.component.ts
+@@ -72,7 +72,7 @@ export class TuiTableTh<T extends Partial<Record<keyof T, unknown>>> {
+     }
+ 
+     protected get isCurrent(): boolean {
+-        return !!this.sorter && !!this.table && this.sorter === this.table.sorter;
++        return !!this.sorter && !!this.table && this.sorter === this.table.currentSorter;
+     }
+ 
+     protected get icon(): string {
+@@ -99,7 +99,7 @@ export class TuiTableTh<T extends Partial<Record<keyof T, unknown>>> {
+ 
+     private get isCurrentAndDescDirection(): boolean {
+         return (
+-            this.sorter === this.table?.sorter &&
++            this.sorter === this.table?.currentSorter &&
+             this.table?.direction === TuiSortDirection.Desc
+         );
+     }

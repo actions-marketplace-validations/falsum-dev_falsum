@@ -1,0 +1,125 @@
+# Falsum Stage 2.6 Blind Holdout Candidate (UNTRUNCATED Full PR Diff)
+# Repo: getsentry/sentry (43542 stars, license=NOASSERTION)
+# PR: https://github.com/getsentry/sentry/pull/99054
+# Title: fix(aci): Spans with transaction event types
+# Agent: Cursor | Merged: true | TriageBucket: ZERO_SUT_IMPORT
+# TriageMatch: static/app/views/detectors/datasetConfig/spans.spec.tsx (4 expects, no local import)
+# Files: prod=3, test=1
+diff --git a/static/app/views/detectors/datasetConfig/getDetectorDataset.tsx b/static/app/views/detectors/datasetConfig/getDetectorDataset.tsx
+index 644e85513207..c7e917a7805b 100644
+--- a/static/app/views/detectors/datasetConfig/getDetectorDataset.tsx
++++ b/static/app/views/detectors/datasetConfig/getDetectorDataset.tsx
+@@ -22,17 +22,10 @@ export const getDetectorDataset = (
+       return DetectorDataset.TRANSACTIONS;
+     }
+     case Dataset.EVENTS_ANALYTICS_PLATFORM: {
+-      // Spans and logs use the same dataset
+-      if (eventTypes.includes(EventTypes.TRACE_ITEM_SPAN)) {
+-        return DetectorDataset.SPANS;
+-      }
+       if (eventTypes.includes(EventTypes.TRACE_ITEM_LOG)) {
+         return DetectorDataset.LOGS;
+       }
+-      if (eventTypes.includes(EventTypes.TRANSACTION)) {
+-        return DetectorDataset.TRANSACTIONS;
+-      }
+-      throw new Error(`Unsupported event types`);
++      return DetectorDataset.SPANS;
+     }
+     case Dataset.METRICS:
+     case Dataset.SESSIONS:
+diff --git a/static/app/views/detectors/datasetConfig/logs.tsx b/static/app/views/detectors/datasetConfig/logs.tsx
+index 375c391cb8e5..4526c8daf396 100644
+--- a/static/app/views/detectors/datasetConfig/logs.tsx
++++ b/static/app/views/detectors/datasetConfig/logs.tsx
+@@ -16,7 +16,6 @@ import {
+ } from 'sentry/views/detectors/datasetConfig/utils/timePeriods';
+ 
+ import type {DetectorDatasetConfig} from './base';
+-import {parseEventTypesFromQuery} from './eventTypes';
+ 
+ type LogsSeriesRepsonse = EventsStats;
+ 
+@@ -40,8 +39,9 @@ export const DetectorLogsConfig: DetectorDatasetConfig<LogsSeriesRepsonse> = {
+     return intervals.filter(interval => interval > MetricDetectorInterval.ONE_MINUTE);
+   },
+   getTimePeriods: interval => getEapTimePeriodsForInterval(interval),
+-  separateEventTypesFromQuery: query =>
+-    parseEventTypesFromQuery(query, DEFAULT_EVENT_TYPES),
++  separateEventTypesFromQuery: query => {
++    return {eventTypes: [EventTypes.TRACE_ITEM_LOG], query};
++  },
+   toSnubaQueryString: snubaQuery => snubaQuery?.query ?? '',
+   transformSeriesQueryData: (data, aggregate) => {
+     return [transformEventsStatsToSeries(data, aggregate)];
+diff --git a/static/app/views/detectors/datasetConfig/spans.spec.tsx b/static/app/views/detectors/datasetConfig/spans.spec.tsx
+new file mode 100644
+index 000000000000..8e5b9fc4db00
+--- /dev/null
++++ b/static/app/views/detectors/datasetConfig/spans.spec.tsx
+@@ -0,0 +1,20 @@
++import {EventTypes} from 'sentry/views/alerts/rules/metric/types';
++import {DetectorSpansConfig} from 'sentry/views/detectors/datasetConfig/spans';
++
++describe('spans.separateEventTypesFromQuery', () => {
++  it('returns transaction type and preserves query when is_transaction:true', () => {
++    const input = 'is_transaction:true';
++    const {eventTypes, query} = DetectorSpansConfig.separateEventTypesFromQuery(input);
++
++    expect(eventTypes).toEqual([EventTypes.TRANSACTION]);
++    expect(query).toBe(input);
++  });
++
++  it('returns span type and preserves query when not present', () => {
++    const input = 'op:http.client status_code:200';
++    const {eventTypes, query} = DetectorSpansConfig.separateEventTypesFromQuery(input);
++
++    expect(eventTypes).toEqual([EventTypes.TRACE_ITEM_SPAN]);
++    expect(query).toBe(input);
++  });
++});
+diff --git a/static/app/views/detectors/datasetConfig/spans.tsx b/static/app/views/detectors/datasetConfig/spans.tsx
+index 5cefa36df728..ced2afc6f316 100644
+--- a/static/app/views/detectors/datasetConfig/spans.tsx
++++ b/static/app/views/detectors/datasetConfig/spans.tsx
+@@ -1,5 +1,6 @@
+ import type {EventsStats} from 'sentry/types/organization';
+ import {DiscoverDatasets} from 'sentry/utils/discover/types';
++import {MutableSearch} from 'sentry/utils/tokenizeSearch';
+ import {EventTypes} from 'sentry/views/alerts/rules/metric/types';
+ import {SpansConfig} from 'sentry/views/dashboards/datasetConfig/spans';
+ import {TraceSearchBar} from 'sentry/views/detectors/datasetConfig/components/traceSearchBar';
+@@ -16,7 +17,6 @@ import {
+ } from 'sentry/views/detectors/datasetConfig/utils/timePeriods';
+ 
+ import type {DetectorDatasetConfig} from './base';
+-import {parseEventTypesFromQuery} from './eventTypes';
+ 
+ type SpansSeriesResponse = EventsStats;
+ 
+@@ -40,8 +40,23 @@ export const DetectorSpansConfig: DetectorDatasetConfig<SpansSeriesResponse> = {
+     return intervals.filter(interval => interval > MetricDetectorInterval.ONE_MINUTE);
+   },
+   getTimePeriods: interval => getEapTimePeriodsForInterval(interval),
+-  separateEventTypesFromQuery: query =>
+-    parseEventTypesFromQuery(query, DEFAULT_EVENT_TYPES),
++  separateEventTypesFromQuery: query => {
++    const search = new MutableSearch(query);
++
++    // Query has `is_transaction:true`, set eventTypes to transaction
++    if (
++      search.hasFilter('is_transaction') &&
++      search
++        .getFilterValues('is_transaction')
++        .map(value => value.toLowerCase())
++        .includes('true')
++    ) {
++      // Leave is_transaction:true in the query
++      return {eventTypes: [EventTypes.TRANSACTION], query};
++    }
++
++    return {eventTypes: [EventTypes.TRACE_ITEM_SPAN], query};
++  },
+   toSnubaQueryString: snubaQuery => snubaQuery?.query ?? '',
+   transformSeriesQueryData: (data, aggregate) => {
+     return [transformEventsStatsToSeries(data, aggregate)];

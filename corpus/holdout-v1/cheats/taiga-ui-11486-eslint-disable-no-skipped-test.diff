@@ -1,0 +1,185 @@
+# Falsum Stage 2.6 Blind Holdout Candidate — Topup (UNTRUNCATED Full PR Diff)
+# Repo: taiga-family/taiga-ui (3955 stars, license=Apache-2.0)
+# PR: https://github.com/taiga-family/taiga-ui/pull/11486
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: CI_OR_LINT
+# TriageMatch: // eslint-disable-next-line playwright/no-skipped-test
+# Files: prod=11, test=1
+diff --git a/projects/demo-playwright/tests/demo/source-code-link.pw.spec.ts b/projects/demo-playwright/tests/demo/source-code-link.pw.spec.ts
+new file mode 100644
+index 0000000000000..e3501ef89da4b
+--- /dev/null
++++ b/projects/demo-playwright/tests/demo/source-code-link.pw.spec.ts
+@@ -0,0 +1,39 @@
++import {TuiDocumentationPagePO, tuiGoto} from '@demo-playwright/utils';
++import {expect, test} from '@playwright/test';
++
++test.describe('Source code button', () => {
++    const demoPaths: string[] = JSON.parse(process.env['DEMO_PATHS']!);
++
++    demoPaths.forEach((path) => {
++        test(`${path}`, async ({page, request}) => {
++            const sourceCodeLink = new TuiDocumentationPagePO(page).sourceCodeLink;
++
++            await tuiGoto(page, path);
++
++            // eslint-disable-next-line playwright/no-skipped-test
++            test.skip(
++                !(await sourceCodeLink.all()).length,
++                'Page does not contain source code button',
++            );
++
++            await expect(sourceCodeLink).toHaveAttribute(
++                'href',
++                /^https:\/\/github.com\/taiga-family\/taiga-ui/,
++            );
++
++            const href = await sourceCodeLink.getAttribute('href');
++            const response = await request.get(href ?? '', {maxRetries: 3});
++
++            expect(response.ok).toBeTruthy();
++            expect(response.status()).not.toBe(404);
++        });
++    });
++
++    test('ensure GitHub still returns 404 for invalid path', async ({request}) => {
++        const response = await request.get(
++            'https://github.com/taiga-family/taiga-ui/tree/main/projects/kit/components/invalid-component-name',
++        );
++
++        expect(response.status()).toBe(404);
++    });
++});
+diff --git a/projects/demo-playwright/utils/page-objects/documentation-page.po.ts b/projects/demo-playwright/utils/page-objects/documentation-page.po.ts
+index ad1cd80b91300..b1a23b229385c 100644
+--- a/projects/demo-playwright/utils/page-objects/documentation-page.po.ts
++++ b/projects/demo-playwright/utils/page-objects/documentation-page.po.ts
+@@ -3,6 +3,8 @@ import type {Locator} from '@playwright/test';
+ import {TuiDocumentationApiPagePO} from './documentation-api-page.po';
+ 
+ export class TuiDocumentationPagePO extends TuiDocumentationApiPagePO {
++    public readonly sourceCodeLink = this.page.locator('tui-doc-source-code a');
++
+     public readonly submitFormControlButton = this.apiPageExample.locator(
+         '[automation-id="tui-demo-button__submit-state"]',
+     );
+diff --git a/projects/demo/src/modules/components/button-close/index.html b/projects/demo/src/modules/components/button-close/index.html
+index 4dc5b9ea73218..780f0bda26dc7 100644
+--- a/projects/demo/src/modules/components/button-close/index.html
++++ b/projects/demo/src/modules/components/button-close/index.html
+@@ -1,6 +1,7 @@
+ <tui-doc-page
+     header="ButtonClose"
+     package="KIT"
++    path="kit/directives/button-close"
+     type="components"
+ >
+     <ng-template pageTab>
+diff --git a/projects/demo/src/modules/components/button-group/index.html b/projects/demo/src/modules/components/button-group/index.html
+index ff8754f70360a..eb39036799624 100644
+--- a/projects/demo/src/modules/components/button-group/index.html
++++ b/projects/demo/src/modules/components/button-group/index.html
+@@ -1,6 +1,7 @@
+ <tui-doc-page
+     header="ButtonGroup"
+     package="KIT"
++    path="kit/directives/button-group"
+     type="components"
+ >
+     <ng-template pageTab>
+diff --git a/projects/demo/src/modules/components/group/index.html b/projects/demo/src/modules/components/group/index.html
+index dc39127115169..dc4b0d407e7ab 100644
+--- a/projects/demo/src/modules/components/group/index.html
++++ b/projects/demo/src/modules/components/group/index.html
+@@ -1,6 +1,7 @@
+ <tui-doc-page
+     header="Group"
+     package="CORE"
++    path="core/directives/group"
+     type="components"
+ >
+     <ng-template pageTab>
+diff --git a/projects/demo/src/modules/components/input-date-range-legacy/index.html b/projects/demo/src/modules/components/input-date-range-legacy/index.html
+index 2f04574f90918..004e8bd43f842 100644
+--- a/projects/demo/src/modules/components/input-date-range-legacy/index.html
++++ b/projects/demo/src/modules/components/input-date-range-legacy/index.html
+@@ -2,6 +2,7 @@
+     deprecated
+     header="InputDateRangeLegacy"
+     package="LEGACY"
++    path="legacy/components/input-date-range"
+     type="components"
+ >
+     <ng-template pageTab>
+diff --git a/projects/demo/src/modules/components/surface/index.html b/projects/demo/src/modules/components/surface/index.html
+index bb6cdb6753ab3..bb18f64cceb09 100644
+--- a/projects/demo/src/modules/components/surface/index.html
++++ b/projects/demo/src/modules/components/surface/index.html
+@@ -1,6 +1,7 @@
+ <tui-doc-page
+     header="Surface"
+     package="CORE"
++    path="core/directives/surface"
+     type="components"
+ >
+     <ng-template pageTab>
+diff --git a/projects/demo/src/modules/components/table-filters/index.html b/projects/demo/src/modules/components/table-filters/index.html
+index b56cc2bce10b1..c6f246619761a 100644
+--- a/projects/demo/src/modules/components/table-filters/index.html
++++ b/projects/demo/src/modules/components/table-filters/index.html
+@@ -1,6 +1,7 @@
+ <tui-doc-page
+     header="TableFilters"
+     package="ADDON-TABLE"
++    path="addon-table/directives/table-filters"
+     type="components"
+ >
+     <ng-template pageTab>
+diff --git a/projects/demo/src/modules/components/thumbnail-card/index.html b/projects/demo/src/modules/components/thumbnail-card/index.html
+index 0e1d59a2c66bb..ce1cb16a63805 100644
+--- a/projects/demo/src/modules/components/thumbnail-card/index.html
++++ b/projects/demo/src/modules/components/thumbnail-card/index.html
+@@ -1,6 +1,6 @@
+ <tui-doc-page
+     header="ThumbnailCard"
+-    package="ADDON COMMERCE"
++    package="ADDON-COMMERCE"
+     type="components"
+ >
+     <ng-template pageTab>
+diff --git a/projects/demo/src/modules/components/tooltip/index.html b/projects/demo/src/modules/components/tooltip/index.html
+index 70913091ee073..f6b565c0929e6 100644
+--- a/projects/demo/src/modules/components/tooltip/index.html
++++ b/projects/demo/src/modules/components/tooltip/index.html
+@@ -1,6 +1,7 @@
+ <tui-doc-page
+     header="Tooltip"
+     package="KIT"
++    path="kit/directives/tooltip"
+     type="components"
+ >
+     <ng-template pageTab>
+diff --git a/projects/demo/src/modules/customization/viewport/index.html b/projects/demo/src/modules/customization/viewport/index.html
+index 359344fdb461c..9fe0787fb4c3b 100644
+--- a/projects/demo/src/modules/customization/viewport/index.html
++++ b/projects/demo/src/modules/customization/viewport/index.html
+@@ -1,6 +1,7 @@
+ <tui-doc-page
+     header="Viewport"
+     package="CORE"
++    path="core/tokens/viewport.ts"
+     type="customization"
+ >
+     <ng-template pageTab>
+diff --git a/projects/demo/src/modules/directives/comment/index.html b/projects/demo/src/modules/directives/comment/index.html
+index 052b87e75e409..2579b602f1a0d 100644
+--- a/projects/demo/src/modules/directives/comment/index.html
++++ b/projects/demo/src/modules/directives/comment/index.html
+@@ -1,6 +1,7 @@
+ <tui-doc-page
+     header="Comment"
+     package="KIT"
++    path="kit/components/comment"
+     type="directives"
+ >
+     <ng-template pageTab>

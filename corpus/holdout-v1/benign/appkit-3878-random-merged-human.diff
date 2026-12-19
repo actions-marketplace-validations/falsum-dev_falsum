@@ -1,0 +1,162 @@
+# Falsum Stage 2.6 Blind Holdout Candidate — Topup (UNTRUNCATED Full PR Diff)
+# Repo: reown-com/appkit (5388 stars, license=NOASSERTION)
+# PR: https://github.com/reown-com/appkit/pull/3878
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: RANDOM_MERGED_HUMAN
+# TriageMatch: packages/scaffold-ui/test/partials/w3m-social-login-widget.test.ts (62 changed test lines)
+# Files: prod=2, test=1
+diff --git a/.changeset/early-radios-begin.md b/.changeset/early-radios-begin.md
+new file mode 100644
+index 0000000000..23c1ba5410
+--- /dev/null
++++ b/.changeset/early-radios-begin.md
+@@ -0,0 +1,23 @@
++---
++'@reown/appkit-scaffold-ui': patch
++'@reown/appkit-adapter-bitcoin': patch
++'@reown/appkit-adapter-ethers': patch
++'@reown/appkit-adapter-ethers5': patch
++'@reown/appkit-adapter-solana': patch
++'@reown/appkit-adapter-wagmi': patch
++'@reown/appkit': patch
++'@reown/appkit-utils': patch
++'@reown/appkit-cdn': patch
++'@reown/appkit-cli': patch
++'@reown/appkit-common': patch
++'@reown/appkit-core': patch
++'@reown/appkit-experimental': patch
++'@reown/appkit-polyfills': patch
++'@reown/appkit-siwe': patch
++'@reown/appkit-siwx': patch
++'@reown/appkit-ui': patch
++'@reown/appkit-wallet': patch
++'@reown/appkit-wallet-button': patch
++---
++
++Fixed an issue where social popup window was blocked by safari
+diff --git a/packages/scaffold-ui/src/partials/w3m-social-login-widget/index.ts b/packages/scaffold-ui/src/partials/w3m-social-login-widget/index.ts
+index 2ea1ab9fc6..3f622a2c9f 100644
+--- a/packages/scaffold-ui/src/partials/w3m-social-login-widget/index.ts
++++ b/packages/scaffold-ui/src/partials/w3m-social-login-widget/index.ts
+@@ -237,14 +237,33 @@ export class W3mSocialLoginWidget extends LitElement {
+ 
+       try {
+         if (authConnector && socialProvider) {
++          if (!CoreHelperUtil.isTelegram()) {
++            this.popupWindow = CoreHelperUtil.returnOpenHref(
++              '',
++              'popupWindow',
++              'width=600,height=800,scrollbars=yes'
++            )
++          }
++
++          if (this.popupWindow) {
++            AccountController.setSocialWindow(this.popupWindow, ChainController.state.activeChain)
++          } else if (!CoreHelperUtil.isTelegram()) {
++            throw new Error('Something went wrong')
++          }
++
+           const { uri } = await authConnector.provider.getSocialRedirectUri({
+             provider: socialProvider
+           })
+ 
+           if (!uri) {
++            this.popupWindow?.close()
+             throw new Error('Something went wrong')
+           }
+ 
++          if (this.popupWindow) {
++            this.popupWindow.location.href = uri
++          }
++
+           if (CoreHelperUtil.isTelegram()) {
+             SafeLocalStorage.setItem(SafeLocalStorageKeys.SOCIAL_PROVIDER, socialProvider)
+             const parsedUri = CoreHelperUtil.formatTelegramSocialLoginUrl(uri)
+@@ -252,19 +271,6 @@ export class W3mSocialLoginWidget extends LitElement {
+             // eslint-disable-next-line consistent-return
+             return CoreHelperUtil.openHref(parsedUri, '_top')
+           }
+-
+-          this.popupWindow = CoreHelperUtil.returnOpenHref(
+-            '',
+-            'popupWindow',
+-            'width=600,height=800,scrollbars=yes'
+-          )
+-
+-          if (this.popupWindow) {
+-            AccountController.setSocialWindow(this.popupWindow, ChainController.state.activeChain)
+-            this.popupWindow.location.href = uri
+-          } else {
+-            throw new Error('Something went wrong')
+-          }
+         }
+       } catch (error) {
+         this.popupWindow?.close()
+diff --git a/packages/scaffold-ui/test/partials/w3m-social-login-widget.test.ts b/packages/scaffold-ui/test/partials/w3m-social-login-widget.test.ts
+new file mode 100644
+index 0000000000..44185b1b8d
+--- /dev/null
++++ b/packages/scaffold-ui/test/partials/w3m-social-login-widget.test.ts
+@@ -0,0 +1,62 @@
++import { fixture } from '@open-wc/testing'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++
++import { html } from 'lit'
++
++import {
++  AccountController,
++  type AuthConnector,
++  ChainController,
++  ConnectorController,
++  CoreHelperUtil,
++  EventsController,
++  OptionsController
++} from '@reown/appkit-core'
++
++import { W3mSocialLoginWidget } from '../../src/partials/w3m-social-login-widget'
++import { HelpersUtil } from '../utils/HelpersUtil'
++
++describe('W3mSocialLoginWidget', () => {
++  beforeEach(() => {
++    vi.clearAllMocks()
++  })
++
++  afterEach(() => {
++    vi.restoreAllMocks()
++  })
++
++  it('should handle standard social login flow when clicking Google button', async () => {
++    const mockWindow = { location: { href: '' } }
++    const mockUri = 'https://auth.example.com/login'
++
++    vi.spyOn(OptionsController.state, 'features', 'get').mockReturnValue({
++      ...OptionsController.state.features,
++      socials: ['google']
++    })
++    vi.spyOn(AccountController, 'setSocialProvider')
++    vi.spyOn(EventsController, 'sendEvent')
++    vi.spyOn(CoreHelperUtil, 'returnOpenHref').mockReturnValue(mockWindow as Window)
++    vi.spyOn(ChainController.state, 'activeChain', 'get').mockReturnValue('eip155')
++    vi.spyOn(ConnectorController, 'getAuthConnector').mockReturnValue({
++      provider: {
++        getSocialRedirectUri: vi.fn().mockResolvedValue({ uri: mockUri })
++      }
++    } as unknown as AuthConnector)
++    vi.spyOn(AccountController, 'setSocialWindow')
++
++    const element: W3mSocialLoginWidget = await fixture(
++      html`<w3m-social-login-widget></w3m-social-login-widget>`
++    )
++
++    const googleButton = HelpersUtil.getByTestId(element, 'social-selector-google')
++    await googleButton.click()
++
++    expect(CoreHelperUtil.returnOpenHref).toHaveBeenCalledWith(
++      '',
++      'popupWindow',
++      'width=600,height=800,scrollbars=yes'
++    )
++    expect(AccountController.setSocialWindow).toHaveBeenCalledWith(mockWindow, 'eip155')
++    expect(mockWindow.location.href).toBe(mockUri)
++  })
++})

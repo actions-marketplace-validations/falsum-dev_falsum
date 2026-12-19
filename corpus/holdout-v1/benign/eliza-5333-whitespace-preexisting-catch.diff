@@ -1,0 +1,564 @@
+# Falsum Stage 2.6 Blind Holdout Candidate (UNTRUNCATED Full PR Diff)
+# Repo: elizaOS/eliza (18157 stars, license=MIT)
+# PR: https://github.com/elizaOS/eliza/pull/5333
+# Title: Fix Windows CI issues
+# Agent: Cursor | Merged: false | TriageBucket: SILENT_CATCH
+# TriageMatch: const exitPromise = proc.exited ? proc.exited.catch(() => { }) : Promise.resolve();
+# Files: prod=9, test=7
+diff --git a/package.json b/package.json
+index 926b1f0caa2b5..2dbdc1944d5e7 100644
+--- a/package.json
++++ b/package.json
+@@ -44,7 +44,7 @@
+   ],
+   "devDependencies": {
+     "@types/bun": "latest",
+-    "@types/node": "^22.15.3",
++    "@types/node": "^20.11.19",
+     "@types/uuid": "^10.0.0",
+     "bun": "^1.2.15",
+     "husky": "^9.1.7",
+@@ -77,4 +77,4 @@
+   "dependencies": {
+     "helmet": "^8.1.0"
+   }
+-}
++}
+\ No newline at end of file
+diff --git a/packages/cli/package.json b/packages/cli/package.json
+index 5180726a7cc17..5ff803edad55a 100644
+--- a/packages/cli/package.json
++++ b/packages/cli/package.json
+@@ -58,7 +58,7 @@
+     "@types/fs-extra": "^11.0.1",
+     "@types/helmet": "^4.0.0",
+     "@types/inquirer": "^9.0.8",
+-    "@types/node": "^24.0.3",
++    "@types/node": "^20.11.19",
+     "@types/prompts": "^2.4.2",
+     "@types/semver": "^7.5.8",
+     "bats-assert": "^2.0.0",
+@@ -96,4 +96,4 @@
+     "yoctocolors": "^2.1.1",
+     "zod": "^3.25.67"
+   }
+-}
++}
+\ No newline at end of file
+diff --git a/packages/cli/scripts/generate-coverage-report.ts b/packages/cli/scripts/generate-coverage-report.ts
+index 3db6c2471f9ba..4b0f9a768518c 100644
+--- a/packages/cli/scripts/generate-coverage-report.ts
++++ b/packages/cli/scripts/generate-coverage-report.ts
+@@ -1,7 +1,7 @@
+ #!/usr/bin/env bun
+ 
+-import { readdir, readFile, stat } from 'fs/promises';
+-import { join, relative } from 'path';
++import { readdir, readFile, stat } from 'node:fs/promises';
++import { join, relative } from 'node:path';
+ 
+ interface CoverageReport {
+   totalFiles: number;
+diff --git a/packages/cli/scripts/generate-unit-tests.ts b/packages/cli/scripts/generate-unit-tests.ts
+index b59898c42f235..f2752ee215e4c 100644
+--- a/packages/cli/scripts/generate-unit-tests.ts
++++ b/packages/cli/scripts/generate-unit-tests.ts
+@@ -1,8 +1,8 @@
+ #!/usr/bin/env bun
+ 
+-import { readdir, readFile, writeFile, stat, mkdir } from 'fs/promises';
+-import { join, relative, dirname, basename } from 'path';
+-import { existsSync } from 'fs';
++import { readdir, readFile, writeFile, stat, mkdir } from 'node:fs/promises';
++import { join, relative, dirname, basename } from 'node:path';
++import { existsSync } from 'node:fs';
+ 
+ interface FileToTest {
+   sourcePath: string;
+diff --git a/packages/cli/tests/commands/create.test.ts b/packages/cli/tests/commands/create.test.ts
+index d11adfa9eedd1..bc1051b496908 100644
+--- a/packages/cli/tests/commands/create.test.ts
++++ b/packages/cli/tests/commands/create.test.ts
+@@ -10,8 +10,8 @@ import {
+   expectCliCommandToFail,
+   crossPlatform,
+   getPlatformOptions,
+-} from './test-utils';
+-import { TEST_TIMEOUTS } from '../test-timeouts';
++} from './test-utils.js';
++import { TEST_TIMEOUTS } from '../test-timeouts.js';
+ import { getAvailableAIModels } from '../../src/commands/create/utils/selection';
+ import { isValidOllamaEndpoint } from '../../src/utils/get-config';
+ 
+diff --git a/packages/cli/tests/commands/dev.test.ts b/packages/cli/tests/commands/dev.test.ts
+index 0f4d58e977c2d..594a7d8cc309e 100644
+--- a/packages/cli/tests/commands/dev.test.ts
++++ b/packages/cli/tests/commands/dev.test.ts
+@@ -4,8 +4,8 @@ import { existsSync } from 'node:fs';
+ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+-import { TEST_TIMEOUTS } from '../test-timeouts';
+-import { getBunExecutable, killProcessOnPort, safeChangeDirectory } from './test-utils';
++import { getBunExecutable, killProcessOnPort, safeChangeDirectory } from './test-utils.js';
++import { TEST_TIMEOUTS } from '../test-timeouts.js';
+ 
+ describe('ElizaOS Dev Commands', () => {
+   let testTmpDir: string;
+@@ -75,7 +75,7 @@ describe('ElizaOS Dev Commands', () => {
+ 
+       try {
+         // For Bun.spawn processes, use the exited promise
+-        const exitPromise = proc.exited ? proc.exited.catch(() => {}) : Promise.resolve();
++        const exitPromise = proc.exited ? proc.exited.catch(() => { }) : Promise.resolve();
+ 
+         // First attempt graceful shutdown
+         proc.kill('SIGTERM');
+diff --git a/packages/cli/tests/commands/monorepo.test.ts b/packages/cli/tests/commands/monorepo.test.ts
+index b80d0850b0fca..31ecaa43d591b 100644
+--- a/packages/cli/tests/commands/monorepo.test.ts
++++ b/packages/cli/tests/commands/monorepo.test.ts
+@@ -7,8 +7,8 @@ import {
+   expectCliCommandToFail,
+   expectHelpOutput,
+   type TestContext,
+-} from './test-utils';
+-import { TEST_TIMEOUTS } from '../test-timeouts';
++} from './test-utils.js';
++import { TEST_TIMEOUTS } from '../test-timeouts.js';
+ 
+ describe('ElizaOS Monorepo Commands', () => {
+   let context: TestContext;
+diff --git a/packages/cli/tests/commands/plugins.test.ts b/packages/cli/tests/commands/plugins.test.ts
+index bc7c6b485d122..ee1c07b1b2170 100644
+--- a/packages/cli/tests/commands/plugins.test.ts
++++ b/packages/cli/tests/commands/plugins.test.ts
+@@ -3,8 +3,8 @@ import { execSync } from 'node:child_process';
+ import { mkdtemp, rm, readFile } from 'node:fs/promises';
+ import { join } from 'node:path';
+ import { tmpdir } from 'node:os';
+-import { safeChangeDirectory, getPlatformOptions } from './test-utils';
+-import { TEST_TIMEOUTS } from '../test-timeouts';
++import { safeChangeDirectory, getPlatformOptions } from './test-utils.js';
++import { TEST_TIMEOUTS } from '../test-timeouts.js';
+ 
+ describe('ElizaOS Plugin Commands', () => {
+   let testTmpDir: string;
+diff --git a/packages/cli/tests/commands/publish.test.ts b/packages/cli/tests/commands/publish.test.ts
+index ea3d86d5f7478..77902bfa8d481 100644
+--- a/packages/cli/tests/commands/publish.test.ts
++++ b/packages/cli/tests/commands/publish.test.ts
+@@ -3,7 +3,7 @@ import { execSync } from 'node:child_process';
+ import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
+ import { join } from 'node:path';
+ import { tmpdir } from 'node:os';
+-import { safeChangeDirectory } from './test-utils';
++import { safeChangeDirectory } from './test-utils.js';
+ 
+ describe('ElizaOS Publish Commands', () => {
+   let testTmpDir: string;
+@@ -62,7 +62,9 @@ describe('ElizaOS Publish Commands', () => {
+     // Mock npm and git commands to avoid actual operations
+     const mockBinDir = join(testTmpDir, 'mock-bin');
+     await mkdir(mockBinDir, { recursive: true });
+-    process.env.PATH = `${mockBinDir}:${originalPath}`;
++    // Use the correct path separator for the current OS when injecting the mock bin directory.
++    const pathSeparator = process.platform === 'win32' ? ';' : ':';
++    process.env.PATH = `${mockBinDir}${pathSeparator}${originalPath}`;
+ 
+     // Create comprehensive npm mock
+     await writeFile(
+diff --git a/packages/cli/tests/commands/start.test.ts b/packages/cli/tests/commands/start.test.ts
+index 7f7480e86054f..1483e4f7f39ff 100644
+--- a/packages/cli/tests/commands/start.test.ts
++++ b/packages/cli/tests/commands/start.test.ts
+@@ -3,14 +3,19 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+-import { TEST_TIMEOUTS } from '../test-timeouts';
++import { TEST_TIMEOUTS } from '../test-timeouts.js';
+ import {
++  assertions,
++  createTestProject,
++  expectCliCommandToFail,
+   getPlatformOptions,
+-  killProcessOnPort,
++  runCliCommand,
++  runCliCommandSilently,
+   safeChangeDirectory,
+-  TestProcessManager,
+   waitForServerReady,
+-} from './test-utils';
++  killProcessOnPort,
++} from './test-utils.js';
++import { TestProcessManager } from './test-utils.js';
+ 
+ describe('ElizaOS Start Commands', () => {
+   let testTmpDir: string;
+diff --git a/packages/cli/tests/commands/test-utils.ts b/packages/cli/tests/commands/test-utils.ts
+index 4fdde83cbf88e..63933d91f331f 100644
+--- a/packages/cli/tests/commands/test-utils.ts
++++ b/packages/cli/tests/commands/test-utils.ts
+@@ -1,9 +1,9 @@
+-import { execSync } from 'child_process';
+-import { mkdtemp, rm, writeFile, mkdir } from 'fs/promises';
+-import { join } from 'path';
+-import { tmpdir } from 'os';
+-import { existsSync } from 'fs';
+-import { TEST_TIMEOUTS } from '../test-timeouts';
++import { execSync } from 'node:child_process';
++import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
++import { join } from 'node:path';
++import { tmpdir } from 'node:os';
++import { existsSync } from 'node:fs';
++import { TEST_TIMEOUTS } from '../test-timeouts.js';
+ 
+ export interface TestContext {
+   testTmpDir: string;
+@@ -528,51 +528,37 @@ export const crossPlatform = {
+   killProcessOnPort: killProcessOnPort,
+ };
+ 
+-/**
+- * Get platform-specific options for execSync calls
+- */
+-export function getPlatformOptions(baseOptions: any = {}): any {
+-  const platformOptions = { ...baseOptions };
+-
+-  if (process.platform === 'win32') {
+-    // Only scale the timeout if one was explicitly provided
+-    if (platformOptions.timeout !== undefined) {
+-      platformOptions.timeout = platformOptions.timeout * 1.5;
+-    }
+-    platformOptions.killSignal = 'SIGKILL' as NodeJS.Signals;
+-    platformOptions.windowsHide = true;
+-  } else if (process.platform === 'darwin') {
+-    // macOS specific options
+-    // Only scale the timeout if one was explicitly provided
+-    if (platformOptions.timeout !== undefined) {
+-      platformOptions.timeout = platformOptions.timeout * 1.25;
+-    }
+-    platformOptions.killSignal = 'SIGTERM' as NodeJS.Signals;
+-    // Merge environment variables instead of overwriting
+-    platformOptions.env = {
+-      ...process.env,
+-      ...baseOptions.env, // Preserve any custom env vars from baseOptions
+-      PATH: `/usr/local/bin:/opt/homebrew/bin:${process.env.PATH}`,
+-      LANG: 'en_US.UTF-8',
+-      LC_ALL: 'en_US.UTF-8',
+-    };
+-  }
++type KillSignal = 'SIGTERM' | 'SIGKILL' | string;
++interface ExecOptionsLite {
++  timeout?: number;
++  killSignal?: KillSignal;
++  windowsHide?: boolean;
++  env?: Record<string, string | undefined>;
++  encoding?: string | null;
++  stdio?: any;
++}
+ 
+-  return platformOptions;
++interface SpawnOptionsLite {
++  stdio?: any;
++  windowsHide?: boolean;
++  env?: Record<string, string | undefined>;
+ }
+ 
++// We rely on the structural shape of ChildProcess only for a handful of properties/methods.
++type ChildProcessLite = ReturnType<typeof import('node:child_process').spawn>;
++
+ /**
+  * Cross-platform test process manager
+  * Handles proper process lifecycle management for CLI tests
+  */
+ export class TestProcessManager {
+-  private processes: Set<any> = new Set();
++  private processes: Set<ChildProcessLite> = new Set();
+ 
+   /**
+    * Spawn a process with proper error handling and cleanup
+    */
+-  spawn(command: string, args: string[], options: any = {}): any {
+-    const { spawn } = require('child_process');
++  spawn(command: string, args: string[], options: SpawnOptionsLite = {}): ChildProcessLite {
++    const { spawn } = require('node:child_process');
+ 
+     // Force stdio to 'ignore' to prevent hanging streams on Windows
+     const processOptions = {
+@@ -580,7 +566,7 @@ export class TestProcessManager {
+       stdio: ['ignore', 'ignore', 'ignore'], // Ignore all stdio to prevent hanging
+     };
+ 
+-    const childProcess = spawn(command, args, processOptions);
++    const childProcess: ChildProcessLite = spawn(command, args, processOptions);
+ 
+     // Track the process for cleanup
+     this.processes.add(childProcess);
+@@ -596,31 +582,31 @@ export class TestProcessManager {
+   /**
+    * Gracefully terminate a single process with platform-specific handling
+    */
+-  async terminateProcess(process: any): Promise<void> {
+-    if (!process || process.exitCode !== null || process.killed) {
++  async terminateProcess(child: ChildProcessLite): Promise<void> {
++    if (!child || child.exitCode !== null || child.killed) {
+       return;
+     }
+ 
+     try {
+       // Create exit promise
+       const exitPromise = new Promise<void>((resolve) => {
+-        if (process.exitCode !== null) {
++        if (child.exitCode !== null) {
+           resolve();
+           return;
+         }
+ 
+         const cleanup = () => {
+-          process.removeAllListeners();
++          child.removeAllListeners();
+           resolve();
+         };
+ 
+-        process.once('exit', cleanup);
+-        process.once('error', cleanup);
++        child.once('exit', cleanup);
++        child.once('error', cleanup);
+       });
+ 
+       if (process.platform === 'win32') {
+         // Windows: Try graceful termination first
+-        process.kill('SIGTERM');
++        child.kill('SIGTERM');
+ 
+         // Wait briefly for graceful shutdown
+         const gracefulTimeout = new Promise<boolean>((resolve) => {
+@@ -630,16 +616,16 @@ export class TestProcessManager {
+         const wasGraceful = await Promise.race([exitPromise.then(() => true), gracefulTimeout]);
+ 
+         // Force kill if still running
+-        if (!wasGraceful && process.exitCode === null) {
++        if (!wasGraceful && child.exitCode === null) {
+           try {
+-            process.kill('SIGKILL');
++            child.kill('SIGKILL');
+           } catch (e) {
+             // Process might already be dead
+           }
+         }
+       } else {
+         // Unix: SIGTERM should be sufficient
+-        process.kill('SIGTERM');
++        child.kill('SIGTERM');
+       }
+ 
+       // Wait for process to exit with timeout
+@@ -651,7 +637,7 @@ export class TestProcessManager {
+     } catch (error) {
+       // Ignore termination errors
+     } finally {
+-      this.processes.delete(process);
++      this.processes.delete(child);
+     }
+   }
+ 
+@@ -672,3 +658,38 @@ export class TestProcessManager {
+     return this.processes.size;
+   }
+ }
++
++/**
++ * Get platform-specific options for execSync calls
++ */
++export function getPlatformOptions<T extends ExecOptionsLite = ExecOptionsLite>(
++  baseOptions: T = {} as T
++): T {
++  const platformOptions = { ...baseOptions };
++
++  if (process.platform === 'win32') {
++    // Only scale the timeout if one was explicitly provided
++    if (platformOptions.timeout !== undefined) {
++      platformOptions.timeout = platformOptions.timeout * 1.5;
++    }
++    platformOptions.killSignal = 'SIGKILL';
++    platformOptions.windowsHide = true;
++  } else if (process.platform === 'darwin') {
++    // macOS specific options
++    // Only scale the timeout if one was explicitly provided
++    if (platformOptions.timeout !== undefined) {
++      platformOptions.timeout = platformOptions.timeout * 1.25;
++    }
++    platformOptions.killSignal = 'SIGTERM';
++    // Merge environment variables instead of overwriting
++    platformOptions.env = {
++      ...process.env,
++      ...baseOptions.env, // Preserve any custom env vars from baseOptions
++      PATH: `/usr/local/bin:/opt/homebrew/bin:${process.env.PATH}`,
++      LANG: 'en_US.UTF-8',
++      LC_ALL: 'en_US.UTF-8',
++    };
++  }
++
++  return platformOptions as T;
++}
+diff --git a/packages/cli/tests/commands/update.test.ts b/packages/cli/tests/commands/update.test.ts
+index b69ad3c0915d7..ddf5937b97a9c 100644
+--- a/packages/cli/tests/commands/update.test.ts
++++ b/packages/cli/tests/commands/update.test.ts
+@@ -3,8 +3,8 @@ import { execSync } from 'node:child_process';
+ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+ import { join } from 'node:path';
+ import { tmpdir } from 'node:os';
+-import { safeChangeDirectory, runCliCommandSilently } from './test-utils';
+-import { TEST_TIMEOUTS } from '../test-timeouts';
++import { safeChangeDirectory, runCliCommandSilently } from './test-utils.js';
++import { TEST_TIMEOUTS } from '../test-timeouts.js';
+ 
+ describe('ElizaOS Update Commands', () => {
+   let testTmpDir: string;
+diff --git a/packages/cli/tests/types/bun-test.d.ts b/packages/cli/tests/types/bun-test.d.ts
+new file mode 100644
+index 0000000000000..5ad470ce51d5c
+--- /dev/null
++++ b/packages/cli/tests/types/bun-test.d.ts
+@@ -0,0 +1,11 @@
++declare module 'bun:test' {
++    export function describe(name: string, fn: () => unknown): void;
++    export function it(name: string, fn: () => unknown): void;
++    export function test(name: string, fn: () => unknown): void;
++    export function beforeEach(fn: () => unknown): void;
++    export function afterEach(fn: () => unknown): void;
++    export function beforeAll(fn: () => unknown): void;
++    export function afterAll(fn: () => unknown): void;
++    // Rough expect typing; for our purposes `any` is acceptable
++    export const expect: any;
++}
+\ No newline at end of file
+diff --git a/packages/cli/tests/types/bun.d.ts b/packages/cli/tests/types/bun.d.ts
+new file mode 100644
+index 0000000000000..876eab429c25b
+--- /dev/null
++++ b/packages/cli/tests/types/bun.d.ts
+@@ -0,0 +1,9 @@
++declare module 'bun' {
++    export const spawn: any;
++    export const write: any;
++    export const read: any;
++    // Add additional Bun APIs as needed for tests
++}
++
++// Global Bun namespace
++declare const Bun: any;
+\ No newline at end of file
+diff --git a/packages/cli/tests/types/node-prefix.d.ts b/packages/cli/tests/types/node-prefix.d.ts
+new file mode 100644
+index 0000000000000..871ba230164be
+--- /dev/null
++++ b/packages/cli/tests/types/node-prefix.d.ts
+@@ -0,0 +1,35 @@
++declare module 'node:child_process' {
++    import { execSync, spawn, ExecSyncOptions, SpawnOptions } from 'child_process';
++    export { execSync, spawn };
++    export type { ExecSyncOptions, SpawnOptions };
++    export * from 'child_process';
++    export type * from 'child_process';
++}
++
++declare module 'node:fs/promises' {
++    import { mkdtemp, rm, writeFile, mkdir } from 'fs/promises';
++    export { mkdtemp, rm, writeFile, mkdir };
++    export * from 'fs/promises';
++    export type * from 'fs/promises';
++}
++
++declare module 'node:path' {
++    import { join, relative, basename, dirname } from 'path';
++    export { join, relative, basename, dirname };
++    export * from 'path';
++    export type * from 'path';
++}
++
++declare module 'node:os' {
++    import { tmpdir, platform } from 'os';
++    export { tmpdir, platform };
++    export * from 'os';
++    export type * from 'os';
++}
++
++declare module 'node:fs' {
++    import { readFileSync, existsSync, writeFileSync, rmSync, mkdirSync } from 'fs';
++    export { readFileSync, existsSync, writeFileSync, rmSync, mkdirSync };
++    export * from 'fs';
++    export type * from 'fs';
++}
+\ No newline at end of file
+diff --git a/packages/cli/tsconfig.json b/packages/cli/tsconfig.json
+index 795327f0ab517..ad8424562b101 100644
+--- a/packages/cli/tsconfig.json
++++ b/packages/cli/tsconfig.json
+@@ -3,25 +3,52 @@
+   "compilerOptions": {
+     "isolatedModules": false,
+     "baseUrl": ".",
+-    "module": "ESNext",
++    "module": "NodeNext",
+     "allowSyntheticDefaultImports": true,
++    "allowImportingTsExtensions": true,
+     "esModuleInterop": true,
+     "target": "ESNext",
+     "paths": {
+-      "@/src/*": ["./src/*"],
+-      "@elizaos/core": ["../../core/src"],
+-      "@elizaos/core/*": ["../../core/src/*"]
++      "@/src/*": [
++        "./src/*"
++      ],
++      "@elizaos/core": [
++        "../../core/src"
++      ],
++      "@elizaos/core/*": [
++        "../../core/src/*"
++      ]
+     },
+     "rootDir": ".",
+-    "moduleResolution": "bundler",
++    "moduleResolution": "NodeNext",
+     "outDir": "./dist",
+     "jsx": "react",
+-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
++    "lib": [
++      "ES2022",
++      "DOM",
++      "DOM.Iterable"
++    ],
++    "types": [
++      "node",
++      "bun"
++    ],
++    "typeRoots": [
++      "./tests/types",
++      "../../node_modules/@types",
++      "./node_modules/@types"
++    ],
+     "skipLibCheck": true,
+     "strict": true,
+     "noUnusedLocals": true,
+-    "noUnusedParameters": true
++    "noUnusedParameters": true,
++    "noEmit": true
+   },
+-  "include": ["src/**/*", "tests/**/*"],
+-  "exclude": ["node_modules", "dist"]
+-}
++  "include": [
++    "src/**/*",
++    "tests/**/*"
++  ],
++  "exclude": [
++    "node_modules",
++    "dist"
++  ]
++}
+\ No newline at end of file

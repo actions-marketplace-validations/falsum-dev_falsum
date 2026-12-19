@@ -1,0 +1,697 @@
+# Falsum Stage 2.6 Blind Holdout Candidate (UNTRUNCATED Full PR Diff)
+# Repo: tphakala/birdnet-go (991 stars, license=NOASSERTION)
+# PR: https://github.com/tphakala/birdnet-go/pull/1033
+# Title: fix: preserve range filter settings during coordinate updates
+# Agent: Claude_Code | Merged: true | TriageBucket: ZERO_SUT_IMPORT
+# TriageMatch: frontend/src/lib/desktop/features/settings/pages/MainSettingsPage.range.test.ts (33 expects, no local import)
+# Files: prod=3, test=1
+diff --git a/frontend/src/lib/desktop/features/settings/pages/MainSettingsPage.range.test.ts b/frontend/src/lib/desktop/features/settings/pages/MainSettingsPage.range.test.ts
+new file mode 100644
+index 0000000000..16ed46a6aa
+--- /dev/null
++++ b/frontend/src/lib/desktop/features/settings/pages/MainSettingsPage.range.test.ts
+@@ -0,0 +1,307 @@
++import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
++import { get } from 'svelte/store';
++import { settingsStore, settingsActions } from '$lib/stores/settings';
++import type { BirdNetSettings } from '$lib/stores/settings';
++
++// Mock API module
++vi.mock('$lib/utils/api', () => ({
++  api: {
++    get: vi.fn(),
++    post: vi.fn(),
++  },
++  ApiError: class ApiError extends Error {
++    status: number;
++    data?: any;
++    constructor(message: string, status: number, data?: any) {
++      super(message);
++      this.status = status;
++      this.data = data;
++    }
++  },
++}));
++
++// Mock toast actions
++vi.mock('$lib/stores/toast', () => ({
++  toastActions: {
++    success: vi.fn(),
++    error: vi.fn(),
++  },
++}));
++
++const { api } = await import('$lib/utils/api');
++
++describe('Settings Store - Range Filter Dynamic Updates', () => {
++  beforeEach(() => {
++    vi.clearAllMocks();
++
++    // Initialize store with complete settings
++    settingsStore.set({
++      formData: {
++        main: { name: 'TestNode' },
++        birdnet: {
++          modelPath: '',
++          labelPath: '',
++          sensitivity: 1.0,
++          threshold: 0.8,
++          overlap: 0.0,
++          locale: 'en',
++          threads: 4,
++          latitude: 40.7128,
++          longitude: -74.006,
++          dynamicThreshold: {
++            enabled: false,
++            debug: false,
++            trigger: 0.8,
++            min: 0.3,
++            validHours: 24,
++          },
++          rangeFilter: {
++            model: 'latest',
++            threshold: 0.03,
++            speciesCount: null,
++            species: [],
++          },
++          database: {
++            type: 'sqlite',
++            path: 'birds.db',
++            host: '',
++            port: 3306,
++            name: '',
++            username: '',
++            password: '',
++          },
++        },
++      },
++      originalData: {} as any,
++      isLoading: false,
++      isSaving: false,
++      activeSection: 'main',
++      error: null,
++    });
++  });
++
++  afterEach(() => {
++    vi.useRealTimers();
++  });
++
++  it('should trigger range filter test when coordinates change', async () => {
++    // Verify initial state
++    const initialState = get(settingsStore);
++    expect(initialState.formData.birdnet?.latitude).toBe(40.7128);
++    expect(initialState.formData.birdnet?.longitude).toBe(-74.006);
++
++    // Update coordinates
++    settingsActions.updateSection('birdnet', {
++      latitude: 51.5074,
++      longitude: -0.1278,
++    });
++
++    // Verify coordinates were updated in the store
++    const updatedState = get(settingsStore);
++    expect(updatedState.formData.birdnet?.latitude).toBe(51.5074);
++    expect(updatedState.formData.birdnet?.longitude).toBe(-0.1278);
++
++    // Verify range filter settings were preserved
++    expect(updatedState.formData.birdnet?.rangeFilter.model).toBe('latest');
++    expect(updatedState.formData.birdnet?.rangeFilter.threshold).toBe(0.03);
++  });
++
++  it('should trigger range filter test when threshold changes', async () => {
++    // Update range filter threshold
++    settingsActions.updateSection('birdnet', {
++      rangeFilter: {
++        model: 'latest',
++        threshold: 0.05,
++        speciesCount: null,
++        species: [],
++      },
++    });
++
++    // Verify threshold was updated
++    const updatedState = get(settingsStore);
++    expect(updatedState.formData.birdnet?.rangeFilter.threshold).toBe(0.05);
++
++    // Verify coordinates were preserved
++    expect(updatedState.formData.birdnet?.latitude).toBe(40.7128);
++    expect(updatedState.formData.birdnet?.longitude).toBe(-74.006);
++  });
++
++  it('should trigger range filter test when model changes', async () => {
++    // Update range filter model
++    settingsActions.updateSection('birdnet', {
++      rangeFilter: {
++        model: 'legacy',
++        threshold: 0.03,
++        speciesCount: null,
++        species: [],
++      },
++    });
++
++    // Verify model was updated
++    const updatedState = get(settingsStore);
++    expect(updatedState.formData.birdnet?.rangeFilter.model).toBe('legacy');
++
++    // Verify other settings were preserved
++    expect(updatedState.formData.birdnet?.rangeFilter.threshold).toBe(0.03);
++    expect(updatedState.formData.birdnet?.latitude).toBe(40.7128);
++    expect(updatedState.formData.birdnet?.longitude).toBe(-74.006);
++  });
++
++  it('should handle multiple sequential updates correctly', async () => {
++    // Update coordinates
++    settingsActions.updateSection('birdnet', {
++      latitude: 48.8566,
++      longitude: 2.3522,
++    });
++
++    // Update range filter threshold
++    settingsActions.updateSection('birdnet', {
++      rangeFilter: {
++        model: 'latest',
++        threshold: 0.04,
++        speciesCount: null,
++        species: [],
++      },
++    });
++
++    // Update range filter model
++    settingsActions.updateSection('birdnet', {
++      rangeFilter: {
++        model: 'legacy',
++        threshold: 0.04,
++        speciesCount: null,
++        species: [],
++      },
++    });
++
++    // Verify all updates were applied
++    const finalState = get(settingsStore);
++    const birdnet = finalState.formData.birdnet as BirdNetSettings;
++
++    expect(birdnet.latitude).toBe(48.8566);
++    expect(birdnet.longitude).toBe(2.3522);
++    expect(birdnet.rangeFilter.model).toBe('legacy');
++    expect(birdnet.rangeFilter.threshold).toBe(0.04);
++  });
++
++  it('should not lose range filter data during coordinate updates', async () => {
++    // Set initial range filter with custom values
++    settingsActions.updateSection('birdnet', {
++      rangeFilter: {
++        model: 'latest' as any, // Testing with a different value
++        threshold: 0.1,
++        speciesCount: 250,
++        species: ['species1', 'species2'],
++      },
++    });
++
++    // Verify initial range filter state
++    const initialState = get(settingsStore);
++    expect(initialState.formData.birdnet?.rangeFilter.model).toBe('latest');
++    expect(initialState.formData.birdnet?.rangeFilter.threshold).toBe(0.1);
++    expect(initialState.formData.birdnet?.rangeFilter.speciesCount).toBe(250);
++    expect(initialState.formData.birdnet?.rangeFilter.species).toEqual(['species1', 'species2']);
++
++    // Update only coordinates
++    settingsActions.updateSection('birdnet', {
++      latitude: 35.6762,
++      longitude: 139.6503,
++    });
++
++    // Verify range filter data was preserved
++    const updatedState = get(settingsStore);
++    const birdnet = updatedState.formData.birdnet as BirdNetSettings;
++
++    expect(birdnet.latitude).toBe(35.6762);
++    expect(birdnet.longitude).toBe(139.6503);
++    expect(birdnet.rangeFilter.model).toBe('latest');
++    expect(birdnet.rangeFilter.threshold).toBe(0.1);
++    expect(birdnet.rangeFilter.speciesCount).toBe(250);
++    expect(birdnet.rangeFilter.species).toEqual(['species1', 'species2']);
++  });
++
++  it('should preserve other birdnet settings during range filter updates', async () => {
++    // Get initial values
++    const initialState = get(settingsStore);
++    const initialSensitivity = initialState.formData.birdnet?.sensitivity;
++    const initialThreshold = initialState.formData.birdnet?.threshold;
++
++    // Update range filter
++    settingsActions.updateSection('birdnet', {
++      rangeFilter: {
++        model: 'legacy' as any, // Testing update
++        threshold: 0.08,
++        speciesCount: null,
++        species: [],
++      },
++    });
++
++    // Verify only range filter changed
++    const updatedState = get(settingsStore);
++    const birdnet = updatedState.formData.birdnet as BirdNetSettings;
++
++    expect(birdnet.rangeFilter.model).toBe('legacy');
++    expect(birdnet.rangeFilter.threshold).toBe(0.08);
++    expect(birdnet.sensitivity).toBe(initialSensitivity);
++    expect(birdnet.threshold).toBe(initialThreshold);
++    expect(birdnet.locale).toBe('en');
++    expect(birdnet.threads).toBe(4);
++  });
++
++  it('should track changes that should trigger range filter updates', async () => {
++    // Track which values change
++    const changes = {
++      latitude: false,
++      longitude: false,
++      threshold: false,
++      model: false,
++    };
++
++    // Update latitude
++    settingsActions.updateSection('birdnet', {
++      latitude: 51.5074,
++    });
++    changes.latitude = true;
++    expect(changes).toEqual({ latitude: true, longitude: false, threshold: false, model: false });
++
++    // Update longitude
++    settingsActions.updateSection('birdnet', {
++      longitude: -0.1278,
++    });
++    changes.longitude = true;
++    expect(changes).toEqual({ latitude: true, longitude: true, threshold: false, model: false });
++
++    // Update range filter threshold
++    settingsActions.updateSection('birdnet', {
++      rangeFilter: {
++        model: 'latest',
++        threshold: 0.05,
++        speciesCount: null,
++        species: [],
++      },
++    });
++    changes.threshold = true;
++    expect(changes).toEqual({ latitude: true, longitude: true, threshold: true, model: false });
++
++    // Update range filter model
++    settingsActions.updateSection('birdnet', {
++      rangeFilter: {
++        model: 'legacy',
++        threshold: 0.05,
++        speciesCount: null,
++        species: [],
++      },
++    });
++    changes.model = true;
++    expect(changes).toEqual({ latitude: true, longitude: true, threshold: true, model: true });
++
++    // Verify final state has all changes
++    const finalState = get(settingsStore);
++    const birdnet = finalState.formData.birdnet as BirdNetSettings;
++
++    expect(birdnet.latitude).toBe(51.5074);
++    expect(birdnet.longitude).toBe(-0.1278);
++    expect(birdnet.rangeFilter.threshold).toBe(0.05);
++    expect(birdnet.rangeFilter.model).toBe('legacy');
++  });
++});
+diff --git a/frontend/src/lib/desktop/features/settings/pages/MainSettingsPage.svelte b/frontend/src/lib/desktop/features/settings/pages/MainSettingsPage.svelte
+index 36d03f6136..c23452adfe 100644
+--- a/frontend/src/lib/desktop/features/settings/pages/MainSettingsPage.svelte
++++ b/frontend/src/lib/desktop/features/settings/pages/MainSettingsPage.svelte
+@@ -258,6 +258,7 @@
+           latitude: settings.birdnet.latitude,
+           longitude: settings.birdnet.longitude,
+           threshold: settings.birdnet.rangeFilter.threshold,
++          model: settings.birdnet.rangeFilter.model, // Include model in the test
+         }
+       );
+ 
+@@ -269,6 +270,8 @@
+     } catch (error) {
+       console.error('Failed to test range filter:', error);
+       rangeFilterError = t('settings.main.errors.rangeFilterTestFailed');
++      // Set count to null on error to show loading state next time
++      rangeFilterSpeciesCount = null;
+     } finally {
+       testingRangeFilter = false;
+     }
+@@ -285,6 +288,7 @@
+         latitude: settings.birdnet.latitude.toString(),
+         longitude: settings.birdnet.longitude.toString(),
+         threshold: settings.birdnet.rangeFilter.threshold.toString(),
++        model: settings.birdnet.rangeFilter.model, // Include model parameter
+       });
+ 
+       const data = await api.get<{ count: number; species: any[] }>(
+@@ -302,7 +306,16 @@
+ 
+   // Watch for changes that affect range filter
+   $effect(() => {
+-    debouncedTestRangeFilter();
++    // Track the specific values that should trigger a range filter update
++    const lat = settings.birdnet.latitude;
++    const lng = settings.birdnet.longitude;
++    const threshold = settings.birdnet.rangeFilter.threshold;
++    const model = settings.birdnet.rangeFilter.model;
++
++    // Only test if we have valid coordinates
++    if (lat && lng) {
++      debouncedTestRangeFilter();
++    }
+   });
+ 
+   // Update handlers
+@@ -886,7 +899,8 @@
+ <!-- Range Filter Species Modal -->
+ {#if showRangeFilterModal}
+   <div
+-    class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
++    class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center"
++    style="z-index: 9999"
+     role="dialog"
+     aria-modal="true"
+     aria-labelledby="modal-title"
+@@ -894,9 +908,12 @@
+     onclick={() => (showRangeFilterModal = false)}
+     onkeydown={e => e.key === 'Escape' && (showRangeFilterModal = false)}
+   >
++    <!-- svelte-ignore a11y_no_static_element_interactions -->
++    <!-- svelte-ignore a11y_click_events_have_key_events -->
+     <div
+       class="bg-base-100 rounded-lg p-6 max-w-4xl max-h-[80vh] overflow-hidden flex flex-col"
+       role="document"
++      onclick={e => e.stopPropagation()}
+     >
+       <div class="flex justify-between items-center mb-4">
+         <h3 id="modal-title" class="text-lg font-bold">
+diff --git a/internal/api/v2/settings.go b/internal/api/v2/settings.go
+index 2f9b025bf8..13fa2da86d 100644
+--- a/internal/api/v2/settings.go
++++ b/internal/api/v2/settings.go
+@@ -560,11 +560,12 @@ func updateSettingsSectionWithTracking(settings *conf.Settings, section string,
+ 
+ // handleBirdnetSection handles updates to the BirdNET section
+ func handleBirdnetSection(settings *conf.Settings, data json.RawMessage, skippedFields *[]string) error {
+-	// Create a temporary copy for filtering
++	// Start with a copy of current settings
+ 	tempSettings := settings.BirdNET
+ 
+-	// Apply the allowed fields filter using reflection
+-	if err := json.Unmarshal(data, &tempSettings); err != nil {
++	// Only update fields that are present in the incoming JSON
++	// This prevents zeroing out fields that weren't included
++	if err := mergeJSONIntoStruct(data, &tempSettings); err != nil {
+ 		return err
+ 	}
+ 
+@@ -794,6 +795,71 @@ func handleBirdweatherSection(settings *conf.Settings, data json.RawMessage, ski
+ 	return nil
+ }
+ 
++// mergeJSONIntoStruct merges JSON data into an existing struct without zeroing out missing fields
++// This is crucial for preserving nested object values when partial updates are sent
++func mergeJSONIntoStruct(data json.RawMessage, target interface{}) error {
++	// First unmarshal into a map
++	var updateMap map[string]interface{}
++	if err := json.Unmarshal(data, &updateMap); err != nil {
++		return err
++	}
++
++	// Get current values as a map
++	currentJSON, err := json.Marshal(target)
++	if err != nil {
++		return err
++	}
++	
++	var currentMap map[string]interface{}
++	if err := json.Unmarshal(currentJSON, &currentMap); err != nil {
++		return err
++	}
++
++	// Deep merge the maps
++	mergedMap := deepMergeMaps(currentMap, updateMap)
++
++	// Marshal back to JSON and unmarshal into the target
++	mergedJSON, err := json.Marshal(mergedMap)
++	if err != nil {
++		return err
++	}
++
++	return json.Unmarshal(mergedJSON, target)
++}
++
++// deepMergeMaps recursively merges two maps, with values from src overwriting dst
++func deepMergeMaps(dst, src map[string]interface{}) map[string]interface{} {
++	result := make(map[string]interface{})
++	
++	// Copy all values from dst
++	for k, v := range dst {
++		result[k] = v
++	}
++	
++	// Merge values from src
++	for k, v := range src {
++		if v == nil {
++			// If src value is explicitly null, set it to null
++			result[k] = nil
++			continue
++		}
++		
++		// Check if both dst and src have maps at this key
++		if dstMap, dstOk := dst[k].(map[string]interface{}); dstOk {
++			if srcMap, srcOk := v.(map[string]interface{}); srcOk {
++				// Both are maps, merge recursively
++				result[k] = deepMergeMaps(dstMap, srcMap)
++				continue
++			}
++		}
++		
++		// Otherwise, just use the src value
++		result[k] = v
++	}
++	
++	return result
++}
++
+ // Helper functions
+ 
+ // getSettingsSection returns the requested section of settings
+diff --git a/internal/api/v2/settings_merge_test.go b/internal/api/v2/settings_merge_test.go
+new file mode 100644
+index 0000000000..a9329ae3ae
+--- /dev/null
++++ b/internal/api/v2/settings_merge_test.go
+@@ -0,0 +1,208 @@
++package api
++
++import (
++	"encoding/json"
++	"testing"
++
++	"github.com/stretchr/testify/assert"
++	"github.com/stretchr/testify/require"
++	"github.com/tphakala/birdnet-go/internal/conf"
++)
++
++// TestMergeJSONIntoStruct tests the mergeJSONIntoStruct function
++func TestMergeJSONIntoStruct(t *testing.T) {
++	tests := []struct {
++		name     string
++		initial  conf.BirdNETConfig
++		update   string
++		validate func(t *testing.T, result conf.BirdNETConfig)
++	}{
++		{
++			name: "Update coordinates preserves range filter",
++			initial: conf.BirdNETConfig{
++				Latitude:  40.7128,
++				Longitude: -74.0060,
++				RangeFilter: conf.RangeFilterSettings{
++					Model:     "latest",
++					Threshold: 0.03,
++				},
++			},
++			update: `{
++				"latitude": 51.5074,
++				"longitude": -0.1278
++			}`,
++			validate: func(t *testing.T, result conf.BirdNETConfig) {
++				t.Helper()
++				assert.InDelta(t, 51.5074, result.Latitude, 0.0001)
++				assert.InDelta(t, -0.1278, result.Longitude, 0.0001)
++				assert.Equal(t, "latest", result.RangeFilter.Model)
++				assert.InDelta(t, float32(0.03), result.RangeFilter.Threshold, 0.0001)
++			},
++		},
++		{
++			name: "Update range filter threshold preserves other fields",
++			initial: conf.BirdNETConfig{
++				Latitude:  40.7128,
++				Longitude: -74.0060,
++				RangeFilter: conf.RangeFilterSettings{
++					Model:     "latest",
++					Threshold: 0.03,
++				},
++			},
++			update: `{
++				"rangeFilter": {
++					"threshold": 0.05
++				}
++			}`,
++			validate: func(t *testing.T, result conf.BirdNETConfig) {
++				t.Helper()
++				assert.InDelta(t, 40.7128, result.Latitude, 0.0001)
++				assert.InDelta(t, -74.0060, result.Longitude, 0.0001)
++				assert.Equal(t, "latest", result.RangeFilter.Model)
++				assert.InDelta(t, float32(0.05), result.RangeFilter.Threshold, 0.0001)
++			},
++		},
++		{
++			name: "Complex update with nested partial objects",
++			initial: conf.BirdNETConfig{
++				Latitude:    40.7128,
++				Longitude:   -74.0060,
++				Sensitivity: 1.0,
++				Threshold:   0.8,
++				RangeFilter: conf.RangeFilterSettings{
++					Model:     "legacy",
++					Threshold: 0.02,
++				},
++			},
++			update: `{
++				"latitude": 48.8566,
++				"longitude": 2.3522,
++				"sensitivity": 1.2,
++				"rangeFilter": {
++					"model": "latest"
++				}
++			}`,
++			validate: func(t *testing.T, result conf.BirdNETConfig) {
++				t.Helper()
++				assert.InDelta(t, 48.8566, result.Latitude, 0.0001)
++				assert.InDelta(t, 2.3522, result.Longitude, 0.0001)
++				assert.InDelta(t, 1.2, result.Sensitivity, 0.0001)
++				assert.InDelta(t, 0.8, result.Threshold, 0.0001) // Should be preserved
++				assert.Equal(t, "latest", result.RangeFilter.Model)
++				assert.InDelta(t, float32(0.02), result.RangeFilter.Threshold, 0.0001) // Should be preserved
++			},
++		},
++	}
++
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			// Make a copy of initial settings
++			result := tt.initial
++
++			// Apply the merge
++			err := mergeJSONIntoStruct(json.RawMessage(tt.update), &result)
++			require.NoError(t, err)
++
++			// Validate the result
++			tt.validate(t, result)
++		})
++	}
++}
++
++// TestDeepMergeMaps tests the deep merge functionality
++func TestDeepMergeMaps(t *testing.T) {
++	tests := []struct {
++		name     string
++		dst      map[string]interface{}
++		src      map[string]interface{}
++		expected map[string]interface{}
++	}{
++		{
++			name: "Simple merge",
++			dst: map[string]interface{}{
++				"a": 1,
++				"b": 2,
++			},
++			src: map[string]interface{}{
++				"b": 3,
++				"c": 4,
++			},
++			expected: map[string]interface{}{
++				"a": 1,
++				"b": 3,
++				"c": 4,
++			},
++		},
++		{
++			name: "Nested merge",
++			dst: map[string]interface{}{
++				"top": map[string]interface{}{
++					"a": 1,
++					"b": 2,
++				},
++			},
++			src: map[string]interface{}{
++				"top": map[string]interface{}{
++					"b": 3,
++					"c": 4,
++				},
++			},
++			expected: map[string]interface{}{
++				"top": map[string]interface{}{
++					"a": 1,
++					"b": 3,
++					"c": 4,
++				},
++			},
++		},
++		{
++			name: "Preserve unmodified nested objects",
++			dst: map[string]interface{}{
++				"settings": map[string]interface{}{
++					"rangeFilter": map[string]interface{}{
++						"model":     "latest",
++						"threshold": 0.03,
++					},
++					"latitude": 40.0,
++				},
++			},
++			src: map[string]interface{}{
++				"settings": map[string]interface{}{
++					"latitude": 50.0,
++				},
++			},
++			expected: map[string]interface{}{
++				"settings": map[string]interface{}{
++					"rangeFilter": map[string]interface{}{
++						"model":     "latest",
++						"threshold": 0.03,
++					},
++					"latitude": 50.0,
++				},
++			},
++		},
++		{
++			name: "Handle nil values",
++			dst: map[string]interface{}{
++				"a": 1,
++				"b": 2,
++			},
++			src: map[string]interface{}{
++				"b": nil,
++				"c": 3,
++			},
++			expected: map[string]interface{}{
++				"a": 1,
++				"b": nil,
++				"c": 3,
++			},
++		},
++	}
++	
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			result := deepMergeMaps(tt.dst, tt.src)
++			assert.Equal(t, tt.expected, result)
++		})
++	}
++}
+\ No newline at end of file

@@ -1,0 +1,655 @@
+# Falsum Stage 2.6 Blind Holdout Candidate — Topup (UNTRUNCATED Full PR Diff)
+# Repo: datahub-project/datahub (11765 stars, license=Apache-2.0)
+# PR: https://github.com/datahub-project/datahub/pull/13382
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: RANDOM_MERGED_HUMAN
+# TriageMatch: datahub-web-react/src/app/entityV2/shared/containers/profile/__tests__/utils.test.tsx (125 changed test lines)
+# Files: prod=22, test=1
+diff --git a/datahub-web-react/src/alchemy-components/components/DatePicker/variants/dateSwitcher/components.tsx b/datahub-web-react/src/alchemy-components/components/DatePicker/variants/dateSwitcher/components.tsx
+index a3b0dc61b9846..c568b188c434d 100644
+--- a/datahub-web-react/src/alchemy-components/components/DatePicker/variants/dateSwitcher/components.tsx
++++ b/datahub-web-react/src/alchemy-components/components/DatePicker/variants/dateSwitcher/components.tsx
+@@ -9,7 +9,7 @@ import { Text } from '@components/components/Text/Text';
+ 
+ const StyledContainer = styled.div<{ $opened?: boolean; $disabled?: boolean }>`
+     border: 1px solid ${(props) => (props.$opened || props.$disabled ? colors.gray[1800] : colors.gray[100])};
+-    ${(props) => props.$opened && !props.$disabled && `outline: 2px solid ${colors.violet[300]};`}
++    ${(props) => props.$opened && !props.$disabled && `outline: 1px solid ${colors.violet[300]};`}
+     border-radius: 8px;
+     padding: 8px;
+     display: flex;
+diff --git a/datahub-web-react/src/alchemy-components/components/Loader/Loader.tsx b/datahub-web-react/src/alchemy-components/components/Loader/Loader.tsx
+index ff2258e269a0b..d181f4a532e37 100644
+--- a/datahub-web-react/src/alchemy-components/components/Loader/Loader.tsx
++++ b/datahub-web-react/src/alchemy-components/components/Loader/Loader.tsx
+@@ -14,12 +14,17 @@ export function Loader({
+     size = loaderDefault.size,
+     justifyContent = loaderDefault.justifyContent,
+     alignItems = loaderDefault.alignItems,
++    padding,
+ }: LoaderProps) {
+     const loaderSize = LoaderSizes[size || 'md'];
+     const ringWidth = RingWidths[size || 'md'];
+ 
+     return (
+-        <LoaderWrapper $justifyContent={justifyContent || 'center'} $alignItems={alignItems || 'none'}>
++        <LoaderWrapper
++            $justifyContent={justifyContent || 'center'}
++            $alignItems={alignItems || 'none'}
++            $padding={padding}
++        >
+             <LoaderBackRing $height={loaderSize} $ringWidth={ringWidth} />
+             <StyledLoadingOutlined $height={loaderSize} />
+         </LoaderWrapper>
+diff --git a/datahub-web-react/src/alchemy-components/components/Loader/components.tsx b/datahub-web-react/src/alchemy-components/components/Loader/components.tsx
+index 0841295c9d840..ea6173363638e 100644
+--- a/datahub-web-react/src/alchemy-components/components/Loader/components.tsx
++++ b/datahub-web-react/src/alchemy-components/components/Loader/components.tsx
+@@ -9,6 +9,7 @@ export const LoaderWrapper = styled.div<{
+     $marginTop?: number;
+     $justifyContent: JustifyContentOptions;
+     $alignItems: AlignItemsOptions;
++    $padding?: number;
+ }>`
+     display: flex;
+     justify-content: ${(props) => props.$justifyContent};
+@@ -16,6 +17,8 @@ export const LoaderWrapper = styled.div<{
+     margin: auto;
+     width: 100%;
+     position: relative;
++
++    ${(props) => props.$padding !== undefined && `padding: ${props.$padding}px;`}
+ `;
+ 
+ export const StyledLoadingOutlined = styled(LoadingOutlined)<{ $height: number }>`
+diff --git a/datahub-web-react/src/alchemy-components/components/Loader/types.ts b/datahub-web-react/src/alchemy-components/components/Loader/types.ts
+index ede553b11e73f..54fac0d63a529 100644
+--- a/datahub-web-react/src/alchemy-components/components/Loader/types.ts
++++ b/datahub-web-react/src/alchemy-components/components/Loader/types.ts
+@@ -8,4 +8,5 @@ export type LoaderProps = {
+     size?: SizeOptions;
+     justifyContent?: JustifyContentOptions;
+     alignItems?: AlignItemsOptions;
++    padding?: number;
+ };
+diff --git a/datahub-web-react/src/alchemy-components/components/Select/Nested/NestedSelect.tsx b/datahub-web-react/src/alchemy-components/components/Select/Nested/NestedSelect.tsx
+index f7a238c1532f4..f94a6678f0ce9 100644
+--- a/datahub-web-react/src/alchemy-components/components/Select/Nested/NestedSelect.tsx
++++ b/datahub-web-react/src/alchemy-components/components/Select/Nested/NestedSelect.tsx
+@@ -17,6 +17,7 @@ import SelectActionButtons from '@components/components/Select/private/SelectAct
+ import SelectLabelRenderer from '@components/components/Select/private/SelectLabelRenderer/SelectLabelRenderer';
+ import useSelectDropdown from '@components/components/Select/private/hooks/useSelectDropdown';
+ import { CustomOptionRenderer, SelectLabelProps, SelectSizeOptions } from '@components/components/Select/types';
++import { getFooterButtonSize } from '@components/components/Select/utils';
+ 
+ const NO_PARENT_VALUE = 'no_parent_value';
+ 
+@@ -278,7 +279,11 @@ export const NestedSelect = <OptionType extends NestedSelectOption = NestedSelec
+                                 })}
+                             </OptionList>
+                             {shouldDisplayConfirmationFooter && (
+-                                <DropdownFooterActions onUpdate={onClickUpdateButton} onCancel={onClickCancelButton} />
++                                <DropdownFooterActions
++                                    onUpdate={onClickUpdateButton}
++                                    onCancel={onClickCancelButton}
++                                    size={getFooterButtonSize(size)}
++                                />
+                             )}
+                         </DropdownContainer>
+                     )}
+diff --git a/datahub-web-react/src/alchemy-components/components/Select/components.ts b/datahub-web-react/src/alchemy-components/components/Select/components.ts
+index 411e142325181..da9a2bb414ff2 100644
+--- a/datahub-web-react/src/alchemy-components/components/Select/components.ts
++++ b/datahub-web-react/src/alchemy-components/components/Select/components.ts
+@@ -137,6 +137,7 @@ export const LabelContainer = styled.div({
+     justifyContent: 'space-between',
+     width: '100%',
+     alignItems: 'center',
++    gap: '4px',
+ });
+ 
+ export const OptionContainer = styled.div({
+diff --git a/datahub-web-react/src/alchemy-components/components/Select/utils.ts b/datahub-web-react/src/alchemy-components/components/Select/utils.ts
+index 083b0fc0819fe..da1da8b9358a8 100644
+--- a/datahub-web-react/src/alchemy-components/components/Select/utils.ts
++++ b/datahub-web-react/src/alchemy-components/components/Select/utils.ts
+@@ -125,7 +125,7 @@ export const getSelectStyle = (props: SelectStyleProps) => {
+         ...(isOpen
+             ? {
+                   borderColor: colors.gray[1800],
+-                  outline: `2px solid ${colors.violet[300]}`,
++                  outline: `1px solid ${colors.violet[300]}`,
+               }
+             : {}),
+ 
+diff --git a/datahub-web-react/src/app/analytics/event.ts b/datahub-web-react/src/app/analytics/event.ts
+index 3dcaf129a878e..35f916f80a8e5 100644
+--- a/datahub-web-react/src/app/analytics/event.ts
++++ b/datahub-web-react/src/app/analytics/event.ts
+@@ -118,6 +118,7 @@ export enum EventType {
+     UnlinkAssetVersionEvent,
+     ShowAllVersionsEvent,
+     HomePageClick,
++    SearchBarFilter,
+ }
+ 
+ /**
+@@ -873,6 +874,12 @@ export interface HomePageClickEvent extends BaseEvent {
+     value?: string; // what was actually clicked ie. an entity urn to go to a page, or "View all" for a section
+ }
+ 
++export interface SearchBarFilterEvent extends BaseEvent {
++    type: EventType.SearchBarFilter;
++    field: string; // the filter field
++    values: string[]; // the values being filtered for
++}
++
+ /**
+  * Event consisting of a union of specific event types.
+  */
+@@ -975,4 +982,5 @@ export type Event =
+     | LinkAssetVersionEvent
+     | UnlinkAssetVersionEvent
+     | ShowAllVersionsEvent
+-    | HomePageClickEvent;
++    | HomePageClickEvent
++    | SearchBarFilterEvent;
+diff --git a/datahub-web-react/src/app/entity/shared/EntityDropdown/CreateGlossaryEntityModal.tsx b/datahub-web-react/src/app/entity/shared/EntityDropdown/CreateGlossaryEntityModal.tsx
+index 7042b17747e8e..b60aca3b03b81 100644
+--- a/datahub-web-react/src/app/entity/shared/EntityDropdown/CreateGlossaryEntityModal.tsx
++++ b/datahub-web-react/src/app/entity/shared/EntityDropdown/CreateGlossaryEntityModal.tsx
+@@ -106,7 +106,6 @@ function CreateGlossaryEntityModal(props: Props) {
+                             const dataKey =
+                                 entityType === EntityType.GlossaryTerm ? 'createGlossaryTerm' : 'createGlossaryNode';
+                             const newEntityUrn = res.data[dataKey];
+-                            console.log('HERE3', { res, newEntityUrn, selectedParentUrn });
+                             setNodeToNewEntity((currData) => ({
+                                 ...currData,
+                                 [selectedParentUrn]: {
+diff --git a/datahub-web-react/src/app/entityV2/schemaField/SchemaFieldEntity.tsx b/datahub-web-react/src/app/entityV2/schemaField/SchemaFieldEntity.tsx
+index 4ce192d51e22c..a73fdbe10d94a 100644
+--- a/datahub-web-react/src/app/entityV2/schemaField/SchemaFieldEntity.tsx
++++ b/datahub-web-react/src/app/entityV2/schemaField/SchemaFieldEntity.tsx
+@@ -91,11 +91,20 @@ export class SchemaFieldEntity implements Entity<SchemaField> {
+ 
+     displayName = (data: SchemaField) => decodeSchemaField(downgradeV2FieldPath(data?.fieldPath) || '') || data.urn;
+ 
++    getOverridePropertiesFromEntity = (schemaField?: SchemaField | null): GenericEntityProperties => {
++        const parent =
++            schemaField?.parent &&
++            globalEntityRegistryV2.getGenericEntityProperties(schemaField?.parent.type, schemaField?.parent);
++        return {
++            platform: parent?.platform,
++        };
++    };
++
+     getGenericEntityProperties = (data: SchemaField): GenericEntityProperties | null =>
+         getDataForEntityType({
+             data,
+             entityType: this.type,
+-            getOverrideProperties: (newData) => newData,
++            getOverrideProperties: this.getOverridePropertiesFromEntity,
+         });
+ 
+     getLineageVizConfig = (entity: SchemaField): FetchedEntity => {
+diff --git a/datahub-web-react/src/app/entityV2/shared/containers/profile/__tests__/utils.test.tsx b/datahub-web-react/src/app/entityV2/shared/containers/profile/__tests__/utils.test.tsx
+new file mode 100644
+index 0000000000000..9588d1130c4cf
+--- /dev/null
++++ b/datahub-web-react/src/app/entityV2/shared/containers/profile/__tests__/utils.test.tsx
+@@ -0,0 +1,125 @@
++import { beforeEach, describe, expect, it, vi } from 'vitest';
++
++import { getEntityPath } from '@app/entityV2/shared/containers/profile/utils';
++
++import { EntityType } from '@types';
++
++// Mock the entity registry
++const mockEntityRegistry = {
++    getEntityUrl: vi.fn().mockImplementation((entityType, urn, params) => {
++        const pathName = entityType.toLowerCase();
++        const queryString = params
++            ? `?${Object.entries(params)
++                  .sort(([keyA], [keyB]) => keyA.localeCompare(keyB))
++                  .map(([key, value]) => `${key}=${value}`)
++                  .join('&')}`
++            : '';
++        return `/${pathName}/${urn}${queryString}`;
++    }),
++};
++
++describe('getEntityPath', () => {
++    beforeEach(() => {
++        vi.clearAllMocks();
++    });
++
++    it('should return schema field parent link for SchemaField entity type', () => {
++        const result = getEntityPath(
++            EntityType.SchemaField,
++            'urn:li:schemaField:(urn:li:dataset:(urn:li:dataPlatform:snowflake,test_dataset,PROD),test)',
++            mockEntityRegistry as any,
++            false,
++            false,
++        );
++
++        expect(result).toBe(
++            '/dataset/urn:li:dataset:(urn:li:dataPlatform:snowflake,test_dataset,PROD)/Columns?highlightedPath=test',
++        );
++    });
++
++    it('should construct URL with lineage mode parameter when no tab name is provided', () => {
++        const result = getEntityPath(
++            EntityType.Dataset,
++            'urn:li:dataset:(urn:li:dataPlatform:snowflake,test_dataset,PROD)',
++            mockEntityRegistry as any,
++            true,
++            false,
++        );
++
++        expect(result).toBe(
++            '/dataset/urn:li:dataset:(urn:li:dataPlatform:snowflake,test_dataset,PROD)?is_lineage_mode=true',
++        );
++    });
++
++    it('should construct URL with tab name and lineage mode parameter', () => {
++        const result = getEntityPath(
++            EntityType.Dataset,
++            'urn:li:dataset:(urn:li:dataPlatform:snowflake,test_dataset,PROD)',
++            mockEntityRegistry as any,
++            true,
++            false,
++            'properties',
++        );
++
++        expect(result).toBe(
++            '/dataset/urn:li:dataset:(urn:li:dataPlatform:snowflake,test_dataset,PROD)/properties?is_lineage_mode=true',
++        );
++    });
++
++    it('should include hide sibling mode parameter when enabled', () => {
++        const result = getEntityPath(
++            EntityType.Dataset,
++            'urn:li:dataset:(urn:li:dataPlatform:snowflake,test_dataset,PROD)',
++            mockEntityRegistry as any,
++            true,
++            true,
++            'properties',
++        );
++
++        expect(result).toBe(
++            '/dataset/urn:li:dataset:(urn:li:dataPlatform:snowflake,test_dataset,PROD)/properties?is_lineage_mode=true&separate_siblings=true',
++        );
++    });
++
++    it('should include additional tab parameters when provided', () => {
++        const tabParams = {
++            view: 'list',
++            sort: 'name',
++        };
++
++        const result = getEntityPath(
++            EntityType.Dataset,
++            'urn:li:dataset:(urn:li:dataPlatform:snowflake,test_dataset,PROD)',
++            mockEntityRegistry as any,
++            true,
++            false,
++            'properties',
++            tabParams,
++        );
++
++        expect(result).toBe(
++            '/dataset/urn:li:dataset:(urn:li:dataPlatform:snowflake,test_dataset,PROD)/properties?is_lineage_mode=true&sort=name&view=list',
++        );
++    });
++
++    it('should handle all parameters together', () => {
++        const tabParams = {
++            view: 'list',
++            sort: 'name',
++        };
++
++        const result = getEntityPath(
++            EntityType.Dataset,
++            'urn:li:dataset:(urn:li:dataPlatform:snowflake,test_dataset,PROD)',
++            mockEntityRegistry as any,
++            true,
++            true,
++            'properties',
++            tabParams,
++        );
++
++        expect(result).toBe(
++            '/dataset/urn:li:dataset:(urn:li:dataPlatform:snowflake,test_dataset,PROD)/properties?is_lineage_mode=true&separate_siblings=true&sort=name&view=list',
++        );
++    });
++});
+diff --git a/datahub-web-react/src/app/entityV2/shared/containers/profile/utils.tsx b/datahub-web-react/src/app/entityV2/shared/containers/profile/utils.tsx
+index 21bc7904cf069..dea4055abe8b1 100644
+--- a/datahub-web-react/src/app/entityV2/shared/containers/profile/utils.tsx
++++ b/datahub-web-react/src/app/entityV2/shared/containers/profile/utils.tsx
+@@ -5,6 +5,7 @@ import React, { useEffect } from 'react';
+ import { useLocation } from 'react-router';
+ 
+ import { GenericEntityProperties } from '@app/entity/shared/types';
++import { getSchemaFieldParentLink } from '@app/entityV2/schemaField/utils';
+ import { useGlossaryEntityData } from '@app/entityV2/shared/GlossaryEntityContext';
+ import { GLOSSARY_ENTITY_TYPES } from '@app/entityV2/shared/constants';
+ import EntitySidebarSectionsTab from '@app/entityV2/shared/containers/profile/sidebar/EntitySidebarSectionsTab';
+@@ -120,6 +121,10 @@ export function getEntityPath(
+     tabName?: string,
+     tabParams?: Record<string, any>,
+ ) {
++    if (entityType === EntityType.SchemaField) {
++        return getSchemaFieldParentLink(urn);
++    }
++
+     const tabParamsString = tabParams ? `&${queryString.stringify(tabParams)}` : '';
+ 
+     if (!tabName) {
+diff --git a/datahub-web-react/src/app/entityV2/view/select/ViewSelectContent.tsx b/datahub-web-react/src/app/entityV2/view/select/ViewSelectContent.tsx
+index 31fe6ce3274b0..f05a6f1c781f1 100644
+--- a/datahub-web-react/src/app/entityV2/view/select/ViewSelectContent.tsx
++++ b/datahub-web-react/src/app/entityV2/view/select/ViewSelectContent.tsx
+@@ -1,10 +1,8 @@
+-import { Tooltip } from '@components';
+ import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
+ import React from 'react';
+ import styled from 'styled-components';
+ 
+ import { ANTD_GRAY } from '@app/entityV2/shared/constants';
+-import { ViewOptionTooltipTitle } from '@app/entityV2/view/select/ViewOptionTooltipTitle';
+ import {
+     ViewContainer,
+     ViewContent,
+@@ -53,35 +51,19 @@ export const ViewSelectContent = ({ children, onClickCreateView }: Props) => {
+     const IconWrapper = isShowNavBarRedesign ? ViewIconNavBarRedesign : ViewIcon;
+ 
+     const renderCreateItem = () => {
+-        const name = 'Create a View';
+-        const description = isShowNavBarRedesign ? 'Create a set of saved search filters' : 'Create view';
+-        const ViewContentWrapper = isShowNavBarRedesign
+-            ? ({ children: tooltipChildren }) => (
+-                  <Tooltip
+-                      placement="bottom"
+-                      showArrow
+-                      title={<ViewOptionTooltipTitle name={name} description={description} />}
+-                  >
+-                      {tooltipChildren}
+-                  </Tooltip>
+-              )
+-            : React.Fragment;
+-
+         return (
+             <ViewContainer onClick={() => onClickCreateView()} role="none" $isShowNavBarRedesign={isShowNavBarRedesign}>
+                 <IconWrapper>
+                     <AddOutlinedIconStyle />
+                 </IconWrapper>
+-                <ViewContentWrapper>
+-                    <ViewContent $isShowNavBarRedesign={isShowNavBarRedesign}>
+-                        <ViewLabel className="static" $isShowNavBarRedesign={isShowNavBarRedesign}>
+-                            Create a View
+-                        </ViewLabel>
+-                        <ViewDescription $isShowNavBarRedesign={isShowNavBarRedesign}>
+-                            {isShowNavBarRedesign ? 'Create a set of saved search filters' : 'Create view'}
+-                        </ViewDescription>
+-                    </ViewContent>
+-                </ViewContentWrapper>
++                <ViewContent $isShowNavBarRedesign={isShowNavBarRedesign}>
++                    <ViewLabel className="static" $isShowNavBarRedesign={isShowNavBarRedesign}>
++                        Create a View
++                    </ViewLabel>
++                    <ViewDescription $isShowNavBarRedesign={isShowNavBarRedesign}>
++                        {isShowNavBarRedesign ? 'Create a set of saved search filters' : 'Create view'}
++                    </ViewDescription>
++                </ViewContent>
+             </ViewContainer>
+         );
+     };
+diff --git a/datahub-web-react/src/app/searchV2/filters/value/ValueMenu.tsx b/datahub-web-react/src/app/searchV2/filters/value/ValueMenu.tsx
+index c80cf17fec767..73aca3ef0f922 100644
+--- a/datahub-web-react/src/app/searchV2/filters/value/ValueMenu.tsx
++++ b/datahub-web-react/src/app/searchV2/filters/value/ValueMenu.tsx
+@@ -1,4 +1,5 @@
+ /* eslint-disable import/no-cycle */
++import { isEqual } from 'lodash';
+ import React, { useEffect, useRef, useState } from 'react';
+ 
+ import { FieldType, FilterField, FilterValue, FilterValueOption } from '@app/searchV2/filters/types';
+@@ -10,6 +11,7 @@ import EntityValueMenu from '@app/searchV2/filters/value/EntityValueMenu';
+ import EnumValueMenu from '@app/searchV2/filters/value/EnumValueMenu';
+ import TextValueMenu from '@app/searchV2/filters/value/TextValueMenu';
+ import TimeBucketMenu from '@app/searchV2/filters/value/TimeBucketMenu';
++import usePrevious from '@app/shared/usePrevious';
+ import { EntityType, FacetFilterInput } from '@src/types.generated';
+ 
+ interface Props {
+@@ -45,9 +47,12 @@ export default function ValueMenu({
+      * Synchronize stagedSelectedValues with the values prop
+      * NOTE: Callback with useState not feasible due to its initialization behavior.
+      */
++    const previousValues = usePrevious(values);
+     useEffect(() => {
+-        setStagedSelectedValues(values);
+-    }, [values]);
++        if (!isEqual(values, previousValues)) {
++            setStagedSelectedValues(values);
++        }
++    }, [values, previousValues]);
+ 
+     /**
+      * If the visibility of the menu changes in the parent component, we can dump off the staged values before closing
+diff --git a/datahub-web-react/src/app/searchV2/filtersV2/context/useAppliedFilters.ts b/datahub-web-react/src/app/searchV2/filtersV2/context/useAppliedFilters.ts
+index e1f7589b6b018..feea8bfb53c39 100644
+--- a/datahub-web-react/src/app/searchV2/filtersV2/context/useAppliedFilters.ts
++++ b/datahub-web-react/src/app/searchV2/filtersV2/context/useAppliedFilters.ts
+@@ -1,5 +1,6 @@
+ import { useCallback, useMemo, useState } from 'react';
+ 
++import analytics, { EventType } from '@app/analytics';
+ import { AppliedFieldFilterUpdater, FieldToAppliedFieldFiltersMap } from '@app/searchV2/filtersV2/types';
+ 
+ export default function useAppliedFilters(defaultAppliedFilters?: FieldToAppliedFieldFiltersMap) {
+@@ -17,6 +18,16 @@ export default function useAppliedFilters(defaultAppliedFilters?: FieldToApplied
+                 .filter((input) => input.field === fieldName)
+                 .filter((input) => input.values && input.values.length > 0);
+ 
++            // when adding a new filter
++            if (filters.length) {
++                const newFilter = filters[0];
++                analytics.event({
++                    type: EventType.SearchBarFilter,
++                    field: newFilter.field,
++                    values: newFilter.values || [],
++                });
++            }
++
+             return new Map([...(prevAppliedFilters ?? []), [fieldName, { filters }]]);
+         });
+     }, []);
+diff --git a/datahub-web-react/src/app/searchV2/searchBarV2/components/Filters.tsx b/datahub-web-react/src/app/searchV2/searchBarV2/components/Filters.tsx
+index 63ff8fe10c8ab..c033371820c10 100644
+--- a/datahub-web-react/src/app/searchV2/searchBarV2/components/Filters.tsx
++++ b/datahub-web-react/src/app/searchV2/searchBarV2/components/Filters.tsx
+@@ -28,7 +28,7 @@ const FILTER_FIELDS = [
+ ];
+ 
+ const Container = styled.div`
+-    padding: 16px 0;
++    padding: 16px 0 16px 1px; // 1px padding left for filter box shadow/select state
+     margin: 0 8px;
+     overflow-x: auto;
+     /* Hide scrollbar for Chrome, Safari, and Opera */
+diff --git a/datahub-web-react/src/app/searchV2/searchBarV2/components/NoResultsFoundPlaceholder.tsx b/datahub-web-react/src/app/searchV2/searchBarV2/components/NoResultsFoundPlaceholder.tsx
+index 94b9f4d78eb18..ee095af147488 100644
+--- a/datahub-web-react/src/app/searchV2/searchBarV2/components/NoResultsFoundPlaceholder.tsx
++++ b/datahub-web-react/src/app/searchV2/searchBarV2/components/NoResultsFoundPlaceholder.tsx
+@@ -49,7 +49,7 @@ export default function NoResultsFoundPlaceholder({ hasAppliedFilters, hasSelect
+                 No results found
+             </Text>
+             <Text color="gray" size="sm">
+-                Try adjusting your search to display data
++                Try adjusting your search to find what you&apos;re looking for
+                 {clearText && (
+                     <>
+                         , or&nbsp;
+diff --git a/datahub-web-react/src/app/searchV2/searchBarV2/components/SearchBarInput.tsx b/datahub-web-react/src/app/searchV2/searchBarV2/components/SearchBarInput.tsx
+index 480f63e3eeae7..4a9c04457ddc0 100644
+--- a/datahub-web-react/src/app/searchV2/searchBarV2/components/SearchBarInput.tsx
++++ b/datahub-web-react/src/app/searchV2/searchBarV2/components/SearchBarInput.tsx
+@@ -2,6 +2,7 @@ import { InputRef } from 'antd';
+ import React, { forwardRef, useCallback, useEffect, useState } from 'react';
+ import styled from 'styled-components';
+ 
++import { V2_SEARCH_BAR_VIEWS } from '@app/onboarding/configV2/HomePageOnboardingConfig';
+ import { CommandK } from '@app/searchV2/CommandK';
+ import { BOX_SHADOW } from '@app/searchV2/searchBarV2/constants';
+ import { SearchBar, colors, radius, transition } from '@src/alchemy-components';
+@@ -145,7 +146,10 @@ const SearchBarInput = forwardRef<InputRef, Props>(
+                         <SuffixWrapper>
+                             {(showCommandK && !isDropdownOpened && !isFocused && <CommandK />) || null}
+                             {viewsEnabled && (
+-                                <ViewSelectContainer onClick={onViewSelectContainerClickHandler}>
++                                <ViewSelectContainer
++                                    onClick={onViewSelectContainerClickHandler}
++                                    id={V2_SEARCH_BAR_VIEWS}
++                                >
+                                     <ViewSelect isOpen={isViewsSelectOpened} onOpenChange={onViewsClickHandler} />
+                                 </ViewSelectContainer>
+                             )}
+diff --git a/datahub-web-react/src/app/searchV2/searchBarV2/hooks/useAutocompleteSuggestionsOptions.tsx b/datahub-web-react/src/app/searchV2/searchBarV2/hooks/useAutocompleteSuggestionsOptions.tsx
+index e4ebcb7d34452..47b067793a292 100644
+--- a/datahub-web-react/src/app/searchV2/searchBarV2/hooks/useAutocompleteSuggestionsOptions.tsx
++++ b/datahub-web-react/src/app/searchV2/searchBarV2/hooks/useAutocompleteSuggestionsOptions.tsx
+@@ -24,7 +24,7 @@ export default function useSearchResultsOptions(
+         if (!isInitialized || !hasResults)
+             return [
+                 {
+-                    label: <Loader size="sm" />,
++                    label: <Loader size="sm" padding={16} />,
+                     value: 'loader',
+                     disabled: true,
+                 },
+diff --git a/datahub-web-react/src/app/searchV2/searchBarV2/hooks/useOptions.ts b/datahub-web-react/src/app/searchV2/searchBarV2/hooks/useOptions.ts
+index 6493b3de13a58..6c88ad2e31b3d 100644
+--- a/datahub-web-react/src/app/searchV2/searchBarV2/hooks/useOptions.ts
++++ b/datahub-web-react/src/app/searchV2/searchBarV2/hooks/useOptions.ts
+@@ -5,6 +5,7 @@ import useRecentlySearchedQueriesOptions from '@app/searchV2/searchBarV2/hooks/u
+ import useRecentlyViewedEntitiesOptions from '@app/searchV2/searchBarV2/hooks/useRecentlyViewedEntitiesOptions';
+ import useViewAllResultsOptions from '@app/searchV2/searchBarV2/hooks/useViewAllResultsOptions';
+ import { EntityWithMatchedFields } from '@app/searchV2/utils/combineSiblingsInEntitiesWithMatchedFields';
++import usePrevious from '@app/shared/usePrevious';
+ 
+ export default function useOptions(
+     searchQuery: string,
+@@ -24,9 +25,12 @@ export default function useOptions(
+         if (searchQuery === '') setIsDataInitialized(false);
+     }, [searchQuery]);
+ 
++    const previousIsLoading = usePrevious(isDataLoading);
+     useEffect(() => {
+-        if (!isDataLoading) setIsDataInitialized(true);
+-    }, [isDataLoading]);
++        if (previousIsLoading && !isDataLoading) {
++            setIsDataInitialized(true);
++        }
++    }, [isDataLoading, previousIsLoading]);
+ 
+     const recentlySearchedQueriesOptions = useRecentlySearchedQueriesOptions();
+     const recentlyViewedEntitiesOptions = useRecentlyViewedEntitiesOptions();
+@@ -49,7 +53,7 @@ export default function useOptions(
+         if (!isSearching) return initialOptions;
+ 
+         if (shouldShowAutoCompleteResults) {
+-            if (!isDataLoading && !hasResults) return [];
++            if (!isDataLoading && !hasResults && isDataInitialized) return [];
+             return [...viewAllResultsOptions, ...searchResultsOptions];
+         }
+ 
+@@ -62,6 +66,7 @@ export default function useOptions(
+         viewAllResultsOptions,
+         shouldShowAutoCompleteResults,
+         isDataLoading,
++        isDataInitialized,
+     ]);
+ 
+     return options;
+diff --git a/datahub-web-react/src/app/searchV2/searchBarV2/hooks/useSearchBarData.ts b/datahub-web-react/src/app/searchV2/searchBarV2/hooks/useSearchBarData.ts
+index b9cc8e98c4841..1cf04481200a9 100644
+--- a/datahub-web-react/src/app/searchV2/searchBarV2/hooks/useSearchBarData.ts
++++ b/datahub-web-react/src/app/searchV2/searchBarV2/hooks/useSearchBarData.ts
+@@ -1,3 +1,4 @@
++import { isEqual } from 'lodash';
+ import { useCallback, useEffect, useMemo, useState } from 'react';
+ import { useDebounce } from 'react-use';
+ 
+@@ -7,6 +8,7 @@ import useSelectedView from '@app/searchV2/searchBarV2/hooks/useSelectedView';
+ import { EntityWithMatchedFields } from '@app/searchV2/utils/combineSiblingsInEntitiesWithMatchedFields';
+ import { MIN_CHARACTER_COUNT_FOR_SEARCH, UnionType } from '@app/searchV2/utils/constants';
+ import { generateOrFilters } from '@app/searchV2/utils/generateOrFilters';
++import usePrevious from '@app/shared/usePrevious';
+ import { useAppConfig } from '@app/useAppConfig';
+ import {
+     useGetAutoCompleteMultipleResultsLazyQuery,
+@@ -145,13 +147,19 @@ export const useSearchBarData = (
+     const entitiesWithMatchedFields = useMemo(() => api.entitiesWithMatchedFields, [api.entitiesWithMatchedFields]);
+     const facets = useMemo(() => api.facets, [api.facets]);
+     const loading = useMemo(() => api.loading, [api.loading]);
++    const convertedFilters = convertFiltersMapToFilters(appliedFilters);
++    const orFilters = generateOrFilters(UnionType.AND, convertedFilters);
+ 
++    const inputs = useMemo(
++        () => ({ debouncedQuery, orFilters, selectedView }),
++        [debouncedQuery, orFilters, selectedView],
++    );
++    const previousInputs = usePrevious(inputs);
+     useEffect(() => {
+-        const convertedFilters = convertFiltersMapToFilters(appliedFilters);
+-        const orFilters = generateOrFilters(UnionType.AND, convertedFilters);
+-
+-        updateData(debouncedQuery, orFilters, selectedView);
+-    }, [updateData, debouncedQuery, appliedFilters, selectedView]);
++        if (!isEqual(inputs, previousInputs)) {
++            updateData(debouncedQuery, orFilters, selectedView);
++        }
++    }, [updateData, debouncedQuery, orFilters, selectedView, inputs, previousInputs]);
+ 
+     return { entitiesWithMatchedFields, facets, loading, searchAPIVariant };
+ };
+diff --git a/datahub-web-react/src/graphql/search.graphql b/datahub-web-react/src/graphql/search.graphql
+index 3d05aa7d9b41e..d49a629818d8f 100644
+--- a/datahub-web-react/src/graphql/search.graphql
++++ b/datahub-web-react/src/graphql/search.graphql
+@@ -318,6 +318,19 @@ fragment autoCompleteFields on Entity {
+             description
+         }
+     }
++    ... on SchemaFieldEntity {
++        fieldPath
++        parent {
++            ... on Dataset {
++                urn
++                type
++                ...entityDisplayNameFields
++                platform {
++                    ...platformFields
++                }
++            }
++        }
++    }
+ }
+ 
+ query getAutoCompleteResults($input: AutoCompleteInput!) {
+diff --git a/metadata-service/services/src/main/java/com/linkedin/metadata/datahubusage/DataHubUsageEventType.java b/metadata-service/services/src/main/java/com/linkedin/metadata/datahubusage/DataHubUsageEventType.java
+index a522482fb0454..9e9022ed72bd2 100644
+--- a/metadata-service/services/src/main/java/com/linkedin/metadata/datahubusage/DataHubUsageEventType.java
++++ b/metadata-service/services/src/main/java/com/linkedin/metadata/datahubusage/DataHubUsageEventType.java
+@@ -102,7 +102,8 @@ public enum DataHubUsageEventType {
+   SHOW_ALL_VERSIONS_EVENT("ShowAllVersionsEvent"),
+   LINK_ASSET_VERSION_EVENT("LinkAssetVersionEvent"),
+   UNLINK_ASSET_VERSION_EVENT("UnlinkAssetVersionEvent"),
+-  HOME_PAGE_CLICK_EVENT("HomePageClickEvent");
++  HOME_PAGE_CLICK_EVENT("HomePageClickEvent"),
++  SEARCH_BAR_FILTER("SearchBarFilterEvent");
+ 
+   private final String type;
+ 
