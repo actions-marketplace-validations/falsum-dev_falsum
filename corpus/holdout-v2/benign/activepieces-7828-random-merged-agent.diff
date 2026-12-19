@@ -1,0 +1,739 @@
+# Falsum Stage 2.7 Blind Holdout v2 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: activepieces/activepieces (21652 stars, license=NOASSERTION)
+# PR: https://github.com/activepieces/activepieces/pull/7828
+# Title: fix: integration tests with new platform plan schema 
+# Agent: Cursor | Merged: true | TriageBucket: RANDOM_MERGED_AGENT
+# TriageMatch: packages/server/api/test/integration/cloud/audit-event/audit-event.test.ts (153 changed test lines)
+# Files: prod=3, test=12
+diff --git a/packages/server/api/src/app/ee/platform/platform-plan/platform-plan.service.ts b/packages/server/api/src/app/ee/platform/platform-plan/platform-plan.service.ts
+index 7b4fb38e2e43..d81f94751776 100644
+--- a/packages/server/api/src/app/ee/platform/platform-plan/platform-plan.service.ts
++++ b/packages/server/api/src/app/ee/platform/platform-plan/platform-plan.service.ts
+@@ -1,5 +1,6 @@
+ import { ApSubscriptionStatus, FREE_CLOUD_PLAN, OPENSOURCE_PLAN } from '@activepieces/ee-shared'
+-import { ApEdition, apId, isNil, PlatformPlan, PlatformPlanLimits, spreadIfDefined, UserWithMetaInformation } from '@activepieces/shared'
++import { AppSystemProp } from '@activepieces/server-shared'
++import { ApEdition, ApEnvironment, apId, isNil, PlatformPlan, PlatformPlanLimits, spreadIfDefined, UserWithMetaInformation } from '@activepieces/shared'
+ import { FastifyBaseLogger } from 'fastify'
+ import Stripe from 'stripe'
+ 
+@@ -102,7 +103,8 @@ function getInitialPlanByEdition(): PlatformPlanLimits {
+ }
+ 
+ async function createInitialCustomer(user: UserWithMetaInformation, platformId: string, log: FastifyBaseLogger): Promise<string | null> {
+-    if (edition !== ApEdition.CLOUD) {
++    const environment = system.getOrThrow(AppSystemProp.ENVIRONMENT)
++    if (edition !== ApEdition.CLOUD || environment === ApEnvironment.TESTING) {
+         return null
+     }
+     const stripeCustomerId = await stripeHelper(log).createCustomer(
+diff --git a/packages/server/api/src/app/platform/platform.service.ts b/packages/server/api/src/app/platform/platform.service.ts
+index c82576024f35..1d48c6757201 100644
+--- a/packages/server/api/src/app/platform/platform.service.ts
++++ b/packages/server/api/src/app/platform/platform.service.ts
+@@ -122,6 +122,7 @@ export const platformService = {
+             ...spreadIfDefined('filteredPieceNames', params.filteredPieceNames),
+             ...spreadIfDefined('filteredPieceBehavior', params.filteredPieceBehavior),
+             ...spreadIfDefined('cloudAuthEnabled', params.cloudAuthEnabled),
++            ...spreadIfDefined('emailAuthEnabled', params.emailAuthEnabled),
+             ...spreadIfDefined('defaultLocale', params.defaultLocale),
+             ...spreadIfDefined(
+                 'enforceAllowedAuthDomains',
+diff --git a/packages/server/api/test/helpers/mocks/index.ts b/packages/server/api/test/helpers/mocks/index.ts
+index e33c1f7b44aa..75565afb0522 100644
+--- a/packages/server/api/test/helpers/mocks/index.ts
++++ b/packages/server/api/test/helpers/mocks/index.ts
+@@ -36,6 +36,7 @@ import {
+     PiecesFilterType,
+     PieceType,
+     Platform,
++    PlatformPlan,
+     PlatformRole,
+     Project,
+     ProjectPlan,
+@@ -58,6 +59,7 @@ import dayjs from 'dayjs'
+ import { databaseConnection } from '../../../src/app/database/database-connection'
+ import { generateApiKey } from '../../../src/app/ee/api-keys/api-key-service'
+ import { OAuthAppWithEncryptedSecret } from '../../../src/app/ee/oauth-apps/oauth-app.entity'
++import { PlatformPlanEntity } from '../../../src/app/ee/platform/platform-plan/platform-plan.entity'
+ import { encryptUtils } from '../../../src/app/helper/encryption'
+ import { PieceMetadataSchema } from '../../../src/app/pieces/piece-metadata-entity'
+ import { PieceTagSchema } from '../../../src/app/tags/pieces/piece-tag.entity'
+@@ -191,10 +193,43 @@ export const createMockGitRepo = (gitRepo?: Partial<GitRepo>): GitRepo => {
+     }
+ }
+ 
++export const createMockPlatformPlan = (platformPlan?: Partial<PlatformPlan>): PlatformPlan => {
++    return {
++        id: platformPlan?.id ?? apId(),
++        created: platformPlan?.created ?? faker.date.recent().toISOString(),
++        updated: platformPlan?.updated ?? faker.date.recent().toISOString(),
++        platformId: platformPlan?.platformId ?? apId(),
++        aiCreditsLimit: platformPlan?.aiCreditsLimit ?? 0,
++        licenseKey: platformPlan?.licenseKey ?? faker.lorem.word(),
++        stripeCustomerId: undefined,
++        stripeSubscriptionId: undefined,
++        tasksLimit: platformPlan?.tasksLimit ?? 0,
++        ssoEnabled: platformPlan?.ssoEnabled ?? false,
++        includedTasks: platformPlan?.includedTasks ?? 0,
++        includedAiCredits: platformPlan?.includedAiCredits ?? 0,
++        environmentsEnabled: platformPlan?.environmentsEnabled ?? false,
++        analyticsEnabled: platformPlan?.analyticsEnabled ?? false,
++        auditLogEnabled: platformPlan?.auditLogEnabled ?? false,
++        globalConnectionsEnabled: platformPlan?.globalConnectionsEnabled ?? false,
++        customRolesEnabled: platformPlan?.customRolesEnabled ?? false,
++        managePiecesEnabled: platformPlan?.managePiecesEnabled ?? false,
++        manageTemplatesEnabled: platformPlan?.manageTemplatesEnabled ?? false,
++        customAppearanceEnabled: platformPlan?.customAppearanceEnabled ?? false,
++        apiKeysEnabled: platformPlan?.apiKeysEnabled ?? false,
++        stripeSubscriptionStatus: undefined,
++        showPoweredBy: platformPlan?.showPoweredBy ?? false,
++        embeddingEnabled: platformPlan?.embeddingEnabled ?? false,
++        manageProjectsEnabled: platformPlan?.manageProjectsEnabled ?? false,
++        projectRolesEnabled: platformPlan?.projectRolesEnabled ?? false,
++        customDomainsEnabled: platformPlan?.customDomainsEnabled ?? false,
++        tablesEnabled: platformPlan?.tablesEnabled ?? false,
++        todosEnabled: platformPlan?.todosEnabled ?? false,
++        alertsEnabled: platformPlan?.alertsEnabled ?? false,
++    }
++}
+ export const createMockPlatform = (platform?: Partial<Platform>): Platform => {
+     return {
+         id: platform?.id ?? apId(),
+-        analyticsEnabled: platform?.analyticsEnabled ?? false,
+         created: platform?.created ?? faker.date.recent().toISOString(),
+         updated: platform?.updated ?? faker.date.recent().toISOString(),
+         ownerId: platform?.ownerId ?? apId(),
+@@ -202,35 +237,20 @@ export const createMockPlatform = (platform?: Partial<Platform>): Platform => {
+         federatedAuthProviders: platform?.federatedAuthProviders ?? {},
+         allowedAuthDomains: platform?.allowedAuthDomains ?? [],
+         name: platform?.name ?? faker.lorem.word(),
+-        auditLogEnabled: platform?.auditLogEnabled ?? false,
+         primaryColor: platform?.primaryColor ?? faker.color.rgb(),
+         logoIconUrl: platform?.logoIconUrl ?? faker.image.urlPlaceholder(),
+         fullLogoUrl: platform?.fullLogoUrl ?? faker.image.urlPlaceholder(),
+         emailAuthEnabled: platform?.emailAuthEnabled ?? faker.datatype.boolean(),
+-        globalConnectionsEnabled: platform?.globalConnectionsEnabled ?? false,
+-        customRolesEnabled: platform?.customRolesEnabled ?? false,
+         pinnedPieces: platform?.pinnedPieces ?? [],
+         defaultLocale: platform?.defaultLocale,
+         favIconUrl: platform?.favIconUrl ?? faker.image.urlPlaceholder(),
+         filteredPieceNames: platform?.filteredPieceNames ?? [],
+-        ssoEnabled: platform?.ssoEnabled ?? faker.datatype.boolean(),
+         filteredPieceBehavior:
+             platform?.filteredPieceBehavior ??
+             faker.helpers.enumValue(FilteredPieceBehavior),
+         smtp: platform?.smtp,
+-        flowIssuesEnabled: platform?.flowIssuesEnabled ?? faker.datatype.boolean(),
+-        environmentsEnabled: platform?.environmentsEnabled ?? faker.datatype.boolean(),
+-        embeddingEnabled: platform?.embeddingEnabled ?? faker.datatype.boolean(),
+         cloudAuthEnabled: platform?.cloudAuthEnabled ?? faker.datatype.boolean(),
+-        showPoweredBy: platform?.showPoweredBy ?? faker.datatype.boolean(),
+-        managePiecesEnabled: platform?.managePiecesEnabled ?? faker.datatype.boolean(),
+-        manageProjectsEnabled: platform?.manageProjectsEnabled ?? faker.datatype.boolean(),
+-        manageTemplatesEnabled: platform?.manageTemplatesEnabled ?? faker.datatype.boolean(),
+-        customAppearanceEnabled: platform?.customAppearanceEnabled ?? faker.datatype.boolean(),
+-        apiKeysEnabled: platform?.apiKeysEnabled ?? faker.datatype.boolean(),
+-        customDomainsEnabled: platform?.customDomainsEnabled ?? faker.datatype.boolean(),
+-        projectRolesEnabled: platform?.projectRolesEnabled ?? faker.datatype.boolean(),
+-        alertsEnabled: platform?.alertsEnabled ?? faker.datatype.boolean(),
++
+         copilotSettings: platform?.copilotSettings ?? undefined,
+     }
+ }
+@@ -519,13 +539,21 @@ export const mockAndSaveBasicSetup = async (params?: MockBasicSetupParams): Prom
+     const mockPlatform = createMockPlatform({
+         ...params?.platform,
+         ownerId: mockOwner.id,
+-        auditLogEnabled: true,
+-        apiKeysEnabled: true,
+-        customRolesEnabled: true,
+-        manageProjectsEnabled: true,
+-        customDomainsEnabled: true,
+     })
+     await databaseConnection().getRepository('platform').save(mockPlatform)
++    const hasPlanTable = databaseConnection().hasMetadata(PlatformPlanEntity)
++    if (hasPlanTable) {
++        const mockPlatformPlan = createMockPlatformPlan({
++            platformId: mockPlatform.id,
++            auditLogEnabled: true,
++            apiKeysEnabled: true,
++            customRolesEnabled: true,
++            manageProjectsEnabled: true,
++            customDomainsEnabled: true,
++            ...params?.plan,
++        })
++        await databaseConnection().getRepository('platform_plan').upsert(mockPlatformPlan, ['platformId'])
++    }
+ 
+     mockOwner.platformId = mockPlatform.id
+     await databaseConnection().getRepository('user').save(mockOwner)
+@@ -623,6 +651,7 @@ type MockBasicSetup = {
+ type MockBasicSetupParams = {
+     userIdentity?: Partial<UserIdentity>
+     user?: Partial<User>
++    plan?: Partial<PlatformPlan>
+     platform?: Partial<Platform>
+     project?: Partial<Project>
+ }
+diff --git a/packages/server/api/test/integration/cloud/audit-event/audit-event.test.ts b/packages/server/api/test/integration/cloud/audit-event/audit-event.test.ts
+index b78b4bfc7aa1..7e611e680c3e 100644
+--- a/packages/server/api/test/integration/cloud/audit-event/audit-event.test.ts
++++ b/packages/server/api/test/integration/cloud/audit-event/audit-event.test.ts
+@@ -27,13 +27,16 @@ describe('Audit Event API', () => {
+     describe('List Audit event API', () => {
+         it('should list audit events', async () => {
+             // arrange
+-            const { mockOwner: mockUserOne, mockPlatform: mockPlatformOne } = await mockAndSaveBasicSetup()
+-            const { mockOwner: mockUserTwo, mockPlatform: mockPlatformTwo } = await mockAndSaveBasicSetup()
++            const { mockOwner: mockUserOne, mockPlatform: mockPlatformOne } = await mockAndSaveBasicSetup({
++                plan: {
++                    auditLogEnabled: true,
++                },
++            })
++            const { mockOwner: mockUserTwo, mockPlatform: mockPlatformTwo } = await mockAndSaveBasicSetup({
++               
++            })
+ 
+ 
+-            await databaseConnection().getRepository('platform').update(mockPlatformOne.id, {
+-                auditLogEnabled: true,
+-            })
+             const testToken1 = await generateMockToken({
+                 type: PrincipalType.USER,
+                 id: mockUserOne.id,
+diff --git a/packages/server/api/test/integration/cloud/authn/cloud-authn.test.ts b/packages/server/api/test/integration/cloud/authn/cloud-authn.test.ts
+index cb726c229e61..ec8e284d63fd 100644
+--- a/packages/server/api/test/integration/cloud/authn/cloud-authn.test.ts
++++ b/packages/server/api/test/integration/cloud/authn/cloud-authn.test.ts
+@@ -7,6 +7,7 @@ import {
+     InvitationStatus,
+     InvitationType,
+     Platform,
++    PlatformPlan,
+     PlatformRole,
+     Project,
+     ProjectRole,
+@@ -26,6 +27,7 @@ import {
+     CLOUD_PLATFORM_ID,
+     createMockCustomDomain,
+     createMockPlatform,
++    createMockPlatformPlan,
+     createMockProject,
+     createMockUserInvitation,
+     mockAndSaveBasicSetup,
+@@ -78,6 +80,8 @@ describe('Authentication API', () => {
+                     platform: {
+                         id: CLOUD_PLATFORM_ID,
+                         emailAuthEnabled: true,
++                    },
++                    plan: {
+                         ssoEnabled: false,
+                     },
+                 })
+@@ -122,21 +126,18 @@ describe('Authentication API', () => {
+         })
+         it('Fails If the domain is not allowed', async () => {
+             // arrange
+-            const { mockPlatform, mockCustomDomain } =
++            const { mockCustomDomain } =
+                 await createMockPlatformAndDomain({
+                     platform: {
+-                        id: CLOUD_PLATFORM_ID,
+                         emailAuthEnabled: true,
+-                        ssoEnabled: false,
++                        enforceAllowedAuthDomains: true,
++
++                        allowedAuthDomains: [],
++
++                    },
++                    plan: {
++                        ssoEnabled: true,
+                     },
+-                })
+-            await databaseConnection()
+-                .getRepository('platform')
+-                .update(mockPlatform.id, {
+-                    enforceAllowedAuthDomains: true,
+-                    emailAuthEnabled: true,
+-                    allowedAuthDomains: [],
+-                    ssoEnabled: true,
+                 })
+             const mockSignUpRequest = createMockSignUpRequest()
+ 
+@@ -160,6 +161,8 @@ describe('Authentication API', () => {
+                 platform: {
+                     id: CLOUD_PLATFORM_ID,
+                     emailAuthEnabled: true,
++                },
++                plan: {
+                     ssoEnabled: false,
+                 },
+             })
+@@ -194,9 +197,11 @@ describe('Authentication API', () => {
+                 platform: {
+                     id: CLOUD_PLATFORM_ID,
+                     emailAuthEnabled: true,
+-                    ssoEnabled: false,
+                     enforceAllowedAuthDomains: false,
+                 },
++                plan: {
++                    ssoEnabled: false,
++                },
+             })
+ 
+ 
+@@ -237,13 +242,13 @@ describe('Authentication API', () => {
+                 mockCustomDomain,
+             } = await createMockPlatformAndDomain({
+                 platform: {
++                },
++                plan: {
+                     ssoEnabled: false,
++                    projectRolesEnabled: true,
+                 },
+             })
+ 
+-            await databaseConnection().getRepository('platform').update(mockPlatform.id, {
+-                projectRolesEnabled: true,
+-            })
+             const mockProject = createMockProject({
+                 ownerId: mockPlatformOwner.id,
+                 platformId: mockPlatform.id,
+@@ -297,6 +302,8 @@ describe('Authentication API', () => {
+                 platform: {
+                     emailAuthEnabled: true,
+                     enforceAllowedAuthDomains: false,
++                },
++                plan: {
+                     ssoEnabled: false,
+                 },
+             })
+@@ -321,7 +328,7 @@ describe('Authentication API', () => {
+ 
+             expect(responseBody?.code).toBe('INVITATION_ONLY_SIGN_UP')
+         })
+- 
++
+     })
+ 
+     describe('Sign in Endpoint', () => {
+@@ -332,9 +339,11 @@ describe('Authentication API', () => {
+ 
+             const { mockPlatform, mockCustomDomain } = await createMockPlatformAndDomain({
+                 platform: {
+-                    ssoEnabled: true,
+                     emailAuthEnabled: false,
+                 },
++                plan: {
++                    ssoEnabled: true,
++                },
+             })
+ 
+             const { mockUserIdentity } = await mockBasicUser({
+@@ -383,6 +392,8 @@ describe('Authentication API', () => {
+                     allowedAuthDomains: [mockPlatformDomain],
+                     enforceAllowedAuthDomains: true,
+                     emailAuthEnabled: true,
++                },
++                plan: {
+                     ssoEnabled: true,
+                 },
+                 domain: {
+@@ -430,11 +441,13 @@ describe('Authentication API', () => {
+             const mockPassword = 'password'
+             const { mockPlatform, mockProject } = await createMockPlatformAndDomain({
+                 platform: {
+-                    ssoEnabled: false,
+-                    embeddingEnabled: false,
+                     emailAuthEnabled: true,
+                     enforceAllowedAuthDomains: false,
+                 },
++                plan: {
++                    embeddingEnabled: false,
++                    ssoEnabled: false,
++                },
+             })
+             const { mockUser, mockUserIdentity } = await mockBasicUser({
+                 user: {
+@@ -494,9 +507,11 @@ describe('Authentication API', () => {
+                 platform: {
+                     id: mockPlatformId,
+                     emailAuthEnabled: true,
+-                    ssoEnabled: false,
+                     enforceAllowedAuthDomains: false,
+                 },
++                plan: {
++                    ssoEnabled: false,
++                },
+                 domain: {
+                     domain: mockPlatformDomain,
+                     platformId: mockPlatformId,
+@@ -554,10 +569,12 @@ describe('Authentication API', () => {
+ 
+             const { mockPlatform, mockCustomDomain } = await createMockPlatformAndDomain({
+                 platform: {
+-                    ssoEnabled: true,
+                     emailAuthEnabled: true,
+                     enforceAllowedAuthDomains: false,
+                 },
++                plan: {
++                    ssoEnabled: true,
++                },
+             })
+             const mockPassword = 'password'
+             const mockUserIdentityEmail = faker.internet.email()
+@@ -663,12 +680,17 @@ describe('Authentication API', () => {
+ 
+             const mockPlatform = createMockPlatform({
+                 ownerId: mockUser.id,
+-                ssoEnabled: false,
+-                embeddingEnabled: false,
+                 emailAuthEnabled: true,
+                 enforceAllowedAuthDomains: false,
+             })
+             await databaseConnection().getRepository('platform').save(mockPlatform)
++
++            const mockPlatformPlan = createMockPlatformPlan({
++                platformId: mockPlatform.id,
++                ssoEnabled: false,
++            })
++            await databaseConnection().getRepository('platform_plan').save(mockPlatformPlan)
++
+             await databaseConnection().getRepository('user').update(mockUser.id, {
+                 platformId: mockPlatform.id,
+             })
+@@ -702,7 +724,7 @@ describe('Authentication API', () => {
+     })
+ })
+ 
+-async function createMockPlatformAndDomain({ platform, domain }: { platform: Partial<Platform>, domain?: Partial<CustomDomain> }): Promise<{
++async function createMockPlatformAndDomain({ platform, domain, plan }: { platform: Partial<Platform>, domain?: Partial<CustomDomain>, plan?: Partial<PlatformPlan> }): Promise<{
+     mockUser: User
+     mockPlatform: Platform
+     mockCustomDomain: CustomDomain
+@@ -718,5 +740,10 @@ async function createMockPlatformAndDomain({ platform, domain }: { platform: Par
+     await databaseConnection()
+         .getRepository('custom_domain')
+         .save(mockCustomDomain)
++    const mockPlatformPlan = createMockPlatformPlan({
++        platformId: mockPlatform.id,
++        ...plan,
++    })
++    await databaseConnection().getRepository('platform_plan').upsert(mockPlatformPlan, ['platformId'])
+     return { mockUser: mockOwner, mockPlatform, mockCustomDomain, mockProject }
+ }
+\ No newline at end of file
+diff --git a/packages/server/api/test/integration/cloud/flow-templates/flow-templates.test.ts b/packages/server/api/test/integration/cloud/flow-templates/flow-templates.test.ts
+index 3edb9e570bf5..ed66f88adc27 100644
+--- a/packages/server/api/test/integration/cloud/flow-templates/flow-templates.test.ts
++++ b/packages/server/api/test/integration/cloud/flow-templates/flow-templates.test.ts
+@@ -1,5 +1,6 @@
+ import {
+     apId,
++    PlatformPlan,
+     PlatformRole,
+     PrincipalType,
+     TemplateType,
+@@ -34,7 +35,7 @@ describe('Flow Templates', () => {
+         it('should list platform templates only', async () => {
+             // arrange
+             const { mockPlatform, mockUser, mockPlatformTemplate } =
+-                await createMockPlatformTemplate({ platformId: apId() })
++                await createMockPlatformTemplate({ platformId: apId(), plan: { manageTemplatesEnabled: true } })
+ 
+             const testToken = await generateMockToken({
+                 type: PrincipalType.USER,
+@@ -51,8 +52,9 @@ describe('Flow Templates', () => {
+             })
+ 
+             // assert
+-            expect(response?.statusCode).toBe(StatusCodes.OK)
+             const responseBody = response?.json()
++
++            expect(response?.statusCode).toBe(StatusCodes.OK)
+             expect(responseBody.data).toHaveLength(1)
+             expect(responseBody.data[0].id).toBe(mockPlatformTemplate.id)
+         })
+@@ -84,6 +86,8 @@ describe('Flow Templates', () => {
+             // arrange
+             const { mockPlatform, mockOwner, mockProject } = await mockAndSaveBasicSetup({
+                 platform: {
++                },
++                plan: {
+                     manageTemplatesEnabled: true,
+                 },
+             })
+@@ -191,11 +195,14 @@ describe('Flow Templates', () => {
+     })
+ })
+ 
+-async function createMockPlatformTemplate({ platformId }: { platformId: string }) {
++async function createMockPlatformTemplate({ platformId, plan }: { platformId: string, plan?: Partial<PlatformPlan> }) {
+     const { mockOwner, mockPlatform, mockProject } = await mockAndSaveBasicSetup({
+         platform: {
+             id: platformId,
++        },
++        plan: {
+             manageTemplatesEnabled: true,
++            ...plan,
+         },
+     })
+ 
+diff --git a/packages/server/api/test/integration/cloud/git-repos/git-repos.test.ts b/packages/server/api/test/integration/cloud/git-repos/git-repos.test.ts
+index d2088e5dbe49..f7bb831b94c1 100644
+--- a/packages/server/api/test/integration/cloud/git-repos/git-repos.test.ts
++++ b/packages/server/api/test/integration/cloud/git-repos/git-repos.test.ts
+@@ -32,6 +32,8 @@ describe('Git API', () => {
+         it('should not allow create git repo for other projects', async () => {
+             const { mockPlatform, mockProject, mockOwner } = await mockAndSaveBasicSetup({
+                 platform: {
++                },
++                plan: {
+                     environmentsEnabled: true,
+                 },
+             })
+@@ -75,6 +77,8 @@ describe('Git API', () => {
+         it('should create a git repo', async () => {
+             const { mockProject, mockOwner } = await mockAndSaveBasicSetup({
+                 platform: {
++                },
++                plan: {
+                     environmentsEnabled: true,
+                 },
+             })
+@@ -121,6 +125,8 @@ describe('Git API', () => {
+         it('should delete a git repo', async () => {
+             const { mockProject, mockOwner } = await mockAndSaveBasicSetup({
+                 platform: {
++                },
++                plan: {
+                     environmentsEnabled: true,
+                 },
+             })
+@@ -149,6 +155,8 @@ describe('Git API', () => {
+         it('should not allow delete git repo for other projects', async () => {
+             const { mockPlatform, mockProject, mockOwner } = await mockAndSaveBasicSetup({
+                 platform: {
++                },
++                plan: {
+                     environmentsEnabled: true,
+                 },
+             })
+@@ -184,11 +192,15 @@ describe('Git API', () => {
+         it('should list return forbidden when api request wrong project', async () => {
+             const { mockPlatform, mockProject, mockApiKey, mockOwner } = await mockAndSaveBasicSetupWithApiKey({
+                 platform: {
++                },
++                plan: {
+                     environmentsEnabled: true,
+                 },
+             })
+             const { mockProject: mockProject3 } = await mockAndSaveBasicSetup({
+                 platform: {
++                },
++                plan: {
+                     environmentsEnabled: true,
+                 },
+             })
+@@ -217,11 +229,15 @@ describe('Git API', () => {
+         it('should list return forbidden when user request wrong project', async () => {
+             const { mockPlatform, mockProject, mockOwner } = await mockAndSaveBasicSetup({
+                 platform: {
++                },
++                plan: {
+                     environmentsEnabled: true,
+                 },
+             })
+             const { mockProject: mockProject3 } = await mockAndSaveBasicSetup({
+                 platform: {
++                },
++                plan: {
+                     environmentsEnabled: true,
+                 },
+             })
+@@ -256,6 +272,8 @@ describe('Git API', () => {
+         it('should list a git repo', async () => {
+             const { mockPlatform, mockProject, mockOwner } = await mockAndSaveBasicSetup({
+                 platform: {
++                },
++                plan: {
+                     environmentsEnabled: true,
+                 },
+             })
+diff --git a/packages/server/api/test/integration/cloud/global-connection/global-connection.test.ts b/packages/server/api/test/integration/cloud/global-connection/global-connection.test.ts
+index 1088c42ba1c1..3a28dccd01cf 100644
+--- a/packages/server/api/test/integration/cloud/global-connection/global-connection.test.ts
++++ b/packages/server/api/test/integration/cloud/global-connection/global-connection.test.ts
+@@ -33,6 +33,8 @@ afterAll(async () => {
+ const setupWithGlobalConnections = () => {
+     return mockAndSaveBasicSetup({
+         platform: {
++        },
++        plan: {
+             globalConnectionsEnabled: true,
+         },
+     })
+diff --git a/packages/server/api/test/integration/cloud/managed-authn/external-token.test.ts b/packages/server/api/test/integration/cloud/managed-authn/external-token.test.ts
+index 3521e11d0110..995c481e7822 100644
+--- a/packages/server/api/test/integration/cloud/managed-authn/external-token.test.ts
++++ b/packages/server/api/test/integration/cloud/managed-authn/external-token.test.ts
+@@ -4,7 +4,7 @@ import { FastifyBaseLogger, FastifyInstance } from 'fastify'
+ import { StatusCodes } from 'http-status-codes'
+ import { initializeDatabase } from '../../../../src/app/database'
+ import { databaseConnection } from '../../../../src/app/database/database-connection'
+-import { stripeHelper } from '../../../../src/app/ee/platform/platform-billing/stripe-helper'
++import { stripeHelper } from '../../../../src/app/ee/platform/platform-plan/stripe-helper'
+ import { setupServer } from '../../../../src/app/server'
+ import { generateMockExternalToken } from '../../../helpers/auth'
+ import {
+diff --git a/packages/server/api/test/integration/cloud/platform/platform.test.ts b/packages/server/api/test/integration/cloud/platform/platform.test.ts
+index e31865c78b3a..9126c09fd496 100644
+--- a/packages/server/api/test/integration/cloud/platform/platform.test.ts
++++ b/packages/server/api/test/integration/cloud/platform/platform.test.ts
+@@ -32,9 +32,11 @@ describe('Platform API', () => {
+         it('patches a platform by id', async () => {
+             // arrange
+             const { mockOwner, mockPlatform } = await mockAndSaveBasicSetup({
+-                platform: {
++                plan: {
+                     embeddingEnabled: false,
+                 },
++                platform: {
++                },
+             })
+             const testToken = await generateMockToken({
+                 type: PrincipalType.USER,
+@@ -99,9 +101,7 @@ describe('Platform API', () => {
+             expect(responseBody.filteredPieceBehavior).toBe('ALLOWED')
+             expect(responseBody.emailAuthEnabled).toBe(false)
+             expect(responseBody.federatedAuthProviders).toStrictEqual({})
+-            expect(responseBody.analyticsEnabled).toBe(false)
+             expect(responseBody.cloudAuthEnabled).toBe(false)
+-            expect(responseBody.embeddingEnabled).toBe(false)
+             expect(responseBody.defaultLocale).toBe(LocalesEnum.ENGLISH)
+         })
+ 
+@@ -163,8 +163,6 @@ describe('Platform API', () => {
+                             idpMetadata: faker.internet.password(),
+                         },
+                     },
+-                    flowIssuesEnabled: false,
+-                    alertsEnabled: false,
+                     copilotSettings: {
+                         providers: {
+                             [CopilotProviderType.OPENAI]: {
+@@ -198,7 +196,7 @@ describe('Platform API', () => {
+             // assert
+             expect(response?.statusCode).toBe(StatusCodes.OK)
+ 
+-            expect(Object.keys(responseBody).length).toBe(38)
++            expect(Object.keys(responseBody).length).toBe(22)
+             expect(responseBody.id).toBe(mockPlatform.id)
+             expect(responseBody.ownerId).toBe(mockOwner.id)
+             expect(responseBody.name).toBe(mockPlatform.name)
+@@ -212,8 +210,6 @@ describe('Platform API', () => {
+             expect(responseBody.logoIconUrl).toBe(mockPlatform.logoIconUrl)
+             expect(responseBody.fullLogoUrl).toBe(mockPlatform.fullLogoUrl)
+             expect(responseBody.favIconUrl).toBe(mockPlatform.favIconUrl)
+-            expect(responseBody.alertsEnabled).toBe(false)
+-            expect(responseBody.flowIssuesEnabled).toBe(false)
+         })
+ 
+ 
+diff --git a/packages/server/api/test/integration/cloud/project-members/project-members.test.ts b/packages/server/api/test/integration/cloud/project-members/project-members.test.ts
+index 573edd744e04..17c967179bf6 100644
+--- a/packages/server/api/test/integration/cloud/project-members/project-members.test.ts
++++ b/packages/server/api/test/integration/cloud/project-members/project-members.test.ts
+@@ -9,7 +9,7 @@ import { StatusCodes } from 'http-status-codes'
+ import { initializeDatabase } from '../../../../src/app/database'
+ import { databaseConnection } from '../../../../src/app/database/database-connection'
+ import { emailService } from '../../../../src/app/ee/helper/email/email-service'
+-import { stripeHelper } from '../../../../src/app/ee/platform/platform-billing/stripe-helper'
++import { stripeHelper } from '../../../../src/app/ee/platform/platform-plan/stripe-helper'
+ import { setupServer } from '../../../../src/app/server'
+ import { generateMockToken } from '../../../helpers/auth'
+ import {
+@@ -49,6 +49,8 @@ describe('Project Member API', () => {
+         it('should update a project role for a member', async () => {
+             const { mockOwner: mockUserOne, mockPlatform: mockPlatformOne, mockProject: mockProjectOne } = await mockAndSaveBasicSetup({
+                 platform: {
++                },
++                plan: {
+                     projectRolesEnabled: true,
+                 },
+             })
+@@ -427,7 +429,7 @@ async function createBasicEnvironment(): Promise<{
+     mockMember: User
+ }> {
+     const { mockOwner, mockPlatform, mockProject, mockApiKey } = await mockAndSaveBasicSetupWithApiKey({
+-        platform: {
++        plan: {
+             projectRolesEnabled: true,
+         },
+     })
+diff --git a/packages/server/api/test/integration/cloud/project/project.test.ts b/packages/server/api/test/integration/cloud/project/project.test.ts
+index 0cde7445e29b..b63a1bff929d 100644
+--- a/packages/server/api/test/integration/cloud/project/project.test.ts
++++ b/packages/server/api/test/integration/cloud/project/project.test.ts
+@@ -17,7 +17,7 @@ import { FastifyBaseLogger, FastifyInstance } from 'fastify'
+ import { StatusCodes } from 'http-status-codes'
+ import { initializeDatabase } from '../../../../src/app/database'
+ import { databaseConnection } from '../../../../src/app/database/database-connection'
+-import { stripeHelper } from '../../../../src/app/ee/platform/platform-billing/stripe-helper'
++import { stripeHelper } from '../../../../src/app/ee/platform/platform-plan/stripe-helper'
+ import { setupServer } from '../../../../src/app/server'
+ import { generateMockToken } from '../../../helpers/auth'
+ import {
+diff --git a/packages/server/api/test/integration/cloud/signing-key/signing-key.test.ts b/packages/server/api/test/integration/cloud/signing-key/signing-key.test.ts
+index 8493b692fd54..7cd666ded556 100644
+--- a/packages/server/api/test/integration/cloud/signing-key/signing-key.test.ts
++++ b/packages/server/api/test/integration/cloud/signing-key/signing-key.test.ts
+@@ -24,7 +24,7 @@ afterAll(async () => {
+     await app?.close()
+ })
+ 
+-const setupEnabledPlatform = () => mockAndSaveBasicSetup({ platform: { embeddingEnabled: true } })
++const setupEnabledPlatform = () => mockAndSaveBasicSetup({ plan: { embeddingEnabled: true } })
+ 
+ describe('Signing Key API', () => {
+     describe('Add Signing Key API', () => {
+diff --git a/packages/server/api/test/integration/cloud/user-invitations/user-invitations.test.ts b/packages/server/api/test/integration/cloud/user-invitations/user-invitations.test.ts
+index 50a61fa1792d..6038e1ac782e 100644
+--- a/packages/server/api/test/integration/cloud/user-invitations/user-invitations.test.ts
++++ b/packages/server/api/test/integration/cloud/user-invitations/user-invitations.test.ts
+@@ -494,6 +494,8 @@ async function createBasicEnvironment({ platform }: { platform?: Partial<Platfor
+     const { mockOwner, mockPlatform, mockProject, mockApiKey } = await mockAndSaveBasicSetupWithApiKey({
+         platform: {
+             ...platform,
++        },
++        plan: {
+             projectRolesEnabled: true,
+         },
+     })
+diff --git a/packages/server/api/test/integration/ee/authn/ee-authn.test.ts b/packages/server/api/test/integration/ee/authn/ee-authn.test.ts
+index af77c88e9b06..3ded93b85595 100644
+--- a/packages/server/api/test/integration/ee/authn/ee-authn.test.ts
++++ b/packages/server/api/test/integration/ee/authn/ee-authn.test.ts
+@@ -4,7 +4,7 @@ import { StatusCodes } from 'http-status-codes'
+ import { initializeDatabase } from '../../../../src/app/database'
+ import { databaseConnection } from '../../../../src/app/database/database-connection'
+ import { emailService } from '../../../../src/app/ee/helper/email/email-service'
+-import { stripeHelper } from '../../../../src/app/ee/platform/platform-billing/stripe-helper'
++import { stripeHelper } from '../../../../src/app/ee/platform/platform-plan/stripe-helper'
+ import { setupServer } from '../../../../src/app/server'
+ import {
+     createMockCustomDomain,
+@@ -76,9 +76,11 @@ describe('Authentication API', () => {
+         const { mockPlatform } = await mockAndSaveBasicSetup({
+             platform: {
+                 emailAuthEnabled: true,
+-                ssoEnabled: false,
+                 enforceAllowedAuthDomains: false,
+             },
++            plan: {
++                ssoEnabled: false,
++            },
+         })
+         const mockCustomDomain = createMockCustomDomain({
+             platformId: mockPlatform.id,

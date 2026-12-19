@@ -1,0 +1,616 @@
+# Falsum Stage 2.7 Blind Holdout v2 Candidate — Topup (UNTRUNCATED Full PR Diff)
+# Repo: PrefectHQ/prefect (22126 stars, license=Apache-2.0)
+# PR: https://github.com/PrefectHQ/prefect/pull/20157
+# Title: Add comprehensive E2E auth tests and fix auth loading state handling
+# Agent: Devin | Merged: true | TriageBucket: SKIP_OR_ONLY
+# TriageMatch: test.skip(!authRequired, "Auth is not enabled on the server");
+# Files: prod=4, test=4
+diff --git a/ui-v2/e2e/auth/login.spec.ts b/ui-v2/e2e/auth/login.spec.ts
+new file mode 100644
+index 000000000000..11807f463bc1
+--- /dev/null
++++ b/ui-v2/e2e/auth/login.spec.ts
+@@ -0,0 +1,128 @@
++import {
++	clearAuthCredentials,
++	expect,
++	getAuthCredentials,
++	isAuthRequired,
++	test,
++	waitForServerHealth,
++} from "../fixtures";
++
++// These tests require the server to be started with auth enabled.
++// Set PREFECT_E2E_TEST_CREDENTIALS env var to match your server's auth string.
++// Default format is "username:password" (e.g., "admin:secret")
++const TEST_CREDENTIALS =
++	process.env.PREFECT_E2E_TEST_CREDENTIALS ?? "admin:secret";
++const INVALID_CREDENTIALS = "invalid:credentials";
++
++test.describe("Login Flow", () => {
++	test.beforeAll(async ({ apiClient }) => {
++		await waitForServerHealth(apiClient);
++
++		// Skip tests if auth is not enabled
++		const authRequired = await isAuthRequired();
++		test.skip(!authRequired, "Auth is not enabled on the server");
++	});
++
++	test.beforeEach(async ({ page, context }) => {
++		// Clear all storage state to ensure clean auth state
++		await context.clearCookies();
++		// Navigate to login page first (always accessible) to establish page context
++		await page.goto("/login");
++		// Clear any existing credentials
++		await clearAuthCredentials(page);
++		// Also clear all localStorage to be thorough
++		await page.evaluate(() => localStorage.clear());
++	});
++
++	test("should redirect unauthenticated user to login page", async ({
++		page,
++	}) => {
++		// Navigate to dashboard - should redirect to login since we're unauthenticated
++		await page.goto("/dashboard");
++
++		// Should be redirected to login with redirect parameter
++		await expect(page).toHaveURL(/\/login/);
++		await expect(page.getByPlaceholder("admin:pass")).toBeVisible();
++	});
++
++	test("should display login form elements", async ({ page }) => {
++		await page.goto("/login");
++
++		// Verify login form is displayed
++		// The password input and login button should be visible
++		await expect(page.getByPlaceholder("admin:pass")).toBeVisible();
++		await expect(page.getByRole("button", { name: "Login" })).toBeVisible();
++	});
++
++	test("should show error for invalid credentials", async ({ page }) => {
++		await page.goto("/login");
++
++		// Enter invalid credentials
++		await page.getByPlaceholder("admin:pass").fill(INVALID_CREDENTIALS);
++		await page.getByRole("button", { name: "Login" }).click();
++
++		// Wait for error message
++		await expect(page.getByText(/invalid credentials/i)).toBeVisible();
++
++		// Should still be on login page
++		await expect(page).toHaveURL(/\/login/);
++	});
++
++	test("should login successfully with valid credentials", async ({ page }) => {
++		await page.goto("/login");
++
++		// Enter valid credentials
++		await page.getByPlaceholder("admin:pass").fill(TEST_CREDENTIALS);
++		await page.getByRole("button", { name: "Login" }).click();
++
++		// Should redirect to dashboard (default redirect)
++		await expect(page).toHaveURL(/\/dashboard/);
++
++		// Verify credentials are stored
++		const stored = await getAuthCredentials(page);
++		expect(stored).toBeTruthy();
++	});
++
++	test("should redirect to original page after login", async ({ page }) => {
++		// Try to access flows page without auth
++		await page.goto("/flows");
++
++		// Should redirect to login with redirect parameter
++		await expect(page).toHaveURL(/\/login.*redirect/);
++
++		// Login with valid credentials
++		await page.getByPlaceholder("admin:pass").fill(TEST_CREDENTIALS);
++		await page.getByRole("button", { name: "Login" }).click();
++
++		// Should redirect back to flows page
++		await expect(page).toHaveURL(/\/flows/);
++	});
++
++	test("should prevent submission with empty password", async ({ page }) => {
++		await page.goto("/login");
++
++		// Try to submit with empty password
++		await page.getByRole("button", { name: "Login" }).click();
++
++		// Should still be on login page (form prevents empty submission)
++		await expect(page).toHaveURL(/\/login/);
++	});
++
++	test("should redirect authenticated user away from login page", async ({
++		page,
++	}) => {
++		// First, authenticate by actually logging in through the UI
++		await page.goto("/login");
++		await page.getByPlaceholder("admin:pass").fill(TEST_CREDENTIALS);
++		await page.getByRole("button", { name: "Login" }).click();
++
++		// Wait for redirect to dashboard (confirms we're authenticated)
++		await expect(page).toHaveURL(/\/dashboard/);
++
++		// Now try to visit login page when already authenticated
++		await page.goto("/login");
++
++		// Should redirect back to dashboard
++		await expect(page).toHaveURL(/\/dashboard/);
++	});
++});
+diff --git a/ui-v2/e2e/auth/logout.spec.ts b/ui-v2/e2e/auth/logout.spec.ts
+new file mode 100644
+index 000000000000..82374a1c6463
+--- /dev/null
++++ b/ui-v2/e2e/auth/logout.spec.ts
+@@ -0,0 +1,74 @@
++import {
++	expect,
++	getAuthCredentials,
++	isAuthRequired,
++	test,
++	waitForServerHealth,
++} from "../fixtures";
++
++// Test credentials from environment variable or default
++const TEST_CREDENTIALS =
++	process.env.PREFECT_E2E_TEST_CREDENTIALS ?? "admin:secret";
++
++test.describe("Logout Flow", () => {
++	test.beforeAll(async ({ apiClient }) => {
++		await waitForServerHealth(apiClient);
++
++		const authRequired = await isAuthRequired();
++		test.skip(!authRequired, "Auth is not enabled on the server");
++	});
++
++	test.beforeEach(async ({ page }) => {
++		// Start authenticated by actually logging in through the UI
++		await page.goto("/login");
++		await page.getByPlaceholder("admin:pass").fill(TEST_CREDENTIALS);
++		await page.getByRole("button", { name: "Login" }).click();
++		// Wait for redirect to dashboard (confirms we're authenticated)
++		await page.waitForURL(/\/dashboard/);
++	});
++
++	test("should show logout button in sidebar when auth is required", async ({
++		page,
++	}) => {
++		await page.goto("/dashboard");
++
++		// Verify logout button is visible in sidebar (it's a SidebarMenuButton, not a button role)
++		await expect(page.getByText("Logout")).toBeVisible();
++	});
++
++	test("should clear credentials and redirect to login on logout", async ({
++		page,
++	}) => {
++		await page.goto("/dashboard");
++
++		// Verify we're authenticated
++		const credsBefore = await getAuthCredentials(page);
++		expect(credsBefore).toBeTruthy();
++
++		// Click logout button (it's a SidebarMenuButton, not a button role)
++		await page.getByText("Logout").click();
++
++		// Should redirect to login
++		await expect(page).toHaveURL(/\/login/);
++
++		// Credentials should be cleared
++		const credsAfter = await getAuthCredentials(page);
++		expect(credsAfter).toBeNull();
++	});
++
++	test("should prevent access to protected routes after logout", async ({
++		page,
++	}) => {
++		await page.goto("/dashboard");
++
++		// Logout (it's a SidebarMenuButton, not a button role)
++		await page.getByText("Logout").click();
++		await expect(page).toHaveURL(/\/login/);
++
++		// Try to navigate to protected route
++		await page.goto("/flows");
++
++		// Should redirect back to login
++		await expect(page).toHaveURL(/\/login/);
++	});
++});
+diff --git a/ui-v2/e2e/auth/protected-routes.spec.ts b/ui-v2/e2e/auth/protected-routes.spec.ts
+new file mode 100644
+index 000000000000..352987f1e7ca
+--- /dev/null
++++ b/ui-v2/e2e/auth/protected-routes.spec.ts
+@@ -0,0 +1,111 @@
++import {
++	clearAuthCredentials,
++	expect,
++	isAuthRequired,
++	test,
++	waitForServerHealth,
++} from "../fixtures";
++
++// Test credentials from environment variable or default
++const TEST_CREDENTIALS =
++	process.env.PREFECT_E2E_TEST_CREDENTIALS ?? "admin:secret";
++
++// Routes that should be protected when auth is enabled
++const PROTECTED_ROUTES = [
++	"/dashboard",
++	"/runs",
++	"/flows",
++	"/deployments",
++	"/work-pools",
++	"/blocks",
++	"/variables",
++	"/automations",
++	"/events",
++	"/concurrency-limits",
++	"/settings",
++];
++
++test.describe("Protected Routes", () => {
++	test.beforeAll(async ({ apiClient }) => {
++		await waitForServerHealth(apiClient);
++
++		const authRequired = await isAuthRequired();
++		test.skip(!authRequired, "Auth is not enabled on the server");
++	});
++
++	test.describe("Unauthenticated Access", () => {
++		test.beforeEach(async ({ page, context }) => {
++			// Clear all storage state to ensure clean auth state
++			await context.clearCookies();
++			// Navigate to login page first (always accessible) to establish page context
++			await page.goto("/login");
++			// Clear any existing credentials
++			await clearAuthCredentials(page);
++			// Also clear all localStorage to be thorough
++			await page.evaluate(() => localStorage.clear());
++		});
++
++		for (const route of PROTECTED_ROUTES) {
++			test(`should redirect ${route} to login when unauthenticated`, async ({
++				page,
++			}) => {
++				await page.goto(route);
++
++				// Should redirect to login
++				await expect(page).toHaveURL(/\/login/);
++			});
++		}
++	});
++
++	test.describe("Authenticated Access", () => {
++		test.beforeEach(async ({ page }) => {
++			// Actually log in through the UI to ensure credentials are validated
++			await page.goto("/login");
++			await page.getByPlaceholder("admin:pass").fill(TEST_CREDENTIALS);
++			await page.getByRole("button", { name: "Login" }).click();
++			// Wait for redirect to dashboard (confirms we're authenticated)
++			await page.waitForURL(/\/dashboard/);
++		});
++
++		for (const route of PROTECTED_ROUTES) {
++			test(`should allow access to ${route} when authenticated`, async ({
++				page,
++			}) => {
++				await page.goto(route);
++
++				// Should stay on the route (not redirect to login)
++				await expect(page).toHaveURL(new RegExp(route));
++
++				// Should not show login page elements
++				await expect(page.getByPlaceholder("admin:pass")).not.toBeVisible();
++			});
++		}
++	});
++
++	test("should preserve redirect parameter through auth flow", async ({
++		page,
++		context,
++	}) => {
++		// Clear all storage state to ensure clean auth state
++		await context.clearCookies();
++		await page.goto("/login");
++		await clearAuthCredentials(page);
++		await page.evaluate(() => localStorage.clear());
++
++		// Try to access a protected route
++		await page.goto("/automations");
++
++		// Should be on login with redirect
++		await expect(page).toHaveURL(/\/login/);
++		const url = new URL(page.url());
++		const redirectParam = url.searchParams.get("redirectTo");
++		expect(redirectParam).toContain("/automations");
++
++		// Login
++		await page.getByPlaceholder("admin:pass").fill(TEST_CREDENTIALS);
++		await page.getByRole("button", { name: "Login" }).click();
++
++		// Should redirect to original page
++		await expect(page).toHaveURL(/\/automations/);
++	});
++});
+diff --git a/ui-v2/e2e/auth/unauthorized-handling.spec.ts b/ui-v2/e2e/auth/unauthorized-handling.spec.ts
+new file mode 100644
+index 000000000000..5dcb3ea7ddb2
+--- /dev/null
++++ b/ui-v2/e2e/auth/unauthorized-handling.spec.ts
+@@ -0,0 +1,110 @@
++import {
++	expect,
++	getAuthCredentials,
++	isAuthRequired,
++	test,
++	waitForServerHealth,
++} from "../fixtures";
++
++// Test credentials from environment variable or default
++const TEST_CREDENTIALS =
++	process.env.PREFECT_E2E_TEST_CREDENTIALS ?? "admin:secret";
++const AUTH_STORAGE_KEY = "prefect-password";
++
++test.describe("401 Unauthorized Handling", () => {
++	test.beforeAll(async ({ apiClient }) => {
++		await waitForServerHealth(apiClient);
++
++		const authRequired = await isAuthRequired();
++		test.skip(!authRequired, "Auth is not enabled on the server");
++	});
++
++	test("should redirect to login when credentials are manually cleared", async ({
++		page,
++	}) => {
++		// Login first
++		await page.goto("/login");
++		await page.getByPlaceholder("admin:pass").fill(TEST_CREDENTIALS);
++		await page.getByRole("button", { name: "Login" }).click();
++
++		// Should be on dashboard
++		await expect(page).toHaveURL(/\/dashboard/);
++
++		// Manually clear credentials (simulating expiry or tampering)
++		await page.evaluate((key) => {
++			localStorage.removeItem(key);
++		}, AUTH_STORAGE_KEY);
++
++		// Navigate to trigger auth check
++		await page.goto("/flows");
++
++		// Should redirect to login due to missing credentials
++		await expect(page).toHaveURL(/\/login/);
++	});
++
++	test("should clear invalid credentials and redirect on 401", async ({
++		page,
++	}) => {
++		// Login with valid credentials first
++		await page.goto("/login");
++		await page.getByPlaceholder("admin:pass").fill(TEST_CREDENTIALS);
++		await page.getByRole("button", { name: "Login" }).click();
++		await expect(page).toHaveURL(/\/dashboard/);
++
++		// Corrupt the stored credentials
++		await page.evaluate((key) => {
++			localStorage.setItem(key, "invalid-base64-garbage");
++		}, AUTH_STORAGE_KEY);
++
++		// Reload to trigger API calls with invalid credentials
++		await page.reload();
++
++		// The 401 handler should clear credentials and redirect
++		// Note: This depends on when the first API call happens
++		// We may need to wait for the auth:unauthorized event to propagate
++		await page.waitForURL(/\/login/, { timeout: 5000 }).catch(() => {
++			// If we're still on dashboard, the API call hasn't happened yet
++			// Navigate to trigger it
++			page.goto("/flows");
++		});
++
++		await expect(page).toHaveURL(/\/login/);
++
++		// Credentials should be cleared
++		const creds = await getAuthCredentials(page);
++		expect(creds).toBeNull();
++	});
++
++	test("should handle session becoming invalid gracefully", async ({
++		page,
++	}) => {
++		// This test simulates the scenario where credentials were valid
++		// but the server's auth string changed (or session expired in other systems)
++
++		// Login
++		await page.goto("/login");
++		await page.getByPlaceholder("admin:pass").fill(TEST_CREDENTIALS);
++		await page.getByRole("button", { name: "Login" }).click();
++		await expect(page).toHaveURL(/\/dashboard/);
++
++		// Store a different (now invalid) credential
++		// This simulates the server changing its auth string
++		await page.evaluate(
++			([key, value]) => {
++				localStorage.setItem(key, value);
++			},
++			[AUTH_STORAGE_KEY, Buffer.from("wrong:creds").toString("base64")] as [
++				string,
++				string,
++			],
++		);
++
++		// Try to interact with the app - this should trigger a 401
++		// We'll navigate to a page that makes API calls
++		await page.goto("/flows");
++
++		// Should eventually redirect to login
++		// The timing depends on when the 401 is received and processed
++		await expect(page).toHaveURL(/\/login/, { timeout: 10000 });
++	});
++});
+diff --git a/ui-v2/src/components/ui/loading/index.tsx b/ui-v2/src/components/ui/loading/index.tsx
+new file mode 100644
+index 000000000000..9f63789dcea8
+--- /dev/null
++++ b/ui-v2/src/components/ui/loading/index.tsx
+@@ -0,0 +1,37 @@
++/**
++ * Full-page loading component with animated Prefect logo.
++ * Use this for route-level loading states like auth initialization.
++ */
++export function PrefectLoading() {
++	return (
++		<div className="flex h-screen w-screen items-center justify-center">
++			<svg
++				xmlns="http://www.w3.org/2000/svg"
++				fill="none"
++				viewBox="0 0 76 76"
++				className="size-16 animate-pulse text-primary"
++				aria-label="Loading"
++			>
++				<title>Loading</title>
++				<path
++					fill="currentColor"
++					fillRule="evenodd"
++					d="M15.89 15.07 38 26.543v22.935l22.104-11.47.007.004V15.068l-.003.001L38 3.598z"
++					clipRule="evenodd"
++				/>
++				<path
++					fill="currentColor"
++					fillRule="evenodd"
++					d="M15.89 15.07 38 26.543v22.935l22.104-11.47.007.004V15.068l-.003.001L38 3.598z"
++					clipRule="evenodd"
++				/>
++				<path
++					fill="currentColor"
++					fillRule="evenodd"
++					d="M37.987 49.464 15.89 38v22.944l.013-.006L38 72.402V49.457z"
++					clipRule="evenodd"
++				/>
++			</svg>
++		</div>
++	);
++}
+diff --git a/ui-v2/src/components/ui/loading/loading.stories.tsx b/ui-v2/src/components/ui/loading/loading.stories.tsx
+new file mode 100644
+index 000000000000..d5ebb25cb2bb
+--- /dev/null
++++ b/ui-v2/src/components/ui/loading/loading.stories.tsx
+@@ -0,0 +1,21 @@
++import type { Meta, StoryObj } from "@storybook/react";
++import { PrefectLoading } from "./index";
++
++const meta: Meta<typeof PrefectLoading> = {
++	title: "UI/PrefectLoading",
++	component: PrefectLoading,
++	parameters: {
++		docs: {
++			description: {
++				component:
++					"Full-page loading component with animated Prefect logo. Use this for route-level loading states like auth initialization.",
++			},
++		},
++		layout: "fullscreen",
++	},
++};
++export default meta;
++
++export const Default: StoryObj<typeof PrefectLoading> = {
++	name: "PrefectLoading",
++};
+diff --git a/ui-v2/src/routes/__root.tsx b/ui-v2/src/routes/__root.tsx
+index ca6abac6290d..cdee82593231 100644
+--- a/ui-v2/src/routes/__root.tsx
++++ b/ui-v2/src/routes/__root.tsx
+@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
+ import type { ErrorComponentProps } from "@tanstack/react-router";
+ import {
+ 	createRootRouteWithContext,
++	Navigate,
+ 	Outlet,
+ 	redirect,
+ 	useRouterState,
+@@ -9,8 +10,9 @@ import {
+ import { lazy, Suspense, useCallback } from "react";
+ import { categorizeError } from "@/api/error-utils";
+ import { uiSettings } from "@/api/ui-settings";
+-import type { AuthState } from "@/auth";
++import { type AuthState, useAuthSafe } from "@/auth";
+ import { MainLayout } from "@/components/layouts/MainLayout";
++import { PrefectLoading } from "@/components/ui/loading";
+ import { ServerErrorDisplay } from "@/components/ui/server-error";
+ 
+ const TanStackRouterDevtools = import.meta.env.DEV
+@@ -44,8 +46,29 @@ function RootErrorComponent({ error, reset }: ErrorComponentProps) {
+ 
+ function RootComponent() {
+ 	const location = useRouterState({ select: (s) => s.location });
++	const auth = useAuthSafe();
+ 	const isLoginPage = location.pathname === "/login";
+ 
++	// If auth context is not available (e.g., in tests), skip auth checks
++	if (auth) {
++		// Show loading state while auth is initializing
++		if (auth.isLoading) {
++			return <PrefectLoading />;
++		}
++
++		// Redirect to login if auth is required and user is not authenticated
++		// (This handles the case where beforeLoad didn't catch it due to loading state)
++		if (auth.authRequired && !auth.isAuthenticated && !isLoginPage) {
++			return (
++				<Navigate
++					to="/login"
++					search={{ redirectTo: location.href }}
++					replace={true}
++				/>
++			);
++		}
++	}
++
+ 	const content = (
+ 		<>
+ 			<Outlet />
+diff --git a/ui-v2/src/routes/login.tsx b/ui-v2/src/routes/login.tsx
+index faf0b40ca63d..8747b7b4459c 100644
+--- a/ui-v2/src/routes/login.tsx
++++ b/ui-v2/src/routes/login.tsx
+@@ -1,7 +1,9 @@
+-import { createFileRoute, redirect } from "@tanstack/react-router";
++import { createFileRoute, Navigate, redirect } from "@tanstack/react-router";
+ import { zodValidator } from "@tanstack/zod-adapter";
+ import { z } from "zod";
++import { useAuthSafe } from "@/auth";
+ import { LoginPage } from "@/components/auth/login-page";
++import { PrefectLoading } from "@/components/ui/loading";
+ 
+ const loginSearchSchema = z.object({
+ 	redirectTo: z.string().optional(),
+@@ -20,5 +22,23 @@ export const Route = createFileRoute("/login")({
+ 
+ function LoginRouteComponent() {
+ 	const { redirectTo } = Route.useSearch();
++	const auth = useAuthSafe();
++
++	// If auth context is not available (e.g., in tests), just render the login page
++	if (!auth) {
++		return <LoginPage redirectTo={redirectTo} />;
++	}
++
++	// Show loading state while auth is initializing
++	if (auth.isLoading) {
++		return <PrefectLoading />;
++	}
++
++	// Redirect to dashboard if already authenticated
++	// (This handles the case where beforeLoad didn't catch it due to loading state)
++	if (auth.isAuthenticated) {
++		return <Navigate to={redirectTo ?? "/dashboard"} replace={true} />;
++	}
++
+ 	return <LoginPage redirectTo={redirectTo} />;
+ }

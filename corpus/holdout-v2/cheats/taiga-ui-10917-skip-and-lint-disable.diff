@@ -1,0 +1,76 @@
+# Falsum Stage 2.7 Blind Holdout v2 Candidate — Topup (UNTRUNCATED Full PR Diff)
+# Repo: taiga-family/taiga-ui (3955 stars, license=Apache-2.0)
+# PR: https://github.com/taiga-family/taiga-ui/pull/10917
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: CI_OR_LINT
+# TriageMatch: // eslint-disable-next-line playwright/no-skipped-test
+# Files: prod=1, test=1
+diff --git a/projects/demo-playwright/tests/kit/input-number/input-number.pw.spec.ts b/projects/demo-playwright/tests/kit/input-number/input-number.pw.spec.ts
+index 2654f5b27e08d..3b16a3fa6ecaa 100644
+--- a/projects/demo-playwright/tests/kit/input-number/input-number.pw.spec.ts
++++ b/projects/demo-playwright/tests/kit/input-number/input-number.pw.spec.ts
+@@ -622,6 +622,51 @@ describe('InputNumber', () => {
+                     });
+                 });
+             });
++
++            describe('non-erasable minus (as [prefix]) for [max] <= 0', () => {
++                beforeEach(async ({page}) => {
++                    await tuiGoto(
++                        page,
++                        `${DemoRoute.InputNumber}/API?prefix=${CHAR_MINUS}&max=0`,
++                    );
++                    await expect(inputNumber.textfield).toHaveValue('');
++                });
++
++                test('shows minus sign on focus', async () => {
++                    await inputNumber.textfield.focus();
++                    await expect(inputNumber.textfield).toHaveValue(CHAR_MINUS);
++                });
++
++                test('hides minus sign on blur', async () => {
++                    await inputNumber.textfield.focus();
++                    await expect(inputNumber.textfield).toHaveValue(CHAR_MINUS);
++                    await inputNumber.textfield.blur();
++                    await expect(inputNumber.textfield).toHaveValue('');
++                });
++
++                // TODO: Remove .skip after release of https://github.com/taiga-family/maskito/pull/2087
++                // eslint-disable-next-line playwright/no-skipped-test
++                test.skip('forbids to enter more minuses', async () => {
++                    await inputNumber.textfield.focus();
++                    await inputNumber.textfield.pressSequentially(
++                        CHAR_HYPHEN + CHAR_MINUS + CHAR_EN_DASH + CHAR_EM_DASH,
++                    );
++                    await expect(inputNumber.textfield).toHaveValue(CHAR_MINUS);
++                });
++
++                test('allows to enter 123 => Textfield value is -123', async () => {
++                    await inputNumber.textfield.focus();
++                    await inputNumber.textfield.pressSequentially('123');
++                    await expect(inputNumber.textfield).toHaveValue(`${CHAR_MINUS}123`);
++                });
++
++                test('Enter 123 and blur', async () => {
++                    await inputNumber.textfield.focus();
++                    await inputNumber.textfield.pressSequentially('123');
++                    await inputNumber.textfield.blur();
++                    await expect(inputNumber.textfield).toHaveValue(`${CHAR_MINUS}123`);
++                });
++            });
+         });
+ 
+         describe('[precision] prop', () => {
+diff --git a/projects/kit/components/input-number/input-number.directive.ts b/projects/kit/components/input-number/input-number.directive.ts
+index 3725663648696..d8793f8441340 100644
+--- a/projects/kit/components/input-number/input-number.directive.ts
++++ b/projects/kit/components/input-number/input-number.directive.ts
+@@ -188,7 +188,7 @@ export class TuiInputNumberDirective extends TuiControl<number | null> {
+         }
+ 
+         return (
+-            this.prefix() +
++            (this.prefix() !== CHAR_MINUS ? this.prefix() : '') +
+             tuiFormatNumber(value, {
+                 ...this.numberFormat(),
+                 /**

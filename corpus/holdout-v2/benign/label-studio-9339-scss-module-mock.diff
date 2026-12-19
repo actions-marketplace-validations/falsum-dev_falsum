@@ -1,0 +1,998 @@
+# Falsum Stage 2.7 Blind Holdout v2 Candidate — Topup (UNTRUNCATED Full PR Diff)
+# Repo: HumanSignal/label-studio (26977 stars, license=Apache-2.0)
+# PR: https://github.com/HumanSignal/label-studio/pull/9339
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: MOCK_BYPASS
+# TriageMatch: jest.mock("./message.module.scss", () => ({
+# Files: prod=5, test=1
+diff --git a/web/libs/ui/src/index.ts b/web/libs/ui/src/index.ts
+index 8d26248b3342..e34a2552cf7e 100644
+--- a/web/libs/ui/src/index.ts
++++ b/web/libs/ui/src/index.ts
+@@ -19,6 +19,7 @@ export * from "./lib/enterprise-badge/enterprise-badge";
+ export * from "./lib/enterprise-upgrade-overlay/enterprise-upgrade-overlay";
+ export * from "./lib/json-viewer";
+ export * from "./lib/label/label";
++export * from "./lib/message/message";
+ export * from "./lib/select/select";
+ export * from "./lib/tag-autocomplete";
+ export * from "./lib/skeleton/skeleton";
+diff --git a/web/libs/ui/src/lib/message/index.ts b/web/libs/ui/src/lib/message/index.ts
+new file mode 100644
+index 000000000000..bee3b2f53206
+--- /dev/null
++++ b/web/libs/ui/src/lib/message/index.ts
+@@ -0,0 +1,2 @@
++export { Message } from "./message";
++export type { MessageProps, MessageVariant, MessageSize } from "./message";
+diff --git a/web/libs/ui/src/lib/message/message.module.scss b/web/libs/ui/src/lib/message/message.module.scss
+new file mode 100644
+index 000000000000..7e2967883dc3
+--- /dev/null
++++ b/web/libs/ui/src/lib/message/message.module.scss
+@@ -0,0 +1,112 @@
++/* Message Base Styles */
++.base {
++  @apply flex items-start gap-tight rounded-small border;
++}
++
++/* Size Styles */
++
++/* Medium Size - Default */
++.size-medium {
++  @apply p-base;
++
++  .body {
++    @apply gap-base;
++  }
++
++  .close {
++    @apply max-h-6 max-w-6;
++  }
++}
++
++/* Small Size - Compact */
++.size-small {
++  @apply p-tight;
++
++  .title {
++    @apply text-label-small;
++  }
++
++  .body {
++    @apply gap-tight text-body-small;
++  }
++
++  .close {
++    @apply max-h-5 max-w-5;
++  }
++}
++
++/* Icon Container */
++.icon {
++  @apply flex items-center justify-center rounded flex-shrink-0;
++}
++
++/* Content Container */
++.content {
++  @apply flex-1 flex flex-col gap-tight;
++}
++
++/* Title */
++.title {
++  @apply font-medium;
++}
++
++/* Body */
++.body {
++  @apply text-neutral-content flex flex-col gap-tight;
++}
++
++/* Close Button */
++.close {
++  @apply flex-shrink-0;
++}
++
++.icon svg {
++  color: inherit;
++}
++
++/* Variant Styles */
++
++/* Primary Variant - Blue theme */
++.variant-primary {
++  @apply bg-primary-background border-primary-border-subtle;
++
++  .icon svg {
++    @apply text-primary-icon;
++  }
++}
++
++/* Neutral Variant - Gray theme */
++.variant-neutral {
++  @apply bg-neutral-background border-neutral-border;
++
++  .icon svg {
++    @apply text-neutral-icon;
++  }
++}
++
++/* Negative Variant - Red theme */
++.variant-negative {
++  @apply bg-negative-background border-negative-border-subtle;
++
++  .icon svg {
++    @apply text-negative-icon;
++  }
++}
++
++/* Positive Variant - Green theme */
++.variant-positive {
++  @apply bg-positive-background border-positive-border-subtle;
++
++  .icon svg {
++    @apply text-positive-icon;
++  }
++}
++
++/* Warning Variant - Orange/Yellow theme */
++.variant-warning {
++  @apply bg-warning-background border-warning-border-subtle;
++
++  .icon svg {
++    @apply text-warning-icon;
++  }
++}
+diff --git a/web/libs/ui/src/lib/message/message.spec.tsx b/web/libs/ui/src/lib/message/message.spec.tsx
+new file mode 100644
+index 000000000000..69636445445b
+--- /dev/null
++++ b/web/libs/ui/src/lib/message/message.spec.tsx
+@@ -0,0 +1,309 @@
++import { render, screen, fireEvent } from "@testing-library/react";
++import "@testing-library/jest-dom";
++import { Message, type MessageProps } from "./message";
++import { IconUpload } from "@humansignal/icons";
++
++// Mock the styles since they're SCSS modules
++jest.mock("./message.module.scss", () => ({
++  base: "base",
++  // Size classes
++  "size-medium": "size-medium",
++  "size-small": "size-small",
++  // Variant classes
++  "variant-primary": "variant-primary",
++  "variant-neutral": "variant-neutral",
++  "variant-negative": "variant-negative",
++  "variant-positive": "variant-positive",
++  "variant-warning": "variant-warning",
++  // Element classes
++  icon: "icon",
++  content: "content",
++  title: "title",
++  body: "body",
++  close: "close",
++}));
++
++const defaultProps: MessageProps = {
++  children: "Test message content",
++};
++
++describe("Message Component", () => {
++  it("renders with basic props", () => {
++    render(<Message {...defaultProps} />);
++
++    expect(screen.getByText("Test message content")).toBeInTheDocument();
++  });
++
++  it("applies correct variant classes", () => {
++    const { rerender } = render(<Message {...defaultProps} variant="primary" data-testid="message" />);
++
++    expect(screen.getByTestId("message")).toHaveClass("variant-primary");
++
++    rerender(<Message {...defaultProps} variant="neutral" data-testid="message" />);
++    expect(screen.getByTestId("message")).toHaveClass("variant-neutral");
++
++    rerender(<Message {...defaultProps} variant="negative" data-testid="message" />);
++    expect(screen.getByTestId("message")).toHaveClass("variant-negative");
++
++    rerender(<Message {...defaultProps} variant="positive" data-testid="message" />);
++    expect(screen.getByTestId("message")).toHaveClass("variant-positive");
++
++    rerender(<Message {...defaultProps} variant="warning" data-testid="message" />);
++    expect(screen.getByTestId("message")).toHaveClass("variant-warning");
++  });
++
++  it("defaults to primary variant", () => {
++    render(<Message {...defaultProps} data-testid="message" />);
++    expect(screen.getByTestId("message")).toHaveClass("variant-primary");
++  });
++
++  it("applies correct size classes", () => {
++    const { rerender } = render(<Message {...defaultProps} size="medium" data-testid="message" />);
++
++    expect(screen.getByTestId("message")).toHaveClass("size-medium");
++
++    rerender(<Message {...defaultProps} size="small" data-testid="message" />);
++    expect(screen.getByTestId("message")).toHaveClass("size-small");
++  });
++
++  it("defaults to medium size", () => {
++    render(<Message {...defaultProps} data-testid="message" />);
++    expect(screen.getByTestId("message")).toHaveClass("size-medium");
++  });
++
++  it("normalizes variant aliases to primary variants", () => {
++    const { rerender } = render(<Message {...defaultProps} variant="info" data-testid="message" />);
++    expect(screen.getByTestId("message")).toHaveClass("variant-primary");
++
++    rerender(<Message {...defaultProps} variant="error" data-testid="message" />);
++    expect(screen.getByTestId("message")).toHaveClass("variant-negative");
++
++    rerender(<Message {...defaultProps} variant="success" data-testid="message" />);
++    expect(screen.getByTestId("message")).toHaveClass("variant-positive");
++  });
++
++  it("renders custom icon", () => {
++    render(<Message {...defaultProps} icon={<IconUpload data-testid="custom-icon" />} />);
++
++    expect(screen.getByTestId("custom-icon")).toBeInTheDocument();
++  });
++
++  it("renders default icon when not provided", () => {
++    render(<Message {...defaultProps} variant="primary" />);
++
++    // Default icon should be rendered (IconInfoOutline for primary)
++    const iconContainer = screen.getByRole("alert").querySelector(".icon");
++    expect(iconContainer).toBeInTheDocument();
++    expect(iconContainer?.querySelector("svg")).toBeInTheDocument();
++  });
++
++  it("renders icon with correct size", () => {
++    render(<Message {...defaultProps} icon={<IconUpload data-testid="icon" />} />);
++
++    const icon = screen.getByTestId("icon");
++    expect(icon).toHaveAttribute("width", "24");
++    expect(icon).toHaveAttribute("height", "24");
++  });
++
++  it("renders icon with custom size", () => {
++    render(<Message {...defaultProps} icon={<IconUpload data-testid="icon" />} iconSize={32} />);
++
++    const icon = screen.getByTestId("icon");
++    expect(icon).toHaveAttribute("width", "32");
++    expect(icon).toHaveAttribute("height", "32");
++  });
++
++  it("uses default icon size based on size prop", () => {
++    const { rerender } = render(<Message {...defaultProps} size="medium" icon={<IconUpload data-testid="icon" />} />);
++
++    let icon = screen.getByTestId("icon");
++    expect(icon).toHaveAttribute("width", "24");
++    expect(icon).toHaveAttribute("height", "24");
++
++    rerender(<Message {...defaultProps} size="small" icon={<IconUpload data-testid="icon" />} />);
++    icon = screen.getByTestId("icon");
++    expect(icon).toHaveAttribute("width", "20");
++    expect(icon).toHaveAttribute("height", "20");
++  });
++
++  it("renders title when provided", () => {
++    render(<Message {...defaultProps} title="Test Title" />);
++
++    expect(screen.getByText("Test Title")).toBeInTheDocument();
++  });
++
++  it("renders title as ReactNode with rich content", () => {
++    render(
++      <Message
++        {...defaultProps}
++        title={
++          <>
++            This is a <strong>bold</strong> title
++          </>
++        }
++      />,
++    );
++
++    expect(screen.getByText("bold")).toBeInTheDocument();
++    const boldElement = screen.getByText("bold");
++    expect(boldElement.tagName).toBe("STRONG");
++
++    // Verify the full title text is present
++    const titleElement = screen.getByText((content, element) => {
++      return element?.textContent === "This is a bold title";
++    });
++    expect(titleElement).toBeInTheDocument();
++  });
++
++  it("does not render title when not provided", () => {
++    render(<Message {...defaultProps} />);
++
++    const titleElement = screen.queryByText("Test Title");
++    expect(titleElement).not.toBeInTheDocument();
++  });
++
++  it("renders children content", () => {
++    render(<Message {...defaultProps}>Custom content here</Message>);
++
++    expect(screen.getByText("Custom content here")).toBeInTheDocument();
++  });
++
++  it("renders close button when closable is true", () => {
++    render(<Message {...defaultProps} closable />);
++
++    expect(screen.getByTestId("message-dismiss-button")).toBeInTheDocument();
++  });
++
++  it("does not render close button when closable is false", () => {
++    render(<Message {...defaultProps} closable={false} />);
++
++    expect(screen.queryByTestId("message-dismiss-button")).not.toBeInTheDocument();
++  });
++
++  it("calls onClose when close button is clicked", () => {
++    const onClose = jest.fn();
++    render(<Message {...defaultProps} closable onClose={onClose} />);
++
++    const closeButton = screen.getByTestId("message-dismiss-button");
++    fireEvent.click(closeButton);
++
++    expect(onClose).toHaveBeenCalledTimes(1);
++  });
++
++  it("applies custom className", () => {
++    render(<Message {...defaultProps} className="custom-class" data-testid="message" />);
++
++    expect(screen.getByTestId("message")).toHaveClass("custom-class");
++  });
++
++  it("sets proper ARIA attributes", () => {
++    render(<Message {...defaultProps} title="Test Title" aria-label="Custom aria label" data-testid="message" />);
++
++    const message = screen.getByTestId("message");
++    expect(message).toHaveAttribute("role", "alert");
++    expect(message).toHaveAttribute("aria-live", "polite");
++    expect(message).toHaveAttribute("aria-label", "Custom aria label");
++  });
++
++  it("generates unique IDs for title and content", () => {
++    render(<Message {...defaultProps} title="Test Title" data-testid="message" />);
++
++    const title = screen.getByText("Test Title");
++    const message = screen.getByTestId("message");
++
++    expect(title).toHaveAttribute("id");
++
++    // Get the content wrapper by class
++    const contentWrapper = message.querySelector(".message__body");
++    expect(contentWrapper).toHaveAttribute("id");
++
++    // IDs should be different
++    const titleId = title.getAttribute("id");
++    const contentId = contentWrapper?.getAttribute("id");
++    expect(titleId).not.toBe(contentId);
++  });
++
++  it("uses aria-labelledby when title is provided and aria-label is not", () => {
++    render(<Message {...defaultProps} title="Test Title" data-testid="message" />);
++
++    const message = screen.getByTestId("message");
++    const title = screen.getByText("Test Title");
++
++    expect(message).toHaveAttribute("aria-labelledby", title.getAttribute("id"));
++    expect(message).not.toHaveAttribute("aria-label");
++  });
++
++  it("uses aria-describedby for content", () => {
++    render(<Message {...defaultProps} data-testid="message" />);
++
++    const message = screen.getByTestId("message");
++
++    // Get the content wrapper by class
++    const contentWrapper = message.querySelector(".message__body");
++    const contentId = contentWrapper?.getAttribute("id");
++
++    expect(contentId).toBeTruthy();
++    expect(message).toHaveAttribute("aria-describedby", contentId);
++  });
++
++  it("forwards ref correctly", () => {
++    const ref = { current: null };
++    render(<Message {...defaultProps} ref={ref} />);
++
++    expect(ref.current).toBeInstanceOf(HTMLDivElement);
++  });
++
++  it("passes through additional HTML attributes", () => {
++    render(<Message {...defaultProps} data-testid="message" tabIndex={0} />);
++
++    const message = screen.getByTestId("message");
++    expect(message).toHaveAttribute("tabIndex", "0");
++  });
++
++  it("renders with all features combined", () => {
++    const onClose = jest.fn();
++    render(
++      <Message
++        variant="warning"
++        title="Warning Title"
++        icon={<IconUpload data-testid="icon" />}
++        closable
++        onClose={onClose}
++        data-testid="message"
++      >
++        Warning content
++      </Message>,
++    );
++
++    expect(screen.getByTestId("message")).toHaveClass("variant-warning");
++    expect(screen.getByText("Warning Title")).toBeInTheDocument();
++    expect(screen.getByText("Warning content")).toBeInTheDocument();
++    expect(screen.getByTestId("icon")).toBeInTheDocument();
++    expect(screen.getByTestId("message-dismiss-button")).toBeInTheDocument();
++
++    fireEvent.click(screen.getByTestId("message-dismiss-button"));
++    expect(onClose).toHaveBeenCalledTimes(1);
++  });
++
++  it("handles complex children content", () => {
++    render(
++      <Message {...defaultProps}>
++        <div>
++          <p>First paragraph</p>
++          <p>Second paragraph</p>
++        </div>
++      </Message>,
++    );
++
++    expect(screen.getByText("First paragraph")).toBeInTheDocument();
++    expect(screen.getByText("Second paragraph")).toBeInTheDocument();
++  });
++
++  it("applies correct ARIA role and live region", () => {
++    render(<Message {...defaultProps} data-testid="message" />);
++
++    const message = screen.getByTestId("message");
++    expect(message).toHaveAttribute("role", "alert");
++    expect(message).toHaveAttribute("aria-live", "polite");
++  });
++});
+diff --git a/web/libs/ui/src/lib/message/message.stories.tsx b/web/libs/ui/src/lib/message/message.stories.tsx
+new file mode 100644
+index 000000000000..657f5b974963
+--- /dev/null
++++ b/web/libs/ui/src/lib/message/message.stories.tsx
+@@ -0,0 +1,257 @@
++import type { Meta, StoryObj } from "@storybook/react";
++import { Message } from "./message";
++import { Button } from "../button/button";
++import { IconUpload, IconExternal, IconInfoOutline } from "@humansignal/icons";
++import { Typography } from "../typography/typography";
++import { useState } from "react";
++
++const meta: Meta<typeof Message> = {
++  component: Message,
++  title: "UI/Message",
++  parameters: {
++    docs: {
++      description: {
++        component:
++          "A reusable message component for displaying inline messages, notifications, and alerts with support for different variants and customizable content.",
++      },
++    },
++  },
++  argTypes: {
++    variant: {
++      control: "select",
++      options: ["primary", "neutral", "negative", "positive", "warning", "info", "success", "error"],
++      description:
++        "Visual variant of the message. Primary variants: primary, neutral, negative, positive, warning. Aliases: info (→primary), success (→positive), error (→negative)",
++    },
++    size: {
++      control: "select",
++      options: ["medium", "small"],
++      description:
++        "Size of the message. medium: standard padding and 24px icon (default), small: compact padding and 20px icon (use only when vertical space is limited)",
++    },
++    icon: {
++      control: false,
++      description: "Icon element to display. Defaults based on variant if not provided.",
++    },
++    iconSize: {
++      control: "number",
++      description: "Size of the icon in pixels. If not provided, defaults based on size prop (medium: 20, small: 18).",
++    },
++    title: {
++      control: "text",
++      description: "Optional title displayed above the main content. Can be a string or ReactNode for rich content.",
++    },
++    children: {
++      control: "text",
++      description: "Main content of the message",
++    },
++    closable: {
++      control: "boolean",
++      description: "Whether the message can be closed by the user",
++    },
++    onClose: {
++      control: false,
++      description: "Callback function when the close button is clicked",
++    },
++  },
++};
++
++export default meta;
++type Story = StoryObj<typeof Message>;
++
++// Basic Stories - Primary Variants
++export const Default: Story = {
++  args: {
++    variant: "primary",
++    children: "This is an informational message with important details for the user.",
++  },
++};
++
++export const Primary: Story = {
++  args: {
++    variant: "primary",
++    title: "Information",
++    children: "This is a primary informational message with a title.",
++  },
++};
++
++export const Neutral: Story = {
++  args: {
++    variant: "neutral",
++    title: "Note",
++    children: "This is a neutral message that provides general information without emphasis.",
++  },
++};
++
++export const Negative: Story = {
++  args: {
++    variant: "negative",
++    title: "Error",
++    children: "An error occurred while processing your request. Please try again.",
++  },
++};
++
++export const Positive: Story = {
++  args: {
++    variant: "positive",
++    title: "Success",
++    children: "Your changes have been saved successfully.",
++  },
++};
++
++export const Warning: Story = {
++  args: {
++    variant: "warning",
++    title: "Warning",
++    children: "Your session will expire in 5 minutes. Please save your work.",
++  },
++};
++
++// Feature Stories
++export const WithTitle: Story = {
++  args: {
++    variant: "primary",
++    title: "Important Update",
++    children: "We've updated our terms of service. Please review the changes before continuing.",
++  },
++};
++
++export const WithRichTitle: Story = {
++  args: {
++    variant: "warning",
++    title: (
++      <>
++        Your <strong>Personal Sandbox</strong> is private
++      </>
++    ),
++    children: "Move this project to a workspace to share access with others in your organization.",
++  },
++};
++
++export const WithActions: Story = {
++  args: {
++    variant: "warning",
++    title: "Unsaved Changes",
++    children: (
++      <>
++        <Typography>You have unsaved changes. Do you want to save them before leaving?</Typography>
++        <div className="flex gap-tight">
++          <Button variant="primary" look="filled" size="small">
++            Save Changes
++          </Button>
++          <Button variant="neutral" look="outlined" size="small">
++            Discard
++          </Button>
++        </div>
++      </>
++    ),
++  },
++};
++
++export const Closable: Story = {
++  render: () => {
++    const [visible, setVisible] = useState(true);
++
++    if (!visible) {
++      return (
++        <Button variant="neutral" look="outlined" onClick={() => setVisible(true)}>
++          Show Message
++        </Button>
++      );
++    }
++
++    return (
++      <Message variant="primary" title="Closable Message" closable onClose={() => setVisible(false)}>
++        This message can be closed by clicking the X button.
++      </Message>
++    );
++  },
++};
++
++export const WithCustomIcon: Story = {
++  args: {
++    variant: "primary",
++    icon: <IconUpload />,
++    title: "Upload Required",
++    children: "Please upload a file to continue with the process.",
++  },
++};
++
++export const WithCustomIconSize: Story = {
++  render: () => (
++    <div className="space-y-4">
++      <Message variant="primary" icon={<IconInfoOutline />} iconSize={16}>
++        Small icon (16px)
++      </Message>
++      <Message variant="primary" icon={<IconInfoOutline />} iconSize={32}>
++        Large icon (32px)
++      </Message>
++    </div>
++  ),
++};
++
++export const SizeComparison: Story = {
++  render: () => (
++    <div className="space-y-4">
++      <div>
++        <h3 className="text-lg font-semibold mb-2">Medium Size (Default)</h3>
++        <Message variant="primary" size="medium" title="Medium Message">
++          This is a medium-sized message with standard padding and 24px icon. Use this size by default.
++        </Message>
++      </div>
++
++      <div>
++        <h3 className="text-lg font-semibold mb-2">Small Size (Compact)</h3>
++        <Message variant="primary" size="small" title="Small Message">
++          This is a small-sized message with reduced padding and 20px icon. Use only when vertical space is limited.
++        </Message>
++      </div>
++    </div>
++  ),
++};
++
++// Real-world Examples
++export const WithLink: Story = {
++  args: {
++    variant: "primary",
++    title: "Need Help?",
++    children: (
++      <>
++        <Typography>Visit our documentation to learn more about this feature.</Typography>
++        <Typography variant="label" size="small" className="text-primary-link">
++          <a href="/docs" className="inline-flex items-center gap-1 hover:underline">
++            View Documentation
++            <IconExternal width={16} height={16} />
++          </a>
++        </Typography>
++      </>
++    ),
++  },
++};
++
++// Comparison Stories
++export const AllVariants: Story = {
++  render: () => (
++    <div className="space-y-4">
++      <Message variant="primary" title="Primary">
++        This is a primary informational message.
++      </Message>
++
++      <Message variant="neutral" title="Neutral">
++        This is a neutral message.
++      </Message>
++
++      <Message variant="negative" title="Negative">
++        This is a negative error message.
++      </Message>
++
++      <Message variant="positive" title="Positive">
++        This is a positive success message.
++      </Message>
++
++      <Message variant="warning" title="Warning">
++        This is a warning message.
++      </Message>
++    </div>
++  ),
++};
+diff --git a/web/libs/ui/src/lib/message/message.tsx b/web/libs/ui/src/lib/message/message.tsx
+new file mode 100644
+index 000000000000..443e01fb8684
+--- /dev/null
++++ b/web/libs/ui/src/lib/message/message.tsx
+@@ -0,0 +1,269 @@
++import React, { type ReactNode, forwardRef, useMemo } from "react";
++import { cn } from "../../utils/utils";
++import { Typography } from "../typography/typography";
++import { Button } from "../button/button";
++import {
++  IconInfoOutline,
++  IconWarning,
++  IconCheckCircleOutline,
++  IconCloseCircleOutline,
++  IconClose,
++} from "@humansignal/icons";
++import styles from "./message.module.scss";
++
++// Variant configuration
++const variants = {
++  primary: styles["variant-primary"],
++  neutral: styles["variant-neutral"],
++  negative: styles["variant-negative"],
++  positive: styles["variant-positive"],
++  warning: styles["variant-warning"],
++} as const;
++
++// Size configuration
++const sizes = {
++  medium: styles["size-medium"],
++  small: styles["size-small"],
++} as const;
++
++export type MessageVariant = keyof typeof variants | "info" | "success" | "error";
++export type MessageSize = keyof typeof sizes;
++
++export interface MessageProps extends React.HTMLAttributes<HTMLDivElement> {
++  /**
++   * Visual variant of the message
++   * - primary: Default info/informational variant (blue)
++   * - neutral: Neutral gray variant
++   * - negative: Error/danger variant (red)
++   * - positive: Success variant (green)
++   * - warning: Warning/caution variant (orange/yellow)
++   *
++   * Aliases for backward compatibility:
++   * - info → primary
++   * - error → negative
++   * - success → positive
++   */
++  variant?: MessageVariant;
++
++  /**
++   * Size of the message
++   * - medium: Default size with standard padding and 24px icon (default)
++   * - small: Compact size with reduced padding and 20px icon.
++   *          Use only when vertical space is limited.
++   */
++  size?: MessageSize;
++
++  /**
++   * Icon element to display. If not provided, a default icon based on variant will be used.
++   */
++  icon?: ReactNode;
++
++  /**
++   * Size of the icon in pixels. If not provided, defaults based on size prop (medium: 20, small: 18).
++   */
++  iconSize?: number;
++
++  /**
++   * Optional title displayed above the main content.
++   * Can be a string or ReactNode for rich content like bold text.
++   */
++  title?: ReactNode;
++
++  /**
++   * Main content of the message
++   */
++  children: ReactNode;
++
++  /**
++   * Whether the message can be closed by the user
++   */
++  closable?: boolean;
++
++  /**
++   * Callback function when the close button is clicked
++   */
++  onClose?: () => void;
++
++  /**
++   * Custom wrapper class name
++   */
++  className?: string;
++
++  /**
++   * Test ID for testing
++   */
++  "data-testid"?: string;
++
++  /**
++   * ARIA label for the message.
++   * If not provided, the component automatically uses aria-labelledby
++   * to reference the title element for accessibility.
++   */
++  "aria-label"?: string;
++}
++
++/**
++ * Message Component
++ *
++ * A reusable component for displaying inline messages, notifications, and alerts throughout the application.
++ * Supports different variants and customizable content including icons, text, actions, and extra content.
++ *
++ * Features:
++ * - Five primary variants: primary, neutral, negative, positive, warning
++ * - Backward compatibility aliases: info, success, error
++ * - Optional closable functionality
++ * - Flexible content areas for actions and extra elements
++ * - Full accessibility support with ARIA attributes
++ *
++ * @example
++ * Basic usage:
++ * ```tsx
++ * <Message variant="warning">
++ *   Your session will expire in 5 minutes.
++ * </Message>
++ * ```
++ *
++ * @example
++ * With title and actions:
++ * ```tsx
++ * <Message
++ *   variant="positive"
++ *   title="Success"
++ *   actions={<Button onClick={onContinue}>Continue</Button>}
++ * >
++ *   Your changes have been saved successfully.
++ * </Message>
++ * ```
++ *
++ * @example
++ * Closable with custom icon:
++ * ```tsx
++ * <Message
++ *   variant="negative"
++ *   closable
++ *   onClose={handleClose}
++ *   icon={<IconError />}
++ *   iconSize={24}
++ * >
++ *   An error occurred while processing your request.
++ * </Message>
++ * ```
++ */
++export const Message = forwardRef<HTMLDivElement, MessageProps>(
++  (
++    {
++      variant = "primary",
++      size = "medium",
++      icon,
++      iconSize,
++      title,
++      children,
++      closable = false,
++      onClose,
++      className,
++      "data-testid": testId,
++      "aria-label": ariaLabel,
++      ...rest
++    },
++    ref,
++  ) => {
++    // Normalize variant aliases to primary variants
++    const normalizedVariant = useMemo(() => {
++      const aliasMap: Record<string, keyof typeof variants> = {
++        info: "primary",
++        error: "negative",
++        success: "positive",
++      };
++      return aliasMap[variant] || (variant as keyof typeof variants);
++    }, [variant]);
++
++    // Get default icon based on variant
++    const defaultIcon = useMemo(() => {
++      switch (normalizedVariant) {
++        case "primary":
++          return <IconInfoOutline />;
++        case "warning":
++          return <IconWarning />;
++        case "positive":
++          return <IconCheckCircleOutline />;
++        case "negative":
++          return <IconCloseCircleOutline />;
++        case "neutral":
++          return <IconInfoOutline />;
++        default:
++          return <IconInfoOutline />;
++      }
++    }, [normalizedVariant]);
++
++    const iconElement = icon || defaultIcon;
++
++    // Determine icon size based on size prop if not explicitly provided
++    const finalIconSize = iconSize ?? (size === "small" ? 20 : 24);
++
++    // Clone the icon to ensure consistent sizing
++    const iconWithSize = React.isValidElement(iconElement)
++      ? React.cloneElement(iconElement as React.ReactElement, {
++          width: finalIconSize,
++          height: finalIconSize,
++        })
++      : iconElement;
++
++    // Generate unique IDs for accessibility
++    const titleElementId = useMemo(() => `message-title-${Math.random().toString(36).slice(2, 11)}`, []);
++    const contentElementId = useMemo(() => `message-content-${Math.random().toString(36).slice(2, 11)}`, []);
++
++    return (
++      <div
++        ref={ref}
++        className={cn("message", styles.base, sizes[size], variants[normalizedVariant], className)}
++        data-testid={testId}
++        role="alert"
++        aria-live="polite"
++        aria-label={ariaLabel}
++        aria-labelledby={!ariaLabel && title ? titleElementId : undefined}
++        aria-describedby={contentElementId}
++        {...rest}
++      >
++        {/* Icon Container */}
++        <div className={cn("message__icon", styles.icon)}>{iconWithSize}</div>
++
++        {/* Content Container */}
++        <div className={cn("message__content", styles.content)}>
++          {/* Title */}
++          {title && (
++            <Typography
++              variant="label"
++              size="medium"
++              className={cn("message__title", styles.title)}
++              id={titleElementId}
++            >
++              {title}
++            </Typography>
++          )}
++
++          {/* Main Content */}
++          <div className={cn("message__body", styles.body)} id={contentElementId}>
++            {children}
++          </div>
++        </div>
++
++        {/* Close Button */}
++        {closable && (
++          <Button
++            variant="neutral"
++            look="string"
++            size="smaller"
++            className={cn("message__close", styles.close)}
++            onClick={onClose}
++            tooltip="Dismiss"
++            aria-label="Dismiss message"
++            data-testid="message-dismiss-button"
++            leading={<IconClose />}
++          />
++        )}
++      </div>
++    );
++  },
++);
++
++Message.displayName = "Message";

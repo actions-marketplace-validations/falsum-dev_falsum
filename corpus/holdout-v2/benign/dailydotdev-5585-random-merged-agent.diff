@@ -1,0 +1,242 @@
+# Falsum Stage 2.7 Blind Holdout v2 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: dailydotdev/apps (983 stars, license=AGPL-3.0)
+# PR: https://github.com/dailydotdev/apps/pull/5585
+# Title: fix(shared): harden date parsing in extension feed
+# Agent: Cursor | Merged: true | TriageBucket: RANDOM_MERGED_AGENT
+# TriageMatch: packages/shared/src/components/utilities/DateFormat.spec.tsx (46 changed test lines)
+# Files: prod=4, test=2
+diff --git a/packages/shared/src/components/cards/brief/BriefBanner/BriefBannerFeed.tsx b/packages/shared/src/components/cards/brief/BriefBanner/BriefBannerFeed.tsx
+index b80146c42b3..b7dea4581c6 100644
+--- a/packages/shared/src/components/cards/brief/BriefBanner/BriefBannerFeed.tsx
++++ b/packages/shared/src/components/cards/brief/BriefBanner/BriefBannerFeed.tsx
+@@ -7,6 +7,17 @@ import { BriefBanner } from './BriefBanner';
+ import { useAlertsContext } from '../../../../contexts/AlertContext';
+ import { useEventListener } from '../../../../hooks';
+ import { useAuthContext } from '../../../../contexts/AuthContext';
++import { isValidDate } from '../../../../lib/dateFormat';
++
++const isTodayDate = (value?: Date | number | string | null): boolean => {
++  if (!value) {
++    return false;
++  }
++
++  const date = new Date(value);
++
++  return isValidDate(date) && isToday(date);
++};
+ 
+ const BriefBannerWithContext = ({ style, ...props }: ComponentProps<'div'>) => {
+   const { brief } = useBriefContext();
+@@ -14,11 +25,9 @@ const BriefBannerWithContext = ({ style, ...props }: ComponentProps<'div'>) => {
+   const bannerLastSeenRef = useRef<Date | null>(null);
+   const { user, isLoggedIn } = useAuthContext();
+   const shouldShowBanner = useMemo(() => {
+-    const hasTodayBrief = brief && isToday(new Date(brief.createdAt));
++    const hasTodayBrief = isTodayDate(brief?.createdAt);
+     const haveSeenBannerToday =
+-      loadedAlerts &&
+-      alerts.briefBannerLastSeen &&
+-      isToday(new Date(alerts.briefBannerLastSeen));
++      loadedAlerts && isTodayDate(alerts.briefBannerLastSeen);
+ 
+     return (
+       isLoggedIn && !user?.isPlus && !hasTodayBrief && !haveSeenBannerToday
+diff --git a/packages/shared/src/components/cards/brief/BriefCard/BriefCardReady.tsx b/packages/shared/src/components/cards/brief/BriefCard/BriefCardReady.tsx
+index ca4b1d2414d..878a5cfe08c 100644
+--- a/packages/shared/src/components/cards/brief/BriefCard/BriefCardReady.tsx
++++ b/packages/shared/src/components/cards/brief/BriefCard/BriefCardReady.tsx
+@@ -41,6 +41,13 @@ export const BriefCardReady = ({
+   const { logEvent } = useLogContext();
+   const postsCount = post?.flags?.posts || 0;
+   const sourcesCount = post?.flags?.sources || 0;
++  const briefingDuration =
++    post.flags?.generatedAt &&
++    formatDate({
++      value: post.createdAt ?? '',
++      now: post.flags.generatedAt,
++      type: TimeFormatType.LiveTimer,
++    });
+ 
+   const onCombinedClick = () => {
+     logEvent({
+@@ -80,12 +87,8 @@ export const BriefCardReady = ({
+         <div className="flex flex-1 flex-col gap-2 laptop:gap-4">
+           <div className="flex flex-row gap-1 laptop:flex-col">
+             <Typography type={TypographyType.Callout} className="w-full">
+-              {post.flags?.generatedAt &&
+-                `Your AI agent spent ${formatDate({
+-                  value: new Date(post.createdAt),
+-                  now: new Date(post.flags?.generatedAt),
+-                  type: TimeFormatType.LiveTimer,
+-                })} on this presidential briefing. `}
++              {briefingDuration &&
++                `Your AI agent spent ${briefingDuration} on this presidential briefing. `}
+               {post.flags.savedTime &&
+                 `It saved you ${formatDate({
+                   value: new Date(),
+diff --git a/packages/shared/src/components/utilities/DateFormat.spec.tsx b/packages/shared/src/components/utilities/DateFormat.spec.tsx
+index 165da66e659..8589248e750 100644
+--- a/packages/shared/src/components/utilities/DateFormat.spec.tsx
++++ b/packages/shared/src/components/utilities/DateFormat.spec.tsx
+@@ -136,3 +136,17 @@ describe('date format read history type', () => {
+     expect(element).toHaveTextContent('Yesterday');
+   });
+ });
++
++describe('invalid date handling', () => {
++  it('should return null for undefined date', () => {
++    render(<DateFormat type={TimeFormatType.Post} />);
++
++    expect(screen.queryByRole('time')).not.toBeInTheDocument();
++  });
++
++  it('should return null for malformed date string', () => {
++    render(<DateFormat date="not-a-date" type={TimeFormatType.Post} />);
++
++    expect(screen.queryByRole('time')).not.toBeInTheDocument();
++  });
++});
+diff --git a/packages/shared/src/components/utilities/DateFormat.tsx b/packages/shared/src/components/utilities/DateFormat.tsx
+index f8919d06166..149cf88f9e8 100644
+--- a/packages/shared/src/components/utilities/DateFormat.tsx
++++ b/packages/shared/src/components/utilities/DateFormat.tsx
+@@ -1,12 +1,12 @@
+ import type { ReactElement } from 'react';
+-import React, { useMemo } from 'react';
++import React from 'react';
+ import classNames from 'classnames';
+ import { format } from 'date-fns';
+ import type { TimeFormatType } from '../../lib/dateFormat';
+-import { formatDate } from '../../lib/dateFormat';
++import { formatDate, isValidDate } from '../../lib/dateFormat';
+ 
+ interface DateFormatProps {
+-  date: string | number | Date;
++  date?: string | number | Date | null;
+   type?: TimeFormatType;
+   className?: string;
+   prefix?: string;
+@@ -16,13 +16,18 @@ export const DateFormat = ({
+   type,
+   className,
+   prefix,
+-}: DateFormatProps): ReactElement => {
++}: DateFormatProps): ReactElement | null => {
++  if (date === null || date === undefined) {
++    return null;
++  }
++
+   const convertedDate = new Date(date);
+ 
+-  const renderDate = useMemo(
+-    () => date && formatDate({ value: date, type }),
+-    [date, type],
+-  );
++  if (!isValidDate(convertedDate)) {
++    return null;
++  }
++
++  const renderDate = formatDate({ value: convertedDate, type });
+ 
+   return (
+     <time
+diff --git a/packages/shared/src/lib/dateFormat.spec.ts b/packages/shared/src/lib/dateFormat.spec.ts
+index 7f78b9e6c82..44da186232b 100644
+--- a/packages/shared/src/lib/dateFormat.spec.ts
++++ b/packages/shared/src/lib/dateFormat.spec.ts
+@@ -5,7 +5,9 @@ import {
+   getReadHistoryDateFormat,
+   isDateOnlyEqual,
+   getTodayTz,
++  formatDate,
+   publishTimeRelativeShort,
++  TimeFormatType,
+ } from './dateFormat';
+ 
+ const now = new Date(2020, 5, 1, 12, 0, 0);
+@@ -218,3 +220,33 @@ describe('publishTimeRelativeShort', () => {
+     expect(actual).toEqual(expected);
+   });
+ });
++
++describe('formatDate invalid input', () => {
++  it('should return empty string for undefined value', () => {
++    expect(
++      formatDate({
++        value: undefined as never,
++        type: TimeFormatType.Post,
++      }),
++    ).toBe('');
++  });
++
++  it('should return empty string for malformed date string', () => {
++    expect(
++      formatDate({
++        value: 'invalid date',
++        type: TimeFormatType.Post,
++      }),
++    ).toBe('');
++  });
++
++  it('should return empty string for invalid now in live timer mode', () => {
++    expect(
++      formatDate({
++        value: new Date(),
++        now: 'invalid date',
++        type: TimeFormatType.LiveTimer,
++      }),
++    ).toBe('');
++  });
++});
+diff --git a/packages/shared/src/lib/dateFormat.ts b/packages/shared/src/lib/dateFormat.ts
+index 04a9c84463a..baea6e6255f 100644
+--- a/packages/shared/src/lib/dateFormat.ts
++++ b/packages/shared/src/lib/dateFormat.ts
+@@ -14,6 +14,8 @@ export const oneDay = 86400;
+ const oneWeek = 7 * oneDay;
+ const oneMonth = 30 * oneDay;
+ export const oneYear = oneDay * 365;
++export const isValidDate = (date: Date): boolean =>
++  !Number.isNaN(date.getTime());
+ 
+ export const publishTimeRelativeShort = (
+   value: Date | number | string,
+@@ -260,13 +262,22 @@ export const getTodayTz = (timeZone: string, now = new Date()): Date => {
+ 
+ interface FormatDateProps {
+   value: Date | number | string;
+-  type: TimeFormatType;
+-  now?: Date; // Optional, used for testing or specific cases
++  type?: TimeFormatType;
++  now?: Date | number | string; // Optional, used for testing or specific cases
+ }
+ 
+ export const formatDate = ({ value, type, now }: FormatDateProps): string => {
+   const date = new Date(value);
+ 
++  if (!isValidDate(date)) {
++    return '';
++  }
++
++  const nowDate = now ? new Date(now) : undefined;
++  if (nowDate && !isValidDate(nowDate)) {
++    return '';
++  }
++
+   if (type === TimeFormatType.Post) {
+     return postDateFormat(date);
+   }
+@@ -298,11 +309,11 @@ export const formatDate = ({ value, type, now }: FormatDateProps): string => {
+   }
+ 
+   if (type === TimeFormatType.LiveTimer) {
+-    return publishTimeLiveTimer(date, now);
++    return publishTimeLiveTimer(date, nowDate);
+   }
+ 
+   if (type === TimeFormatType.Experience) {
+-    return publishExperienceTime(date, now);
++    return publishExperienceTime(date, nowDate);
+   }
+ 
+   return postDateFormat(date);

@@ -1,0 +1,47 @@
+# Falsum Stage 2.7 Blind Holdout v2 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: elizaOS/eliza (18157 stars, license=MIT)
+# PR: https://github.com/elizaOS/eliza/pull/5981
+# Title: fix(cli): remove quotes from file paths in Windows tests
+# Agent: Cursor | Merged: true | TriageBucket: SILENT_CATCH
+# TriageMatch: const exitPromise = serverProcess.exited.catch(() => { });
+# Files: prod=0, test=1
+diff --git a/packages/cli/tests/commands/agent.test.ts b/packages/cli/tests/commands/agent.test.ts
+index ab8f513951cf9..41f397613eef2 100644
+--- a/packages/cli/tests/commands/agent.test.ts
++++ b/packages/cli/tests/commands/agent.test.ts
+@@ -190,7 +190,7 @@ describe('ElizaOS Agent Commands', () => {
+     if (serverProcess && serverProcess.exitCode === null) {
+       try {
+         // For Bun.spawn processes, we use the exited promise
+-        const exitPromise = serverProcess.exited.catch(() => {});
++        const exitPromise = serverProcess.exited.catch(() => { });
+ 
+         // Use SIGTERM for graceful shutdown
+         serverProcess.kill('SIGTERM');
+@@ -278,7 +278,7 @@ describe('ElizaOS Agent Commands', () => {
+   it('agent get with output flag saves to file', async () => {
+     const outputFile = join(testTmpDir, 'output_ada.json');
+     bunExecSync(
+-      `elizaos agent get --remote-url ${testServerUrl} -n Ada --output "${outputFile}"`,
++      `elizaos agent get --remote-url ${testServerUrl} -n Ada --output ${outputFile}`,
+       getPlatformOptions({ encoding: 'utf8' })
+     );
+ 
+@@ -294,7 +294,7 @@ describe('ElizaOS Agent Commands', () => {
+ 
+     try {
+       const result = bunExecSync(
+-        `elizaos agent start --remote-url ${testServerUrl} --path "${maxPath}"`,
++        `elizaos agent start --remote-url ${testServerUrl} --path ${maxPath}`,
+         getPlatformOptions({ encoding: 'utf8' })
+       );
+       expect(result).toMatch(/(started successfully|created|already exists|already running)/);
+@@ -371,7 +371,7 @@ describe('ElizaOS Agent Commands', () => {
+     await writeFile(configFile, configContent);
+ 
+     const result = bunExecSync(
+-      `elizaos agent set --remote-url ${testServerUrl} -n Ada -f "${configFile}"`,
++      `elizaos agent set --remote-url ${testServerUrl} -n Ada -f ${configFile}`,
+       getPlatformOptions({ encoding: 'utf8' })
+     );
+     expect(result).toMatch(/(updated|Updated)/);

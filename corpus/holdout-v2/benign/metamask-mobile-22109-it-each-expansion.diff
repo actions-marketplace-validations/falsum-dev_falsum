@@ -1,0 +1,832 @@
+# Falsum Stage 2.7 Blind Holdout v2 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: MetaMask/metamask-mobile (2883 stars, license=NOASSERTION)
+# PR: https://github.com/MetaMask/metamask-mobile/pull/22109
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_IT_EACH
+# TriageMatch: app/util/transactions/index.test.ts (-2 -> .each)
+# Files: prod=8, test=2
+diff --git a/app/components/UI/MultichainTransactionListItem/MultichainTransactionListItem.test.tsx b/app/components/UI/MultichainTransactionListItem/MultichainTransactionListItem.test.tsx
+index 601acb7074fa..27a74a90a8bc 100644
+--- a/app/components/UI/MultichainTransactionListItem/MultichainTransactionListItem.test.tsx
++++ b/app/components/UI/MultichainTransactionListItem/MultichainTransactionListItem.test.tsx
+@@ -106,7 +106,7 @@ describe('MultichainTransactionListItem', () => {
+       />,
+     );
+ 
+-    expect(getByText('transactions.sent')).toBeTruthy();
++    expect(getByText('transactions.sent SOL')).toBeTruthy();
+     expect(getByText('transaction.confirmed')).toBeTruthy();
+     expect(getByText('-1.5 SOL')).toBeTruthy();
+     expect(getByText('Mar 15, 2025')).toBeTruthy();
+@@ -126,7 +126,7 @@ describe('MultichainTransactionListItem', () => {
+       />,
+     );
+ 
+-    expect(getByText('transactions.received')).toBeTruthy();
++    expect(getByText('transactions.received SOL')).toBeTruthy();
+     expect(getByText('transaction.confirmed')).toBeTruthy();
+     expect(getByText('1.5 SOL')).toBeTruthy();
+   });
+diff --git a/app/components/UI/MultichainTransactionListItem/MultichainTransactionListItem.tsx b/app/components/UI/MultichainTransactionListItem/MultichainTransactionListItem.tsx
+index b10c7414a08d..ba948aaad311 100644
+--- a/app/components/UI/MultichainTransactionListItem/MultichainTransactionListItem.tsx
++++ b/app/components/UI/MultichainTransactionListItem/MultichainTransactionListItem.tsx
+@@ -18,6 +18,11 @@ import styles from './MultichainTransactionListItem.styles';
+ import { useSelector } from 'react-redux';
+ import { RootState } from '../../../reducers';
+ import { SupportedCaipChainId } from '@metamask/multichain-network-controller';
++import BadgeWrapper from '../../../component-library/components/Badges/BadgeWrapper';
++import Badge, {
++  BadgeVariant,
++} from '../../../component-library/components/Badges/Badge';
++import { getNetworkImageSource } from '../../../util/networks';
+ 
+ const MultichainTransactionListItem = ({
+   transaction,
+@@ -43,12 +48,25 @@ const MultichainTransactionListItem = ({
+   const renderTxElementIcon = (transactionType: string) => {
+     const isFailedTransaction = transaction.status === 'failed';
+     const icon = getTransactionIcon(
+-      transactionType,
++      transactionType.toLowerCase(),
+       isFailedTransaction,
+       appTheme,
+       osColorScheme,
+     );
+-    return <Image source={icon} style={style.icon} resizeMode="stretch" />;
++    const networkImageSource = getNetworkImageSource({ chainId });
++
++    return (
++      <BadgeWrapper
++        badgeElement={
++          <Badge
++            variant={BadgeVariant.Network}
++            imageSource={networkImageSource}
++          />
++        }
++      >
++        <Image source={icon} style={style.icon} resizeMode="stretch" />
++      </BadgeWrapper>
++    );
+   };
+ 
+   const displayAmount = () => {
+diff --git a/app/components/UI/TransactionElement/utils.js b/app/components/UI/TransactionElement/utils.js
+index 9d60ddc5f840..8260b46cd921 100644
+--- a/app/components/UI/TransactionElement/utils.js
++++ b/app/components/UI/TransactionElement/utils.js
+@@ -1,3 +1,4 @@
++import BN from 'bnjs4';
+ import {
+   hexToBN,
+   weiToFiat,
+@@ -23,6 +24,7 @@ import {
+   isCollectibleAddress,
+   getActionKey,
+   TRANSACTION_TYPES,
++  isTransactionIncomplete,
+ } from '../../../util/transactions';
+ import { swapsUtils } from '@metamask/swaps-controller';
+ import { isSwapsNativeAsset } from '../Swaps/utils';
+@@ -41,6 +43,7 @@ function getTokenTransfer(args) {
+   const {
+     tx: {
+       txParams: { from, nonce },
++      status,
+     },
+     tx,
+     txChainId,
+@@ -56,13 +59,45 @@ function getTokenTransfer(args) {
+   } = args;
+ 
+   const { data, to } = getTokenTransferData(tx) ?? {};
++
++  // Try to decode amount from transaction data
+   const [, , encodedAmount] = decodeTransferData('transfer', data);
+-  const amount = hexToBN(encodedAmount);
++  let amount = hexToBN(encodedAmount);
++
++  // If data is incomplete/truncated, use transferInformation if available
++  if ((!encodedAmount || amount.isZero()) && tx.transferInformation?.amount) {
++    // transferInformation.amount is a decimal string, not hex
++    amount = new BN(tx.transferInformation.amount, 10);
++  }
++
+   const userHasToken = toFormattedAddress(to) in tokens;
+-  const token = userHasToken ? tokens[toFormattedAddress(to)] : null;
+-  const renderActionKey = token
+-    ? `${strings('transactions.sent')} ${token.symbol}`
+-    : actionKey;
++  let token = userHasToken ? tokens[toFormattedAddress(to)] : null;
++
++  // If token not in user's list but transferInformation exists, use that
++  if (!token && tx.transferInformation) {
++    token = {
++      symbol: tx.transferInformation.symbol,
++      decimals: tx.transferInformation.decimals,
++      address: tx.transferInformation.contractAddress,
++    };
++  }
++
++  const isIncomplete = isTransactionIncomplete(status);
++  const isSent =
++    renderFullAddress(from)?.toLowerCase() === selectedAddress?.toLowerCase();
++
++  let actionVerb;
++  if (isSent) {
++    actionVerb = isIncomplete
++      ? strings('transactions.send')
++      : strings('transactions.sent');
++  } else {
++    actionVerb = isIncomplete
++      ? strings('transactions.receive')
++      : strings('transactions.received');
++  }
++
++  const renderActionKey = token ? `${actionVerb} ${token.symbol}` : actionKey;
+   const renderTokenAmount = token
+     ? `${renderFromTokenMinimalUnit(amount, token.decimals)} ${token.symbol}`
+     : undefined;
+@@ -126,8 +161,7 @@ function getTokenTransfer(args) {
+   }
+ 
+   const { SENT_TOKEN, RECEIVED_TOKEN } = TRANSACTION_TYPES;
+-  const transactionType =
+-    renderFullAddress(from) === selectedAddress ? SENT_TOKEN : RECEIVED_TOKEN;
++  const transactionType = isSent ? SENT_TOKEN : RECEIVED_TOKEN;
+   const transactionElement = {
+     actionKey: renderActionKey,
+     value: !renderTokenAmount
+@@ -145,6 +179,7 @@ function getCollectibleTransfer(args) {
+   const {
+     tx: {
+       txParams: { from, to, data },
++      status,
+     },
+     txChainId,
+     collectibleContracts,
+@@ -155,15 +190,36 @@ function getCollectibleTransfer(args) {
+     selectedAddress,
+     ticker,
+   } = args;
++
++  const isIncomplete = isTransactionIncomplete(status);
++  const isSent = renderFullAddress(from) === selectedAddress;
++
++  let actionVerb;
++  if (isSent) {
++    actionVerb = isIncomplete
++      ? strings('transactions.send')
++      : strings('transactions.sent');
++  } else {
++    actionVerb = isIncomplete
++      ? strings('transactions.receive')
++      : strings('transactions.received');
++  }
++
+   let actionKey;
+   const [, tokenId] = decodeTransferData('transfer', data);
+   const collectible = collectibleContracts.find((collectible) =>
+     areAddressesEqual(collectible.address, to),
+   );
+   if (collectible) {
+-    actionKey = `${strings('transactions.sent')} ${collectible.name}`;
++    actionKey = `${actionVerb} ${collectible.name}`;
++  } else if (isSent) {
++    actionKey = isIncomplete
++      ? strings('transactions.send_collectible')
++      : strings('transactions.sent_collectible');
+   } else {
+-    actionKey = strings('transactions.sent_collectible');
++    actionKey = isIncomplete
++      ? strings('transactions.receive_collectible')
++      : strings('transactions.received_collectible');
+   }
+ 
+   const renderCollectible = collectible
+@@ -200,10 +256,9 @@ function getCollectibleTransfer(args) {
+     };
+   }
+ 
+-  let transactionType;
+-  if (renderFullAddress(from) === selectedAddress)
+-    transactionType = TRANSACTION_TYPES.SENT_COLLECTIBLE;
+-  else transactionType = TRANSACTION_TYPES.RECEIVED_COLLECTIBLE;
++  const transactionType = isSent
++    ? TRANSACTION_TYPES.SENT_COLLECTIBLE
++    : TRANSACTION_TYPES.RECEIVED_COLLECTIBLE;
+ 
+   const transactionElement = {
+     actionKey,
+@@ -219,9 +274,10 @@ function decodeIncomingTransfer(args) {
+   const {
+     tx: {
+       txParams: { to, from, value },
+-      transferInformation: { symbol, decimals, contractAddress },
++      transferInformation,
+       hash,
+     },
++    tx,
+     txChainId,
+     conversionRate,
+     currentCurrency,
+@@ -233,6 +289,21 @@ function decodeIncomingTransfer(args) {
+     ticker,
+   } = args;
+ 
++  const { symbol, decimals, contractAddress } = transferInformation;
++
++  // For ERC20 transfers, decode the actual recipient from the data field
++  // The "to" in txParams is the token contract address, not the final recipient
++  const data = tx.txParams?.data;
++  const decodedData =
++    data && data.length > 138 ? decodeTransferData('transfer', data) : [];
++
++  // Determine the actual recipient:
++  // 1. If we can decode from data, use that
++  // 2. If transaction is incoming (from !== selectedAddress), recipient is selectedAddress
++  // 3. If transaction is outgoing but data is incomplete, we fall back to txParams.to (contract address) - this is the bug!
++  const isIncoming = from?.toLowerCase() !== selectedAddress?.toLowerCase();
++  const actualRecipient = decodedData[0] || (isIncoming ? selectedAddress : to);
++
+   const amount = hexToBN(value);
+   const token = { symbol, decimals, address: contractAddress };
+ 
+@@ -269,13 +340,15 @@ function decodeIncomingTransfer(args) {
+ 
+   const { SENT_TOKEN, RECEIVED_TOKEN } = TRANSACTION_TYPES;
+   const transactionType =
+-    renderFullAddress(from) === selectedAddress ? SENT_TOKEN : RECEIVED_TOKEN;
++    renderFullAddress(from)?.toLowerCase() === selectedAddress?.toLowerCase()
++      ? SENT_TOKEN
++      : RECEIVED_TOKEN;
+ 
+   let transactionDetails = {
+     renderTotalGas: `${renderFromWei(totalGas)} ${ticker}`,
+     renderValue: renderToken,
+     renderFrom: renderFullAddress(from),
+-    renderTo: renderFullAddress(to),
++    renderTo: renderFullAddress(actualRecipient),
+     hash,
+     transactionType,
+     txChainId,
+@@ -311,7 +384,7 @@ function decodeIncomingTransfer(args) {
+   const transactionElement = {
+     actionKey,
+     renderFrom: renderFullAddress(from),
+-    renderTo: renderFullAddress(to),
++    renderTo: renderFullAddress(actualRecipient),
+     value: !renderTokenAmount
+       ? strings('transaction.value_not_available')
+       : renderTokenAmount,
+@@ -589,13 +662,17 @@ function decodeConfirmTx(args) {
+   else if (
+     actionKey === strings('transactions.smart_contract_interaction') ||
+     (!actionKey.includes(strings('transactions.sent')) &&
+-      !actionKey.includes(strings('transactions.received')))
++      !actionKey.includes(strings('transactions.send')) &&
++      !actionKey.includes(strings('transactions.received')) &&
++      !actionKey.includes(strings('transactions.receive')))
+   )
+     transactionType = TRANSACTION_TYPES.SITE_INTERACTION;
+-  else if (renderFrom === selectedAddress)
++  else if (renderFrom?.toLowerCase() === selectedAddress?.toLowerCase())
+     transactionType = TRANSACTION_TYPES.SENT;
+-  else if (renderTo === selectedAddress)
++  else if (renderTo?.toLowerCase() === selectedAddress?.toLowerCase())
+     transactionType = TRANSACTION_TYPES.RECEIVED;
++  else transactionType = TRANSACTION_TYPES.SITE_INTERACTION;
++
+   const transactionElement = {
+     renderTo,
+     renderFrom,
+@@ -903,17 +980,16 @@ export default async function decodeTransaction(args) {
+     });
+   } else {
+     switch (actionKey) {
+-      case strings('transactions.sent_tokens'):
+       case strings('transactions.tx_review_perps_deposit'):
+       case strings('transactions.tx_review_predict_deposit'):
+         [transactionElement, transactionDetails] = await decodeTransferTx({
+           ...args,
+           actionKey,
+-          useOriginalActionKey:
+-            actionKey !== strings('transactions.sent_tokens'),
++          useOriginalActionKey: true,
+         });
+         break;
+       case strings('transactions.sent_collectible'):
++      case strings('transactions.received_collectible'):
+         [transactionElement, transactionDetails] = decodeTransferFromTx({
+           ...args,
+           actionKey,
+@@ -925,11 +1001,32 @@ export default async function decodeTransaction(args) {
+           actionKey,
+         });
+         break;
+-      default:
+-        [transactionElement, transactionDetails] = decodeConfirmTx({
+-          ...args,
+-          actionKey,
+-        });
++      default: {
++        // Check if it's a token transfer transaction (has token transfer data)
++        const tokenTransferData = getTokenTransferData(tx);
++        const hasTokenTransferData = !!tokenTransferData?.data;
++
++        // Covers: "Sent {{unit}}", "Sent Ether", "Send {{unit}}", "Send Ether", "Received {{unit}}", "Received Ether", "Receive {{unit}}", "Receive Ether"
++        if (
++          hasTokenTransferData &&
++          (actionKey.startsWith(strings('transactions.sent')) ||
++            actionKey.startsWith(strings('transactions.send')) ||
++            actionKey.startsWith(strings('transactions.received')) ||
++            actionKey.startsWith(strings('transactions.receive')))
++        ) {
++          [transactionElement, transactionDetails] = await decodeTransferTx({
++            ...args,
++            actionKey,
++            useOriginalActionKey: false,
++          });
++        } else {
++          [transactionElement, transactionDetails] = decodeConfirmTx({
++            ...args,
++            actionKey,
++          });
++        }
++        break;
++      }
+     }
+   }
+   return [transactionElement, transactionDetails];
+diff --git a/app/components/UI/TransactionElement/utils.test.js b/app/components/UI/TransactionElement/utils.test.js
+index f3ecaa3e6c1d..0e9834f53303 100644
+--- a/app/components/UI/TransactionElement/utils.test.js
++++ b/app/components/UI/TransactionElement/utils.test.js
+@@ -222,7 +222,7 @@ describe('Transaction Element Utils', () => {
+ 
+       // Assert
+       expect(transactionElement).toEqual({
+-        actionKey: 'Sent USDT',
++        actionKey: 'Received USDT',
+         renderFrom: '0x1440ec793aE50fA046B95bFeCa5aF475b6003f9e',
+         renderTo: '0x77648F1407986479fb1fA5Cc3597084B5dbDB057',
+         value: '5.43 USDT',
+@@ -280,7 +280,7 @@ describe('Transaction Element Utils', () => {
+ 
+       // Assert
+       expect(transactionElement).toEqual({
+-        actionKey: 'Sent USDT',
++        actionKey: 'Received USDT',
+         renderFrom: '0x1440ec793aE50fA046B95bFeCa5aF475b6003f9e',
+         renderTo: '0x77648F1407986479fb1fA5Cc3597084B5dbDB057',
+         value: '1000 USDT',
+@@ -343,7 +343,8 @@ describe('Transaction Element Utils', () => {
+         renderTo: '0x1234567890abcdef1234567890abcdef12345678',
+         value: '5.43 USDC',
+         fiatValue: false,
+-        transactionType: 'transaction_received_token',
++        nonce: undefined,
++        transactionType: 'transaction_sent_token',
+       });
+ 
+       expect(transactionDetails).toEqual({
+diff --git a/app/components/Views/UnifiedTransactionsView/UnifiedTransactionsView.tsx b/app/components/Views/UnifiedTransactionsView/UnifiedTransactionsView.tsx
+index 3713ae78c0a3..ff27524f1f5d 100644
+--- a/app/components/Views/UnifiedTransactionsView/UnifiedTransactionsView.tsx
++++ b/app/components/Views/UnifiedTransactionsView/UnifiedTransactionsView.tsx
+@@ -594,6 +594,7 @@ const UnifiedTransactionsView = ({
+           i={index}
+           navigation={navigation}
+           txChainId={getEvmChainId(item.tx)}
++          selectedAddress={selectedInternalAccount?.address}
+           onSpeedUpAction={onSpeedUpAction}
+           onCancelAction={onCancelAction}
+           signQRTransaction={signQRTransaction}
+@@ -628,8 +629,8 @@ const UnifiedTransactionsView = ({
+         transaction={item.tx}
+         navigation={navigation}
+         index={index}
+-        // Fallback to provided prop; component expects SupportedCaipChainId but only used for links
+-        chainId={(chainId ?? item.tx.chain) as unknown as SupportedCaipChainId}
++        // Use the transaction's chain property for non-EVM transactions (contains CAIP chainId)
++        chainId={item.tx.chain as unknown as SupportedCaipChainId}
+       />
+     );
+   };
+diff --git a/app/components/hooks/useMultichainTransactionDisplay/useMultichainTransactionDisplay.ts b/app/components/hooks/useMultichainTransactionDisplay/useMultichainTransactionDisplay.ts
+index e29291e5fe80..82fcf2cd0e96 100644
+--- a/app/components/hooks/useMultichainTransactionDisplay/useMultichainTransactionDisplay.ts
++++ b/app/components/hooks/useMultichainTransactionDisplay/useMultichainTransactionDisplay.ts
+@@ -6,6 +6,7 @@ import {
+ import I18n, { strings } from '../../../../locales/i18n';
+ import { formatWithThreshold } from '../../../util/assets';
+ import { MULTICHAIN_NETWORK_DECIMAL_PLACES } from '@metamask/multichain-network-controller';
++import { isTransactionIncomplete } from '../../../util/transactions';
+ 
+ interface Asset {
+   unit: string;
+@@ -74,9 +75,13 @@ export function useMultichainTransactionDisplay(
+     locale,
+   );
+ 
++  const isIncomplete = isTransactionIncomplete(transaction.status);
++
+   const typeToTitle: Partial<Record<TransactionType, string>> = {
+-    [TransactionType.Send]: strings('transactions.sent'),
+-    [TransactionType.Receive]: strings('transactions.received'),
++    [TransactionType.Send]: isIncomplete
++      ? `${strings('transactions.send')} ${from?.unit || ''}`
++      : `${strings('transactions.sent')} ${from?.unit || ''}`,
++    [TransactionType.Receive]: `${strings('transactions.received')} ${to?.unit || ''}`,
+     [TransactionType.Swap]: `${strings('transactions.swap')} ${
+       from?.unit
+     } ${strings('transactions.to').toLowerCase()} ${to?.unit}`,
+diff --git a/app/util/transactions/index.js b/app/util/transactions/index.js
+index 2b5dd105f480..fe39773afc94 100644
+--- a/app/util/transactions/index.js
++++ b/app/util/transactions/index.js
+@@ -32,7 +32,17 @@ import {
+ } from '../number';
+ import AppConstants from '../../core/AppConstants';
+ import { isMainnetByChainId } from '../networks';
+-import { UINT256_BN_MAX_VALUE } from '../../constants/transaction';
++import FIRST_PARTY_CONTRACT_NAMES from '../../constants/first-party-contracts';
++import {
++  UINT256_BN_MAX_VALUE,
++  TX_SUBMITTED,
++  TX_APPROVED,
++  TX_UNAPPROVED,
++  TX_PENDING,
++  TX_CANCELLED,
++  TX_REJECTED,
++  TX_FAILED,
++} from '../../constants/transaction';
+ import { NEGATIVE_TOKEN_DECIMALS } from '../../constants/error';
+ import {
+   addCurrencies,
+@@ -563,6 +573,12 @@ export async function getTransactionActionKey(transaction, chainId) {
+     return BRIDGE_TRANSACTION_ACTION_KEY;
+   }
+ 
++  // Check if the 'to' address is a known bridge contract for this chainId
++  const bridgeAddress = FIRST_PARTY_CONTRACT_NAMES.Bridge?.[chainId];
++  if (bridgeAddress && to?.toLowerCase() === bridgeAddress.toLowerCase()) {
++    return BRIDGE_TRANSACTION_ACTION_KEY;
++  }
++
+   // if data in transaction try to get method data
+   if (data && data !== '0x') {
+     const { name } = await getMethodData(data, networkClientId);
+@@ -598,6 +614,26 @@ export async function getTransactionActionKey(transaction, chainId) {
+   return SEND_ETHER_ACTION_KEY;
+ }
+ 
++/**
++ * Checks if a transaction is in an incomplete state (not yet confirmed)
++ * Includes pending, rejected, cancelled, and failed transactions
++ *
++ * @param {string | undefined} status - The transaction status
++ * @returns {boolean} - Whether the transaction is incomplete
++ */
++export function isTransactionIncomplete(status) {
++  if (!status) return false;
++  return [
++    TX_SUBMITTED,
++    TX_APPROVED,
++    TX_UNAPPROVED,
++    TX_PENDING,
++    TX_CANCELLED,
++    TX_REJECTED,
++    TX_FAILED,
++  ].includes(status);
++}
++
+ /**
+  * Returns corresponding transaction type message to show in UI
+  *
+@@ -620,21 +656,44 @@ export async function getActionKey(tx, selectedAddress, ticker, chainId) {
+       currencySymbol = tx.transferInformation.symbol;
+     }
+ 
+-    const incoming = safeToChecksumAddress(tx.txParams.to) === selectedAddress;
+-    const selfSent =
+-      incoming && safeToChecksumAddress(tx.txParams.from) === selectedAddress;
+-
+-    return incoming
+-      ? selfSent
+-        ? currencySymbol
+-          ? strings('transactions.self_sent_unit', { unit: currencySymbol })
+-          : strings('transactions.self_sent_ether')
+-        : currencySymbol
+-          ? strings('transactions.received_unit', { unit: currencySymbol })
+-          : strings('transactions.received_ether')
+-      : currencySymbol
+-        ? strings('transactions.sent_unit', { unit: currencySymbol })
+-        : strings('transactions.sent_ether');
++    // Determine direction based on who initiated the transaction (txParams.from)
++    // This matches the logic in decodeIncomingTransfer (utils.js line 307)
++    // For both token transfers and ETH transfers:
++    // - If txParams.from === selectedAddress, user sent it (outgoing)
++    // - If txParams.from !== selectedAddress, user received it (incoming)
++    const fromAddress = safeToChecksumAddress(tx.txParams.from)?.toLowerCase();
++    const toAddress = safeToChecksumAddress(tx.txParams.to)?.toLowerCase();
++    const selectedAddr = selectedAddress?.toLowerCase();
++
++    // Check if transaction was sent by the selected address
++    const sentByUser = fromAddress === selectedAddr;
++    const incoming = !sentByUser;
++    const selfSent = fromAddress === selectedAddr && toAddress === selectedAddr;
++
++    // Check if transaction is incomplete (not confirmed)
++    const isIncomplete = isTransactionIncomplete(tx.status);
++
++    // Handle self-sent transactions first
++    if (selfSent) {
++      return currencySymbol
++        ? strings('transactions.self_sent_unit', { unit: currencySymbol })
++        : strings('transactions.self_sent_ether');
++    }
++
++    if (incoming) {
++      return currencySymbol
++        ? strings('transactions.received_unit', { unit: currencySymbol })
++        : strings('transactions.received_ether');
++    }
++    // For outgoing transactions, check status
++    if (isIncomplete) {
++      return currencySymbol
++        ? strings('transactions.send_unit', { unit: currencySymbol })
++        : strings('transactions.send_ether');
++    }
++    return currencySymbol
++      ? strings('transactions.sent_unit', { unit: currencySymbol })
++      : strings('transactions.sent_ether');
+   }
+   const transactionActionKey = actionKeys[actionKey];
+ 
+diff --git a/app/util/transactions/index.test.ts b/app/util/transactions/index.test.ts
+index 713971cb2965..46aadafe787b 100644
+--- a/app/util/transactions/index.test.ts
++++ b/app/util/transactions/index.test.ts
+@@ -57,6 +57,7 @@ import {
+   getEther,
+   validateTransactionActionBalance,
+   isSmartContractAddress,
++  isTransactionIncomplete,
+ } from '.';
+ import Engine from '../../core/Engine';
+ import { strings } from '../../../locales/i18n';
+@@ -536,6 +537,33 @@ describe('Transactions utils :: getMethodData', () => {
+   });
+ });
+ 
++describe('Transactions utils :: isTransactionIncomplete', () => {
++  it.each([
++    'submitted',
++    'approved',
++    'unapproved',
++    'pending',
++    'cancelled',
++    'rejected',
++    'failed',
++  ])('returns true for %s status', (status) => {
++    const result = isTransactionIncomplete(status);
++
++    expect(result).toBe(true);
++  });
++
++  it.each([
++    ['confirmed', 'confirmed'],
++    ['undefined', undefined],
++    ['empty string', ''],
++    ['unknown', 'unknown_status'],
++  ])('returns false for %s status', (_description, status) => {
++    const result = isTransactionIncomplete(status);
++
++    expect(result).toBe(false);
++  });
++});
++
+ describe('Transactions utils :: getActionKey', () => {
+   beforeEach(() => {
+     jest
+@@ -700,6 +728,124 @@ describe('Transactions utils :: getActionKey', () => {
+     );
+     expect(result).toBe(strings('transactions.contract_deploy'));
+   });
++
++  it.each([
++    'pending',
++    'submitted',
++    'approved',
++    'cancelled',
++    'rejected',
++    'failed',
++  ])('returns "Send Ether" for %s transactions', async (status) => {
++    spyOnQueryMethod(undefined);
++    const tx = {
++      txParams: {
++        from: MOCK_ADDRESS1,
++        to: MOCK_ADDRESS2,
++      },
++      status,
++    };
++
++    const result = await getActionKey(
++      tx,
++      MOCK_ADDRESS1,
++      undefined,
++      MOCK_CHAIN_ID,
++    );
++
++    expect(result).toBe(strings('transactions.send_ether'));
++  });
++
++  it.each([
++    'pending',
++    'submitted',
++    'approved',
++    'cancelled',
++    'rejected',
++    'failed',
++  ])('returns "Send UNI" for %s transactions with ticker', async (status) => {
++    spyOnQueryMethod(undefined);
++    const tx = {
++      txParams: {
++        from: MOCK_ADDRESS1,
++        to: MOCK_ADDRESS2,
++      },
++      status,
++    };
++
++    const result = await getActionKey(
++      tx,
++      MOCK_ADDRESS1,
++      UNI_TICKER,
++      MOCK_CHAIN_ID,
++    );
++
++    expect(result).toBe(
++      strings('transactions.send_unit', { unit: UNI_TICKER }),
++    );
++  });
++
++  it('returns "Sent Ether" for confirmed transactions', async () => {
++    spyOnQueryMethod(undefined);
++    const tx = {
++      txParams: {
++        from: MOCK_ADDRESS1,
++        to: MOCK_ADDRESS2,
++      },
++      status: 'confirmed',
++    };
++
++    const result = await getActionKey(
++      tx,
++      MOCK_ADDRESS1,
++      undefined,
++      MOCK_CHAIN_ID,
++    );
++
++    expect(result).toBe(strings('transactions.sent_ether'));
++  });
++
++  it('returns "Sent UNI" for confirmed transactions with ticker', async () => {
++    spyOnQueryMethod(undefined);
++    const tx = {
++      txParams: {
++        from: MOCK_ADDRESS1,
++        to: MOCK_ADDRESS2,
++      },
++      status: 'confirmed',
++    };
++
++    const result = await getActionKey(
++      tx,
++      MOCK_ADDRESS1,
++      UNI_TICKER,
++      MOCK_CHAIN_ID,
++    );
++
++    expect(result).toBe(
++      strings('transactions.sent_unit', { unit: UNI_TICKER }),
++    );
++  });
++
++  it('returns "Sent Ether" when status is undefined (defaults to completed)', async () => {
++    spyOnQueryMethod(undefined);
++    const tx = {
++      txParams: {
++        from: MOCK_ADDRESS1,
++        to: MOCK_ADDRESS2,
++      },
++      // status intentionally not provided
++    };
++
++    const result = await getActionKey(
++      tx,
++      MOCK_ADDRESS1,
++      undefined,
++      MOCK_CHAIN_ID,
++    );
++
++    expect(result).toBe(strings('transactions.sent_ether'));
++  });
+ });
+ 
+ describe('Transactions utils :: generateTxWithNewTokenAllowance', () => {
+@@ -1341,21 +1487,26 @@ describe('Transactions utils :: isApprovalTransaction', () => {
+ describe('Transactions utils :: getTransactionReviewActionKey', () => {
+   const transaction = { to: '0x1234567890123456789012345678901234567890' };
+   const chainId = '1';
+-  it('returns `Unknown Method` review action key when transaction action key exists', async () => {
+-    const expectedReviewActionKey = 'Unknown Method';
++
++  it('returns "Confirm" review action key for ETH send transaction', async () => {
++    const expectedReviewActionKey = 'Confirm';
++
+     const result = await getTransactionReviewActionKey(
+       { transaction },
+       chainId,
+     );
++
+     expect(result).toEqual(expectedReviewActionKey);
+   });
+ 
+-  it('returns correct review action key', async () => {
++  it('returns "Increase Allowance" review action key for increase allowance transaction', async () => {
+     const expectedReviewActionKey = 'Increase Allowance';
++
+     const result = await getTransactionReviewActionKey(
+       { transaction: { ...transaction, data: INCREASE_ALLOWANCE_SIGNATURE } },
+       chainId,
+     );
++
+     expect(result).toEqual(expectedReviewActionKey);
+   });
+ });
+diff --git a/e2e/api-mocking/mock-responses/defaults/price-apis.ts b/e2e/api-mocking/mock-responses/defaults/price-apis.ts
+index 92f0264f46f2..b70f6e07b1d6 100644
+--- a/e2e/api-mocking/mock-responses/defaults/price-apis.ts
++++ b/e2e/api-mocking/mock-responses/defaults/price-apis.ts
+@@ -7,6 +7,44 @@ import { MockEventsObject } from '../../../framework';
+  */
+ export const PRICE_API_MOCKS: MockEventsObject = {
+   GET: [
++    {
++      urlEndpoint:
++        /^https:\/\/price\.api\.cx\.metamask\.io\/v1\/exchange-rates\?baseCurrency=.*$/,
++      responseCode: 200,
++      response: {
++        usd: {
++          name: 'US Dollar',
++          ticker: 'usd',
++          value: 1,
++          currencyType: 'fiat',
++        },
++        eth: {
++          name: 'Ether',
++          ticker: 'eth',
++          value: 0.000233,
++          currencyType: 'crypto',
++        },
++        btc: {
++          name: 'Bitcoin',
++          ticker: 'btc',
++          value: 0.000008333,
++          currencyType: 'crypto',
++        },
++        eur: { name: 'Euro', ticker: 'eur', value: 0.85, currencyType: 'fiat' },
++        gbp: {
++          name: 'British Pound Sterling',
++          ticker: 'gbp',
++          value: 0.73,
++          currencyType: 'fiat',
++        },
++        jpy: {
++          name: 'Japanese Yen',
++          ticker: 'jpy',
++          value: 110,
++          currencyType: 'fiat',
++        },
++      },
++    },
+     {
+       urlEndpoint:
+         /^https:\/\/price\.api\.cx\.metamask\.io\/v3\/spot-prices\?assetIds=.*&vsCurrency=usd$/,
+diff --git a/locales/languages/en.json b/locales/languages/en.json
+index af5d3310a46d..eb122969173e 100644
+--- a/locales/languages/en.json
++++ b/locales/languages/en.json
+@@ -3431,6 +3431,11 @@
+     "self_sent_unit": "Sent Yourself {{unit}}",
+     "received_unit": "Received {{unit}}",
+     "sent_collectible": "Sent Collectible",
++    "received_collectible": "Received Collectible",
++    "send_ether": "Send Ether",
++    "send_unit": "Send {{unit}}",
++    "send_collectible": "Send Collectible",
++    "receive_collectible": "Receive Collectible",
+     "sent": "Sent",
+     "received": "Received",
+     "receive": "Receive",

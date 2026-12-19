@@ -1,0 +1,99 @@
+# Falsum Stage 2.7 Blind Holdout v2 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: microsoft/playwright-mcp (30609 stars, license=Apache-2.0)
+# PR: https://github.com/microsoft/playwright-mcp/pull/49
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: RANDOM_MERGED_HUMAN
+# TriageMatch: tests/basic.spec.ts (34 changed test lines)
+# Files: prod=2, test=1
+diff --git a/src/tools/snapshot.ts b/src/tools/snapshot.ts
+index a505659c0..682819fb8 100644
+--- a/src/tools/snapshot.ts
++++ b/src/tools/snapshot.ts
+@@ -133,5 +133,13 @@ export const selectOption: Tool = {
+ };
+ 
+ function refLocator(page: playwright.Page, ref: string): playwright.Locator {
+-  return page.locator(`aria-ref=${ref}`);
++  let frame = page.frames()[0];
++  const match = ref.match(/^f(\d+)(.*)/);
++  if (match) {
++    const frameIndex = parseInt(match[1], 10);
++    frame = page.frames()[frameIndex];
++    ref = match[2];
++  }
++
++  return frame.locator(`aria-ref=${ref}`);
+ }
+diff --git a/src/tools/utils.ts b/src/tools/utils.ts
+index b374f780d..fee6b3226 100644
+--- a/src/tools/utils.ts
++++ b/src/tools/utils.ts
+@@ -79,15 +79,24 @@ export async function runAndWait(context: Context, status: string, callback: (pa
+   };
+ }
+ 
++export async function captureAllFrameSnapshot(page: playwright.Page): Promise<string> {
++  const snapshots = await Promise.all(page.frames().map(frame => frame.locator('html').ariaSnapshot({ ref: true })));
++  const scopedSnapshots = snapshots.map((snapshot, frameIndex) => {
++    if (frameIndex === 0)
++      return snapshot;
++    return snapshot.replaceAll('[ref=', `[ref=f${frameIndex}`);
++  });
++  return scopedSnapshots.join('\n');
++}
++
+ export async function captureAriaSnapshot(page: playwright.Page, status: string = ''): Promise<ToolResult> {
+-  const snapshot = await page.locator('html').ariaSnapshot({ ref: true });
+   return {
+     content: [{ type: 'text', text: `${status ? `${status}\n` : ''}
+ - Page URL: ${page.url()}
+ - Page Title: ${await page.title()}
+ - Page Snapshot
+ \`\`\`yaml
+-${snapshot}
++${await captureAllFrameSnapshot(page)}
+ \`\`\`
+ `
+     }],
+diff --git a/tests/basic.spec.ts b/tests/basic.spec.ts
+index a20bbb205..ed258fd29 100644
+--- a/tests/basic.spec.ts
++++ b/tests/basic.spec.ts
+@@ -363,3 +363,37 @@ test('browser://console', async ({ server }) => {
+     }),
+   }));
+ });
++
++test('stitched aria frames', async ({ server }) => {
++  const response = await server.send({
++    jsonrpc: '2.0',
++    id: 2,
++    method: 'tools/call',
++    params: {
++      name: 'browser_navigate',
++      arguments: {
++        url: 'data:text/html,<h1>Hello</h1><iframe src="data:text/html,<h1>World</h1>"></iframe>',
++      },
++    },
++  });
++
++  expect(response).toEqual(expect.objectContaining({
++    id: 2,
++    result: {
++      content: [{
++        type: 'text',
++        text: `
++- Page URL: data:text/html,<h1>Hello</h1><iframe src="data:text/html,<h1>World</h1>"></iframe>
++- Page Title: 
++- Page Snapshot
++\`\`\`yaml
++- document [ref=s1e2]:
++  - heading \"Hello\" [level=1] [ref=s1e4]
++- document [ref=f1s1e2]:
++  - heading \"World\" [level=1] [ref=f1s1e4]
++\`\`\`
++`,
++      }],
++    },
++  }));
++});

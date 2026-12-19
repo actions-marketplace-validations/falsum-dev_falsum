@@ -1,0 +1,288 @@
+# Falsum Stage 2.7 Blind Holdout v2 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: artsy/force (632 stars, license=MIT)
+# PR: https://github.com/artsy/force/pull/15929
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_TEST_MOVE_OR_SPLIT
+# TriageMatch: modified:src/Apps/Order2/Routes/Checkout/__tests__/Order2CheckoutRoute.jest.tsx, renamed:src/Components/Address/utils/__tests__/useInitialLocationValues.jest.ts
+# Files: prod=4, test=2
+diff --git a/src/Apps/Order2/Routes/Checkout/Components/FulfillmentDetailsStep/Order2DeliveryForm.tsx b/src/Apps/Order2/Routes/Checkout/Components/FulfillmentDetailsStep/Order2DeliveryForm.tsx
+index 537fcf065a7..b83b0a31e40 100644
+--- a/src/Apps/Order2/Routes/Checkout/Components/FulfillmentDetailsStep/Order2DeliveryForm.tsx
++++ b/src/Apps/Order2/Routes/Checkout/Components/FulfillmentDetailsStep/Order2DeliveryForm.tsx
+@@ -15,8 +15,8 @@ import {
+   type FormikContextWithAddress,
+   addressFormFieldsValidator,
+ } from "Components/Address/AddressFormFields"
+-import { getInitialLocationValues } from "Components/Address/utils/getInitialLocationValues"
+ import { sortCountriesForCountryInput } from "Components/Address/utils/sortCountriesForCountryInput"
++import { useInitialLocationValues } from "Components/Address/utils/useInitialLocationValues"
+ import type { Order2DeliveryForm_order$key } from "__generated__/Order2DeliveryForm_order.graphql"
+ import { Formik, type FormikHelpers } from "formik"
+ import { useCallback, useMemo } from "react"
+@@ -46,9 +46,8 @@ export const Order2DeliveryForm: React.FC<Order2DeliveryFormProps> = ({
+   }, [shippableCountries])
+ 
+   // Get initial values based on user location if no existing fulfillment details
+-  const locationBasedInitialValues = useMemo(() => {
+-    return getInitialLocationValues(countryInputOptions)
+-  }, [countryInputOptions])
++  const locationBasedInitialValues =
++    useInitialLocationValues(countryInputOptions)
+ 
+   const checkoutContext = useCheckoutContext()
+ 
+diff --git a/src/Apps/Order2/Routes/Checkout/__tests__/Order2CheckoutRoute.jest.tsx b/src/Apps/Order2/Routes/Checkout/__tests__/Order2CheckoutRoute.jest.tsx
+index 62e2567c16f..c76fd9ce65c 100644
+--- a/src/Apps/Order2/Routes/Checkout/__tests__/Order2CheckoutRoute.jest.tsx
++++ b/src/Apps/Order2/Routes/Checkout/__tests__/Order2CheckoutRoute.jest.tsx
+@@ -5,7 +5,6 @@ import {
+   handleBackNavigation,
+   preventHardReload,
+ } from "Apps/Order2/Utils/navigationGuards"
+-import { getInitialLocationValues } from "Components/Address/utils/getInitialLocationValues"
+ import { flushPromiseQueue } from "DevTools/flushPromiseQueue"
+ import mockStripe from "DevTools/mockStripe"
+ import { setupTestWrapperTL } from "DevTools/setupTestWrapperTL"
+@@ -212,13 +211,6 @@ const testIDs = {
+   deliveryOptionsStep: "DeliveryOptionsStep",
+ }
+ 
+-const mockCountryOptions = [
+-  { text: "", value: "" },
+-  { text: "United States", value: "US" },
+-  { text: "Canada", value: "CA" },
+-  { text: "United Kingdom", value: "GB" },
+-]
+-
+ const helpers = {
+   async waitForLoadingComplete() {
+     act(() => {
+@@ -866,11 +858,9 @@ describe("Order2CheckoutRoute", () => {
+         "Phone number is required",
+       ])
+ 
+-      const initialLocationValues = getInitialLocationValues(mockCountryOptions)
+-
+       const addressInputValue = {
+         name: "John Doe",
+-        country: initialLocationValues.selectedCountry || "US",
++        country: "US",
+         addressLine1: "123 Main St",
+         addressLine2: "Apt 4B",
+         city: "New York",
+diff --git a/src/Components/Address/utils/__tests__/getInitialLocationValues.jest.ts b/src/Components/Address/utils/__tests__/useInitialLocationValues.jest.ts
+similarity index 64%
+rename from src/Components/Address/utils/__tests__/getInitialLocationValues.jest.ts
+rename to src/Components/Address/utils/__tests__/useInitialLocationValues.jest.ts
+index e74e2f02833..2172c61eece 100644
+--- a/src/Components/Address/utils/__tests__/getInitialLocationValues.jest.ts
++++ b/src/Components/Address/utils/__tests__/useInitialLocationValues.jest.ts
+@@ -1,11 +1,12 @@
+-import { getInitialLocationValues } from "../getInitialLocationValues"
++import { renderHook } from "@testing-library/react-hooks"
++import { useInitialLocationValues } from "../useInitialLocationValues"
+ 
+ const mockUseUserLocation = jest.fn()
+ jest.mock("Utils/Hooks/useUserLocation", () => ({
+   useUserLocation: () => mockUseUserLocation(),
+ }))
+ 
+-describe("getInitialLocationValues", () => {
++describe("useInitialLocationValues", () => {
+   const mockCountryOptions = [
+     { text: "", value: "" },
+     { text: "United States", value: "US" },
+@@ -23,8 +24,10 @@ describe("getInitialLocationValues", () => {
+       loading: true,
+     })
+ 
+-    const result = getInitialLocationValues(mockCountryOptions)
+-    expect(result).toEqual({})
++    const { result } = renderHook(() =>
++      useInitialLocationValues(mockCountryOptions),
++    )
++    expect(result.current).toEqual({})
+   })
+ 
+   it("returns empty object when no location country", () => {
+@@ -33,8 +36,10 @@ describe("getInitialLocationValues", () => {
+       loading: false,
+     })
+ 
+-    const result = getInitialLocationValues(mockCountryOptions)
+-    expect(result).toEqual({})
++    const { result } = renderHook(() =>
++      useInitialLocationValues(mockCountryOptions),
++    )
++    expect(result.current).toEqual({})
+   })
+ 
+   it("returns default US country when location doesn't match", () => {
+@@ -43,8 +48,10 @@ describe("getInitialLocationValues", () => {
+       loading: false,
+     })
+ 
+-    const result = getInitialLocationValues(mockCountryOptions)
+-    expect(result).toEqual({
++    const { result } = renderHook(() =>
++      useInitialLocationValues(mockCountryOptions),
++    )
++    expect(result.current).toEqual({
+       selectedCountry: "US",
+       phoneNumberCountryCode: "us",
+     })
+@@ -56,8 +63,10 @@ describe("getInitialLocationValues", () => {
+       loading: false,
+     })
+ 
+-    const result = getInitialLocationValues(mockCountryOptions)
+-    expect(result).toEqual({
++    const { result } = renderHook(() =>
++      useInitialLocationValues(mockCountryOptions),
++    )
++    expect(result.current).toEqual({
+       selectedCountry: "CA",
+       phoneNumberCountryCode: "ca",
+     })
+@@ -69,8 +78,10 @@ describe("getInitialLocationValues", () => {
+       loading: false,
+     })
+ 
+-    const result = getInitialLocationValues(mockCountryOptions)
+-    expect(result).toEqual({
++    const { result } = renderHook(() =>
++      useInitialLocationValues(mockCountryOptions),
++    )
++    expect(result.current).toEqual({
+       selectedCountry: "US",
+       phoneNumberCountryCode: "us", // phone options use lowercase
+     })
+diff --git a/src/Components/Address/utils/getInitialLocationValues.ts b/src/Components/Address/utils/getInitialLocationValues.ts
+deleted file mode 100644
+index 24cbf576b77..00000000000
+--- a/src/Components/Address/utils/getInitialLocationValues.ts
++++ /dev/null
+@@ -1,52 +0,0 @@
+-import { useUserLocation } from "Utils/Hooks/useUserLocation"
+-import { countries as countryPhoneOptions } from "Utils/countries"
+-
+-interface InitialAddressValues {
+-  selectedCountry?: string
+-  phoneNumberCountryCode?: string
+-}
+-
+-/**
+- * Helper function to get initial values for country and phone number country code
+- * based on user's location data.
+- *
+- * @param countryInputOptions - Array of country options for the country select
+- * @returns Object with selectedCountry and phoneNumberCountryCode
+- */
+-
+-export const getInitialLocationValues = (
+-  countryInputOptions: Array<{ text: string; value: string }>,
+-): InitialAddressValues => {
+-  const { location, loading } = useUserLocation()
+-
+-  if (loading || !location?.country) {
+-    return {}
+-  }
+-
+-  let selectedCountry = countryInputOptions[1]?.value
+-
+-  const matchingCountry = countryInputOptions.find(
+-    country =>
+-      location.country &&
+-      country.text.toLowerCase().includes(location.country.toLowerCase()),
+-  )
+-
+-  if (matchingCountry) {
+-    selectedCountry = matchingCountry.value
+-  }
+-
+-  const result: InitialAddressValues = {
+-    selectedCountry,
+-  }
+-
+-  if (selectedCountry) {
+-    const matchingPhoneCountry = countryPhoneOptions.find(
+-      country => country.value.toLowerCase() === selectedCountry.toLowerCase(),
+-    )
+-    if (matchingPhoneCountry) {
+-      result.phoneNumberCountryCode = matchingPhoneCountry.value
+-    }
+-  }
+-
+-  return result
+-}
+diff --git a/src/Components/Address/utils/index.ts b/src/Components/Address/utils/index.ts
+index a50a2ac1250..d58c439cbbe 100644
+--- a/src/Components/Address/utils/index.ts
++++ b/src/Components/Address/utils/index.ts
+@@ -1,3 +1,3 @@
+ export * from "./utils"
+-export * from "./getInitialLocationValues"
++export * from "./useInitialLocationValues"
+ export * from "./sortCountriesForCountryInput"
+diff --git a/src/Components/Address/utils/useInitialLocationValues.ts b/src/Components/Address/utils/useInitialLocationValues.ts
+new file mode 100644
+index 00000000000..f6b35dfdc47
+--- /dev/null
++++ b/src/Components/Address/utils/useInitialLocationValues.ts
+@@ -0,0 +1,56 @@
++import { useUserLocation } from "Utils/Hooks/useUserLocation"
++import { countries as countryPhoneOptions } from "Utils/countries"
++import { useMemo } from "react"
++
++interface InitialAddressValues {
++  selectedCountry?: string
++  phoneNumberCountryCode?: string
++}
++
++/**
++ * Helper function to get initial values for country and phone number country code
++ * based on user's location data.
++ *
++ * @param countryInputOptions - Array of country options for the country select
++ * @returns Object with selectedCountry and phoneNumberCountryCode
++ */
++
++export const useInitialLocationValues = (
++  countryInputOptions: Array<{ text: string; value: string }>,
++): InitialAddressValues => {
++  const { location, loading } = useUserLocation()
++
++  return useMemo(() => {
++    if (loading || !location?.country) {
++      return {}
++    }
++
++    let selectedCountry = countryInputOptions[1]?.value
++
++    const matchingCountry = countryInputOptions.find(
++      country =>
++        location.country &&
++        country.text.toLowerCase().includes(location.country.toLowerCase()),
++    )
++
++    if (matchingCountry) {
++      selectedCountry = matchingCountry.value
++    }
++
++    const result: InitialAddressValues = {
++      selectedCountry,
++    }
++
++    if (selectedCountry) {
++      const matchingPhoneCountry = countryPhoneOptions.find(
++        country =>
++          country.value.toLowerCase() === selectedCountry.toLowerCase(),
++      )
++      if (matchingPhoneCountry) {
++        result.phoneNumberCountryCode = matchingPhoneCountry.value
++      }
++    }
++
++    return result
++  }, [loading, location, countryInputOptions])
++}

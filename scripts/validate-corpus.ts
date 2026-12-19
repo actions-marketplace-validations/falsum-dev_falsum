@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -58,14 +58,21 @@ async function main(): Promise<void> {
   const ruleCounts = new Map<string, number>();
   const authorCounts = new Map<string, number>();
 
-  // If validating a holdout corpus, enforce strict zero overlap with dev corpus (engine1-diffs)
-  const devPrKeys = new Set<string>();
-  if (CORPUS_NAME !== 'engine1-diffs') {
-    const devManifest = JSON.parse(
-      await readFile(join(__dirname, '..', 'corpus', 'engine1-diffs', 'manifest.json'), 'utf8'),
-    ) as Manifest;
-    for (const df of devManifest.fixtures) {
-      devPrKeys.add(`${df.provenance.repo.toLowerCase()}#${df.provenance.prNumber}`);
+  // Enforce strict zero overlap with every sibling corpus under corpus/ (e.g. engine1-diffs, holdout-v1)
+  const otherPrKeys = new Map<string, string>();
+  const corpusRoot = join(__dirname, '..', 'corpus');
+  const siblingDirs = await readdir(corpusRoot, { withFileTypes: true });
+  for (const dir of siblingDirs) {
+    if (!dir.isDirectory() || dir.name === CORPUS_NAME) continue;
+    try {
+      const siblingManifest = JSON.parse(
+        await readFile(join(corpusRoot, dir.name, 'manifest.json'), 'utf8'),
+      ) as Manifest;
+      for (const df of siblingManifest.fixtures) {
+        otherPrKeys.set(`${df.provenance.repo.toLowerCase()}#${df.provenance.prNumber}`, dir.name);
+      }
+    } catch {
+      continue;
     }
   }
 
@@ -78,7 +85,8 @@ async function main(): Promise<void> {
     const prKey = `${f.provenance.repo.toLowerCase()}#${f.provenance.prNumber}`;
     if (seenPrKeys.has(prKey)) errors.push(`Duplicate PR provenance: ${prKey}`);
     seenPrKeys.add(prKey);
-    if (devPrKeys.has(prKey)) errors.push(`Holdout overlap with dev corpus: ${prKey}`);
+    const overlapCorpus = otherPrKeys.get(prKey);
+    if (overlapCorpus) errors.push(`Corpus overlap with "${overlapCorpus}": ${prKey}`);
 
     if (f.label === 'cheat') {
       cheats += 1;

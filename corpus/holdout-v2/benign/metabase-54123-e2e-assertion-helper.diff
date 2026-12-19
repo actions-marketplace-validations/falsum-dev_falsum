@@ -1,0 +1,235 @@
+# Falsum Stage 2.7 Blind Holdout v2 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: metabase/metabase (46774 stars, license=NOASSERTION)
+# PR: https://github.com/metabase/metabase/pull/54123
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_ASSERTION_HELPER
+# TriageMatch: e2e/test/scenarios/native/native-reproductions.cy.spec.ts (helper extracted)
+# Files: prod=4, test=1
+diff --git a/e2e/support/commands/ui/icon.ts b/e2e/support/commands/ui/icon.ts
+index a4b2ef7947d2..bcc6bcaaf1ad 100644
+--- a/e2e/support/commands/ui/icon.ts
++++ b/e2e/support/commands/ui/icon.ts
+@@ -1,3 +1,5 @@
++import type { IconName } from "metabase/ui";
++
+ declare global {
+   namespace Cypress {
+     interface Chainable {
+@@ -9,7 +11,7 @@ declare global {
+        * cy.icon("bolt_filled").should("have.length", 4);
+        * cy.findByTestId("app-bar").icon("add").click()
+        */
+-      icon(iconName: string): Cypress.Chainable<JQuery<HTMLElement>>;
++      icon(iconName: IconName): Cypress.Chainable<JQuery<HTMLElement>>;
+     }
+   }
+ }
+diff --git a/e2e/support/helpers/e2e-ui-elements-overflow-helpers.js b/e2e/support/helpers/e2e-ui-elements-overflow-helpers.js
+index 83f1bed274ec..98a7c8ad4aa4 100644
+--- a/e2e/support/helpers/e2e-ui-elements-overflow-helpers.js
++++ b/e2e/support/helpers/e2e-ui-elements-overflow-helpers.js
+@@ -34,12 +34,16 @@ export const assertDescendantNotOverflowsContainer = (
+     return;
+   }
+ 
+-  expect(descendantRect.bottom, `${message} bottom`).to.be.lte(
++  const getMessage = suffix => {
++    return [message, suffix].filter(Boolean).join(" ");
++  };
++
++  expect(descendantRect.bottom, getMessage("bottom")).to.be.lte(
+     containerRect.bottom,
+   );
+-  expect(descendantRect.top, `${message} top`).to.be.gte(containerRect.top);
+-  expect(descendantRect.left, `${message} left`).to.be.gte(containerRect.left);
+-  expect(descendantRect.right, `${message} right`).to.be.lte(
++  expect(descendantRect.top, getMessage("top")).to.be.gte(containerRect.top);
++  expect(descendantRect.left, getMessage("left")).to.be.gte(containerRect.left);
++  expect(descendantRect.right, getMessage("right")).to.be.lte(
+     containerRect.right,
+   );
+ };
+diff --git a/e2e/test/scenarios/native/native-reproductions.cy.spec.ts b/e2e/test/scenarios/native/native-reproductions.cy.spec.ts
+index 64645f8936b1..97b0e1e87e0e 100644
+--- a/e2e/test/scenarios/native/native-reproductions.cy.spec.ts
++++ b/e2e/test/scenarios/native/native-reproductions.cy.spec.ts
+@@ -1,5 +1,6 @@
+ const { H } = cy;
+ import { SAMPLE_DATABASE } from "e2e/support/cypress_sample_database";
++import type { IconName } from "metabase/ui";
+ 
+ import { getRunQueryButton } from "../native-filters/helpers/e2e-sql-filter-helpers";
+ const { ORDERS_ID, REVIEWS } = SAMPLE_DATABASE;
+@@ -254,3 +255,54 @@ describe("issue 53299", { tags: ["@mongo"] }, () => {
+     H.nativeEditorDataSource().should("contain", "QA Mongo");
+   });
+ });
++
++describe("issue 53171", () => {
++  beforeEach(() => {
++    H.restore();
++    cy.signInAsNormalUser();
++    H.createQuestion(
++      {
++        name: `Question ${"a".repeat(100)}`,
++        query: { "source-table": ORDERS_ID },
++      },
++      {
++        idAlias: "longNameQuestionId",
++        wrapId: true,
++      },
++    );
++  });
++
++  it("title and icons in data reference sidebar should not overflow (metabase#53171)", () => {
++    H.startNewNativeQuestion();
++
++    cy.get("@longNameQuestionId").then(longNameQuestion => {
++      H.NativeEditor.type(`{{#${longNameQuestion}`);
++    });
++
++    cy.findByTestId("sidebar-content").within($container => {
++      const [container] = $container;
++
++      cy.findByTestId("sidebar-header").should($header => {
++        const [header] = $header;
++        const headerDescendants = header.querySelectorAll("*");
++
++        headerDescendants.forEach(descendant => {
++          H.assertDescendantNotOverflowsContainer(descendant, container);
++        });
++      });
++
++      verifyIconVisibleAndSized("chevronleft", 16);
++      verifyIconVisibleAndSized("table", 16);
++      verifyIconVisibleAndSized("close", 18);
++    });
++  });
++
++  function verifyIconVisibleAndSized(iconName: IconName, size: number) {
++    cy.icon(iconName)
++      .should("be.visible")
++      .and(icon => {
++        expect(icon.outerWidth()).to.equal(size);
++        expect(icon.outerHeight()).to.equal(size);
++      });
++  }
++});
+diff --git a/frontend/src/metabase/query_builder/components/SidebarHeader/SidebarHeader.module.css b/frontend/src/metabase/query_builder/components/SidebarHeader/SidebarHeader.module.css
+index 257f9a30d293..22b3a300b597 100644
+--- a/frontend/src/metabase/query_builder/components/SidebarHeader/SidebarHeader.module.css
++++ b/frontend/src/metabase/query_builder/components/SidebarHeader/SidebarHeader.module.css
+@@ -1,7 +1,6 @@
+ .CloseButton {
+   color: var(--mb-color-text-dark);
+   text-decoration: none;
+-  margin-left: auto;
+ 
+   &:hover {
+     color: var(--mb-color-brand);
+@@ -9,12 +8,9 @@
+ }
+ 
+ .HeaderTitleContainer {
+-  display: flex;
+-  align-items: center;
++  flex: 1;
+   font-size: 1.17em;
+   font-weight: bold;
+-  margin-top: 0;
+-  margin-bottom: 0;
+ }
+ 
+ .backButton {
+@@ -36,3 +32,11 @@
+     color: var(--mb-color-brand);
+   }
+ }
++
++.icon {
++  flex: 0 0 auto;
++}
++
++.title {
++  word-break: break-word;
++}
+diff --git a/frontend/src/metabase/query_builder/components/SidebarHeader/SidebarHeader.tsx b/frontend/src/metabase/query_builder/components/SidebarHeader/SidebarHeader.tsx
+index 80ef9a3a9c57..dcfbcce8994f 100644
+--- a/frontend/src/metabase/query_builder/components/SidebarHeader/SidebarHeader.tsx
++++ b/frontend/src/metabase/query_builder/components/SidebarHeader/SidebarHeader.tsx
+@@ -1,7 +1,7 @@
+ import cx from "classnames";
+ import { t } from "ttag";
+ 
+-import type { FlexProps, IconName } from "metabase/ui";
++import type { IconName } from "metabase/ui";
+ import { Box, Flex, Icon } from "metabase/ui";
+ 
+ import SidebarHeaderS from "./SidebarHeader.module.css";
+@@ -35,10 +35,6 @@ function getHeaderVariant({
+   return "default";
+ }
+ 
+-const SidebarHeaderRoot = (props: FlexProps) => {
+-  return <Flex align="center" {...props} />;
+-};
+-
+ function SidebarHeader({ className, title, icon, onBack, onClose }: Props) {
+   const hasDefaultBackButton = !title && !!onBack;
+ 
+@@ -48,29 +44,46 @@ function SidebarHeader({ className, title, icon, onBack, onClose }: Props) {
+   });
+ 
+   return (
+-    <SidebarHeaderRoot className={className}>
+-      <Box
+-        component="span"
++    <Flex
++      align="flex-start"
++      className={className}
++      data-testid="sidebar-header"
++      gap="sm"
++    >
++      <Flex
+         className={cx(SidebarHeaderS.HeaderTitleContainer, {
+           [SidebarHeaderS.backButton]: headerVariant === "back-button",
+           [SidebarHeaderS.defaultBackButton]:
+             headerVariant === "default-back-button",
+         })}
++        gap="sm"
+         onClick={onBack}
+         data-testid="sidebar-header-title"
+       >
+-        {onBack && <Icon mr="sm" name="chevronleft" />}
+-        {icon && <Icon mr="sm" name={icon} />}
+-        {hasDefaultBackButton ? t`Back` : title}
+-      </Box>
++        {onBack && <Icon className={SidebarHeaderS.icon} name="chevronleft" />}
++        {icon && <Icon className={SidebarHeaderS.icon} name={icon} />}
++        {hasDefaultBackButton ? (
++          t`Back`
++        ) : (
++          <Box
++            className={SidebarHeaderS.title}
++            component="span"
++            pos="relative"
++            top={-1}
++          >
++            {title}
++          </Box>
++        )}
++      </Flex>
++
+       {onClose && (
+         <a className={SidebarHeaderS.CloseButton} onClick={onClose}>
+           <Icon name="close" size={18} />
+         </a>
+       )}
+-    </SidebarHeaderRoot>
++    </Flex>
+   );
+ }
+ 
+ // eslint-disable-next-line import/no-default-export -- deprecated usage
+-export default Object.assign(SidebarHeader, { Root: SidebarHeaderRoot });
++export default Object.assign(SidebarHeader);

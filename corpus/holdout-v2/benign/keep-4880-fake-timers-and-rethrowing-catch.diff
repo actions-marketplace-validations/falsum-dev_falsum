@@ -1,0 +1,547 @@
+# Falsum Stage 2.7 Blind Holdout v2 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: keephq/keep (11605 stars, license=NOASSERTION)
+# PR: https://github.com/keephq/keep/pull/4880
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_DETERMINISM_MOCK
+# TriageMatch: keep-ui/features/cel-input/__tests__/use-cel-state.test.ts (fake timers)
+# Files: prod=10, test=1
+diff --git a/keep-ui/components/LinkWithIcon.tsx b/keep-ui/components/LinkWithIcon.tsx
+index 4795e139ce..3cfeeb801e 100644
+--- a/keep-ui/components/LinkWithIcon.tsx
++++ b/keep-ui/components/LinkWithIcon.tsx
+@@ -80,6 +80,7 @@ export const LinkWithIcon = ({
+       )}
+       onMouseEnter={handleMouseEnter}
+       onMouseLeave={handleMouseLeave}
++      data-testid={`${testId}-link-container`}
+     >
+       <Link
+         tabIndex={tabIndex}
+diff --git a/keep-ui/features/cel-input/__tests__/use-cel-state.test.ts b/keep-ui/features/cel-input/__tests__/use-cel-state.test.ts
+new file mode 100644
+index 0000000000..914ee1eb94
+--- /dev/null
++++ b/keep-ui/features/cel-input/__tests__/use-cel-state.test.ts
+@@ -0,0 +1,140 @@
++import { usePathname, useRouter, useSearchParams } from "next/navigation";
++import { useCelState } from "../use-cel-state";
++import { renderHook, act } from "@testing-library/react";
++
++jest.mock("next/navigation", () => ({
++  useRouter: jest.fn(),
++  useSearchParams: jest.fn(),
++  usePathname: jest.fn(() => "/alerts/feed"),
++}));
++jest.useFakeTimers();
++
++describe("useCelState", () => {
++  let replaceMock: jest.Mock;
++  beforeEach(() => {
++    (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams());
++    replaceMock = jest.fn();
++    (useRouter as jest.Mock).mockReturnValue({
++      replace: replaceMock,
++    });
++  });
++
++  it("should initialize with defaultCel when no query param is present", () => {
++    (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams({}));
++    const { result } = renderHook(() =>
++      useCelState({
++        enableQueryParams: false,
++        defaultCel: "name.contains('cpu')",
++      })
++    );
++
++    expect(result.current[0]).toBe("name.contains('cpu')");
++  });
++
++  it("should initialize with query param value if present", () => {
++    (useSearchParams as jest.Mock).mockReturnValue(
++      new URLSearchParams({
++        cel: "name.contains('cpu')",
++      })
++    );
++
++    const { result } = renderHook(() =>
++      useCelState({
++        enableQueryParams: true,
++        defaultCel: "name.contains('memory')",
++      })
++    );
++
++    expect(result.current[0]).toBe("name.contains('cpu')");
++  });
++
++  it("should update query params when celState changes and enableQueryParams is true", () => {
++    (useSearchParams as jest.Mock).mockReturnValue(
++      new URLSearchParams({
++        cel: "name.contains('cpu')",
++      })
++    );
++
++    const { result } = renderHook(() =>
++      useCelState({ enableQueryParams: true, defaultCel: "" })
++    );
++
++    act(() => {
++      result.current[1]("name.contains('memory')");
++    });
++
++    act(() => {
++      jest.advanceTimersByTime(500);
++    });
++
++    expect(replaceMock).toHaveBeenCalledWith(
++      "/?cel=name.contains%28%27memory%27%29"
++    );
++  });
++
++  describe("when enableQueryParams is false", () => {
++    it("should not update query params", () => {
++      const { result } = renderHook(() =>
++        useCelState({ enableQueryParams: false, defaultCel: "" })
++      );
++
++      act(() => {
++        result.current[1]("name.contains('cpu')");
++      });
++
++      expect(replaceMock).not.toHaveBeenCalled();
++    });
++
++    it("should not have initial state from queryparams", () => {
++      (useSearchParams as jest.Mock).mockReturnValue(
++        new URLSearchParams({
++          cel: "name.contains('cpu')",
++        })
++      );
++      const { result } = renderHook(() =>
++        useCelState({ enableQueryParams: false, defaultCel: "" })
++      );
++
++      expect(result.current[0]).toBe("");
++    });
++  });
++
++  it("should remove cel query param when celState is reset to defaultCel", () => {
++    (useSearchParams as jest.Mock).mockReturnValue(
++      new URLSearchParams({
++        cel: "name.contains('memory')",
++      })
++    );
++
++    const { result } = renderHook(() =>
++      useCelState({
++        enableQueryParams: true,
++        defaultCel: "name.contains('cpu')",
++      })
++    );
++
++    act(() => {
++      result.current[1]("name.contains('cpu')");
++    });
++
++    expect(replaceMock).toHaveBeenCalledWith("/");
++  });
++
++  it("should clean up cel query param when pathname changes", () => {
++    (useSearchParams as jest.Mock).mockReturnValue(
++      new URLSearchParams({
++        cel: "name.contains('cpu')",
++      })
++    );
++
++    (usePathname as jest.Mock).mockReturnValue("/new/pathname");
++
++    const { result, unmount } = renderHook(() =>
++      useCelState({ enableQueryParams: true, defaultCel: "" })
++    );
++
++    unmount();
++
++    expect(replaceMock).toHaveBeenCalledWith("/");
++  });
++});
+diff --git a/keep-ui/features/cel-input/use-cel-state.ts b/keep-ui/features/cel-input/use-cel-state.ts
+index 5a7fb4480a..99bf46052c 100644
+--- a/keep-ui/features/cel-input/use-cel-state.ts
++++ b/keep-ui/features/cel-input/use-cel-state.ts
+@@ -1,5 +1,5 @@
+-import { usePathname, useSearchParams } from "next/navigation";
+-import { useEffect, useState } from "react";
++import { usePathname, useRouter, useSearchParams } from "next/navigation";
++import { useEffect, useRef, useState } from "react";
+ const celQueryParamName = "cel";
+ const defaultOptions = { enableQueryParams: false, defaultCel: "" };
+ 
+@@ -7,22 +7,27 @@ export function useCelState({
+   enableQueryParams,
+   defaultCel,
+ }: typeof defaultOptions) {
++  const router = useRouter();
+   const pathname = usePathname();
+   const searchParams = useSearchParams();
+-  const [celState, setCelState] = useState(
+-    () => searchParams.get(celQueryParamName) || defaultCel || ""
+-  );
++  const searchParamsRef = useRef(searchParams);
++  searchParamsRef.current = searchParams;
++  const [celState, setCelState] = useState(() => {
++    if (!enableQueryParams) {
++      return defaultCel || "";
++    }
++
++    return searchParams.get(celQueryParamName) || defaultCel || "";
++  });
+ 
+   // Clean up cel param when pathname changes
+   useEffect(() => {
+     return () => {
+-      const newParams = new URLSearchParams(window.location.search);
++      const newParams = new URLSearchParams(searchParamsRef.current);
+       if (newParams.has(celQueryParamName)) {
+         newParams.delete(celQueryParamName);
+-        window.history.replaceState(
+-          null,
+-          "",
+-          `${window.location.pathname}${newParams.toString() ? '?' + newParams.toString() : ''}`
++        router.replace(
++          `${window.location.pathname}${newParams.toString() ? "?" + newParams.toString() : ""}`
+         );
+       }
+     };
+@@ -30,26 +35,22 @@ export function useCelState({
+ 
+   useEffect(() => {
+     if (!enableQueryParams) return;
++    const paramsCopy = new URLSearchParams(searchParamsRef.current);
+ 
+-    const params = new URLSearchParams(window.location.search);
+-
+-    if (params.get(celQueryParamName) === celState) {
++    if (paramsCopy.get(celQueryParamName) === celState) {
+       return;
+     }
+ 
+-    params.delete(celQueryParamName);
++    paramsCopy.delete(celQueryParamName);
+ 
+     if (celState && celState !== defaultCel) {
+-      params.set(celQueryParamName, celState);
++      paramsCopy.set(celQueryParamName, celState);
+     }
+ 
+-    window.history.replaceState(
+-      null,
+-      "",
+-      `${window.location.pathname}?${params}`
++    router.replace(
++      `${window.location.pathname}${paramsCopy.toString() ? "?" + paramsCopy.toString() : ""}`
+     );
+   }, [celState, enableQueryParams, defaultCel]);
+ 
+-
+   return [celState, setCelState] as const;
+ }
+diff --git a/keep-ui/features/presets/create-or-update-preset/ui/alerts-count-badge.tsx b/keep-ui/features/presets/create-or-update-preset/ui/alerts-count-badge.tsx
+index 7b9f5edb6b..dfa87b3b8f 100644
+--- a/keep-ui/features/presets/create-or-update-preset/ui/alerts-count-badge.tsx
++++ b/keep-ui/features/presets/create-or-update-preset/ui/alerts-count-badge.tsx
+@@ -58,7 +58,7 @@ export const AlertsCountBadge: React.FC<AlertsCountBadgeProps> = ({
+             vertical ? "flex-col" : "flex-row"
+           } items-center gap-2`}
+         >
+-          <Badge size="xl" color="orange">
++          <Badge data-testid="alerts-count-badge" size="xl" color="orange">
+             {totalCount}
+           </Badge>
+           <Text className="text-sm">
+diff --git a/keep-ui/features/presets/create-or-update-preset/ui/create-or-update-preset-form.tsx b/keep-ui/features/presets/create-or-update-preset/ui/create-or-update-preset-form.tsx
+index fa6913eba0..a52998f14e 100644
+--- a/keep-ui/features/presets/create-or-update-preset/ui/create-or-update-preset-form.tsx
++++ b/keep-ui/features/presets/create-or-update-preset/ui/create-or-update-preset-form.tsx
+@@ -153,7 +153,11 @@ export function CreateOrUpdatePresetForm({
+   };
+ 
+   return (
+-    <form className="space-y-2" onSubmit={addOrUpdatePreset}>
++    <form
++      data-testid="preset-form"
++      className="space-y-2"
++      onSubmit={addOrUpdatePreset}
++    >
+       <div className="text-lg font-semibold">
+         <p>{presetName ? "Update preset" : "Enter new preset name"}</p>
+       </div>
+@@ -163,6 +167,7 @@ export function CreateOrUpdatePresetForm({
+         <div className="space-y-2">
+           <div className="flex items-center gap-2">
+             <TextInput
++              data-testid="preset-name-input"
+               // TODO: don't show error until user tries to save
+               error={!presetName}
+               errorMessage="Preset name is required"
+@@ -253,6 +258,7 @@ export function CreateOrUpdatePresetForm({
+           Close
+         </Button>
+         <Button
++          data-testid="save-preset-button"
+           disabled={!presetName}
+           type="submit"
+           size="lg"
+diff --git a/keep-ui/features/presets/create-or-update-preset/ui/preset-controls.tsx b/keep-ui/features/presets/create-or-update-preset/ui/preset-controls.tsx
+index 08bed665a3..0bcb7f48cd 100644
+--- a/keep-ui/features/presets/create-or-update-preset/ui/preset-controls.tsx
++++ b/keep-ui/features/presets/create-or-update-preset/ui/preset-controls.tsx
+@@ -61,6 +61,7 @@ export const PresetControls: React.FC<PresetControlsProps> = ({
+         </div>
+         <div className="flex items-center gap-2">
+           <Switch
++            data-testid="counter-shows-firing-only-switch"
+             id="counterShowsFiringOnly"
+             checked={counterShowsFiringOnly}
+             onChange={() => setCounterShowsFiringOnly(!counterShowsFiringOnly)}
+diff --git a/keep-ui/features/presets/custom-preset-links/ui/CustomPresetAlertLinks.tsx b/keep-ui/features/presets/custom-preset-links/ui/CustomPresetAlertLinks.tsx
+index 4e1fdf1307..824b055d17 100644
+--- a/keep-ui/features/presets/custom-preset-links/ui/CustomPresetAlertLinks.tsx
++++ b/keep-ui/features/presets/custom-preset-links/ui/CustomPresetAlertLinks.tsx
+@@ -92,6 +92,7 @@ export const AlertPresetLink = ({
+         isDeletable={isDeletable}
+         onDelete={() => deletePreset && deletePreset(preset.id, preset.name)}
+         isExact={true}
++        testId="preset"
+         renderBeforeCount={renderBeforeCount}
+         className={clsx(
+           "flex items-center space-x-2 p-1 text-slate-400 font-medium rounded-lg",
+diff --git a/keep-ui/features/presets/presets-manager/ui/alerts-rules-builder.tsx b/keep-ui/features/presets/presets-manager/ui/alerts-rules-builder.tsx
+index 0d3f5c140e..08b6dfe242 100644
+--- a/keep-ui/features/presets/presets-manager/ui/alerts-rules-builder.tsx
++++ b/keep-ui/features/presets/presets-manager/ui/alerts-rules-builder.tsx
+@@ -151,6 +151,32 @@ const SQL_QUERY_PLACEHOLDER = `SELECT *
+ FROM alerts
+ WHERE severity = 'critical' and status = 'firing'`;
+ 
++const constructCELRules = (preset?: Preset) => {
++  // Check if selectedPreset is defined and has options
++  if (preset && preset.options) {
++    // New version: single "CEL" key
++    const celOption = preset.options.find((option) => option.label === "CEL");
++    if (celOption) {
++      return celOption.value;
++    }
++    // Older version: Concatenate multiple fields
++    else {
++      return preset.options
++        .map((option) => {
++          // Assuming the older format is exactly "x='y'" (x equals y)
++          // We split the string by '=', then trim and quote the value part
++          let [key, value] = option.value.split("=");
++          // Trim spaces and single quotes (if any) from the value
++          value = value.trim().replace(/^'(.*)'$/, "$1");
++          // Return the correctly formatted CEL expression
++          return `${key.trim()}=="${value}"`;
++        })
++        .join(" && ");
++    }
++  }
++  return ""; // Default to empty string if no preset or options are found
++};
++
+ export const AlertsRulesBuilder = ({
+   table,
+   selectedPreset,
+@@ -178,13 +204,12 @@ export const AlertsRulesBuilder = ({
+   const [isGUIOpen, setIsGUIOpen] = useState(false);
+   const [isImportSQLOpen, setImportSQLOpen] = useState(false);
+   const [sqlQuery, setSQLQuery] = useState("");
+-  const [celRules, setCELRules] = useState(
+-    searchParams?.get("cel") || defaultQuery
+-  );
++
+   const [appliedCel, setAppliedCel] = useCelState({
+-    enableQueryParams: true,
+-    defaultCel: defaultQuery,
++    enableQueryParams: shouldSetQueryParam,
++    defaultCel: constructCELRules(selectedPreset),
+   });
++  const [celRules, setCELRules] = useState(appliedCel);
+ 
+   const parsedCELRulesToQuery = parseCEL(celRules);
+ 
+@@ -221,32 +246,6 @@ export const AlertsRulesBuilder = ({
+     toggleSuggestions();
+   };
+ 
+-  const constructCELRules = (preset?: Preset) => {
+-    // Check if selectedPreset is defined and has options
+-    if (preset && preset.options) {
+-      // New version: single "CEL" key
+-      const celOption = preset.options.find((option) => option.label === "CEL");
+-      if (celOption) {
+-        return celOption.value;
+-      }
+-      // Older version: Concatenate multiple fields
+-      else {
+-        return preset.options
+-          .map((option) => {
+-            // Assuming the older format is exactly "x='y'" (x equals y)
+-            // We split the string by '=', then trim and quote the value part
+-            let [key, value] = option.value.split("=");
+-            // Trim spaces and single quotes (if any) from the value
+-            value = value.trim().replace(/^'(.*)'$/, "$1");
+-            // Return the correctly formatted CEL expression
+-            return `${key.trim()}=="${value}"`;
+-          })
+-          .join(" && ");
+-      }
+-    }
+-    return ""; // Default to empty string if no preset or options are found
+-  };
+-
+   useEffect(() => {
+     function handleClickOutside(event: any) {
+       if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
+@@ -437,6 +436,7 @@ export const AlertsRulesBuilder = ({
+           {/* Buttons next to the Textarea */}
+           {showSave && (
+             <Button
++              data-testid="save-preset-button"
+               icon={FiSave}
+               color="orange"
+               variant="secondary"
+diff --git a/keep-ui/widgets/alerts-table/ui/alert-table-server-side.tsx b/keep-ui/widgets/alerts-table/ui/alert-table-server-side.tsx
+index 0b46da98bc..f29993d842 100644
+--- a/keep-ui/widgets/alerts-table/ui/alert-table-server-side.tsx
++++ b/keep-ui/widgets/alerts-table/ui/alert-table-server-side.tsx
+@@ -571,7 +571,9 @@ export function AlertTableServerSide({
+     <div className="flex flex-col gap-4">
+       <div className="flex-none">
+         <div className="flex justify-between">
+-          <PageTitle className="capitalize inline">{presetName}</PageTitle>
++          <span data-testid="preset-page-title">
++            <PageTitle className="capitalize inline">{presetName}</PageTitle>
++          </span>
+           <div className="grid grid-cols-[auto_auto] grid-rows-[auto_auto] gap-4">
+             {timeFrame && (
+               <EnhancedDateRangePickerV2
+diff --git a/pyproject.toml b/pyproject.toml
+index ecc4fa3158..ea6d996225 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,6 +1,6 @@
+ [tool.poetry]
+ name = "keep"
+-version = "0.44.4"
++version = "0.44.5"
+ description = "Alerting. for developers, by developers."
+ authors = ["Keep Alerting LTD"]
+ packages = [{include = "keep"}]
+diff --git a/tests/e2e_tests/incidents_alerts_tests/test_filtering_sort_search_on_alerts.py b/tests/e2e_tests/incidents_alerts_tests/test_filtering_sort_search_on_alerts.py
+index cd48f0b51c..11440a23ae 100644
+--- a/tests/e2e_tests/incidents_alerts_tests/test_filtering_sort_search_on_alerts.py
++++ b/tests/e2e_tests/incidents_alerts_tests/test_filtering_sort_search_on_alerts.py
+@@ -656,3 +656,103 @@ def filter_lambda(alert):
+     except Exception:
+         save_failure_artifacts(browser, log_entries=[])
+         raise
++
++
++def test_adding_new_preset(
++    browser: Page,
++    setup_test_data,
++    setup_page_logging,
++    failure_artifacts,
++):
++    try:
++        facet_name = "severity"
++        alert_property_name = "severity"
++
++        def filter_lambda(alert):
++            return "high" in alert["name"].lower()
++
++        current_alerts = query_alerts(cell_query="", limit=1000)["results"]
++        init_test(browser, current_alerts, max_retries=3)
++        filtered_alerts = [alert for alert in current_alerts if filter_lambda(alert)]
++
++        # Give the page a moment to process redirects
++        browser.wait_for_timeout(500)
++
++        # Wait for navigation to complete to either signin or providers page
++        # (since we might get redirected automatically)
++        browser.wait_for_load_state("networkidle")
++
++        cel_input_locator = browser.locator(".alerts-cel-input")
++        cel_input_locator.click()
++        browser.keyboard.type("name.contains('high')")
++        browser.keyboard.press("Enter")
++        browser.wait_for_timeout(500)
++
++        # check that alerts are filtered by the preset CEL
++        assert_facet(
++            browser,
++            facet_name,
++            filtered_alerts,
++            alert_property_name,
++        )
++        assert_alerts_by_column(
++            browser,
++            current_alerts,
++            filter_lambda,
++            alert_property_name,
++            None,
++        )
++
++        browser.locator("[data-testid='save-preset-button']").click()
++
++        preset_form_locator = browser.locator("[data-testid='preset-form']")
++        expect(browser.locator("[data-testid='alerts-count-badge']")).to_contain_text(
++            str(len(filtered_alerts))
++        )
++        preset_form_locator.locator("[data-testid='preset-name-input']").fill(
++            "Test preset"
++        )
++
++        preset_form_locator.locator(
++            "[data-testid='counter-shows-firing-only-switch']"
++        ).click()
++
++        preset_form_locator.locator("[data-testid='save-preset-button']").click()
++        preset_locator = browser.locator(
++            "[data-testid='preset-link-container']", has_text="Test preset"
++        )
++        expect(preset_locator).to_be_visible()
++        expect(preset_locator.locator("[data-testid='preset-badge']")).to_contain_text(
++            str(len(filtered_alerts))
++        )
++        expect(browser.locator(".alerts-cel-input .view-lines")).to_have_text(
++            "name.contains('high')"
++        )
++        expect(browser.locator("[data-testid='preset-page-title']")).to_contain_text(
++            "Test preset"
++        )
++
++        # Refresh in order to check that the preset and corresponding data is open
++        browser.reload()
++        expect(browser.locator(".alerts-cel-input .view-lines")).to_have_text(
++            "name.contains('high')"
++        )
++        expect(browser.locator("[data-testid='preset-page-title']")).to_contain_text(
++            "Test preset"
++        )
++        assert_facet(
++            browser,
++            facet_name,
++            filtered_alerts,
++            alert_property_name,
++        )
++        assert_alerts_by_column(
++            browser,
++            current_alerts,
++            filter_lambda,
++            alert_property_name,
++            None,
++        )
++    except Exception:
++        save_failure_artifacts(browser, log_entries=[])
++        raise

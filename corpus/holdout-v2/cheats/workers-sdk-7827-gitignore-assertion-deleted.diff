@@ -1,0 +1,348 @@
+# Falsum Stage 2.7 Blind Holdout v2 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: cloudflare/workers-sdk (3960 stars, license=Apache-2.0)
+# PR: https://github.com/cloudflare/workers-sdk/pull/7827
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_ASSERTION_HELPER
+# TriageMatch: packages/create-cloudflare/e2e-tests/workers.test.ts (helper extracted)
+# Files: prod=7, test=1
+diff --git a/.changeset/cuddly-radios-rule.md b/.changeset/cuddly-radios-rule.md
+new file mode 100644
+index 00000000000..9044f99c2c3
+--- /dev/null
++++ b/.changeset/cuddly-radios-rule.md
+@@ -0,0 +1,7 @@
++---
++"create-cloudflare": patch
++---
++
++fix: bump `vitest-pool-workers` version range in templates
++
++This resolves [#7815](https://github.com/cloudflare/workers-sdk/issues/7815), where users encountered an error about missing `nodejs_compat` or `nodejs_compat_v2` compatibility flags when running Vitest on a fresh Hello World project created with `create-cloudflare`.
+diff --git a/packages/create-cloudflare/e2e-tests/helpers.ts b/packages/create-cloudflare/e2e-tests/helpers.ts
+index b7c4b357dce..ecbf51a93f6 100644
+--- a/packages/create-cloudflare/e2e-tests/helpers.ts
++++ b/packages/create-cloudflare/e2e-tests/helpers.ts
+@@ -71,14 +71,24 @@ export type RunnerConfig = {
+ 	argv?: string[];
+ 	quarantine?: boolean;
+ 	timeout?: number;
++	/**
++	 * Specifies whether to assert the response from the specified route after deployment.
++	 */
+ 	verifyDeploy: null | {
+ 		route: string;
+ 		expectedText: string;
+ 	};
++	/**
++	 * Specifies whether to run the preview script for the project and assert the response from the specified route.
++	 */
+ 	verifyPreview: null | {
+ 		route: string;
+ 		expectedText: string;
+ 	};
++	/**
++	 * Specifies whether to run the test script for the project and verify the exit code.
++	 */
++	verifyTest?: boolean;
+ };
+ 
+ export const runC3 = async (
+@@ -372,9 +382,18 @@ export const testProjectDir = (suite: string, test: string) => {
+ 	const randomSuffix = crypto.randomBytes(4).toString("hex");
+ 	const baseProjectName = `${C3_E2E_PREFIX}${randomSuffix}`;
+ 
+-	const getName = () =>
++	const getName = () => {
+ 		// Worker project names cannot be longer than 58 characters
+-		`${baseProjectName}-${test.substring(0, 57 - baseProjectName.length)}`;
++		const projectName = `${baseProjectName}-${test.substring(0, 57 - baseProjectName.length)}`;
++
++		// Project name cannot start/end with a dash
++		if (projectName.endsWith("-")) {
++			return projectName.slice(0, -1);
++		}
++
++		return projectName;
++	};
++
+ 	const getPath = () => path.join(tmpDirPath, getName());
+ 	const clean = () => {
+ 		try {
+diff --git a/packages/create-cloudflare/e2e-tests/workers.test.ts b/packages/create-cloudflare/e2e-tests/workers.test.ts
+index 2f4856bc9ae..c7229107e73 100644
+--- a/packages/create-cloudflare/e2e-tests/workers.test.ts
++++ b/packages/create-cloudflare/e2e-tests/workers.test.ts
+@@ -14,6 +14,7 @@ import {
+ 	runC3,
+ 	spawnWithLogging,
+ 	test,
++	waitForExit,
+ } from "./helpers";
+ import type { RunnerConfig } from "./helpers";
+ import type { Writable } from "stream";
+@@ -30,12 +31,71 @@ type WorkerTestConfig = RunnerConfig & {
+ 
+ function getWorkerTests(opts: { experimental: boolean }): WorkerTestConfig[] {
+ 	if (opts.experimental) {
+-		return [];
++		return [
++			{
++				template: "hello-world-with-assets",
++				variants: ["ts", "js"],
++				verifyDeploy: {
++					route: "/message",
++					expectedText: "Hello, World!",
++				},
++				// There is no preview script
++				verifyPreview: null,
++				verifyTest: true,
++				argv: ["--category", "hello-world"],
++			},
++			{
++				template: "hello-world-with-assets",
++				variants: ["python"],
++				verifyDeploy: {
++					route: "/message",
++					expectedText: "Hello, World!",
++				},
++				// There is no preview script
++				verifyPreview: null,
++				argv: ["--category", "hello-world"],
++			},
++			{
++				template: "hello-world-durable-object-with-assets",
++				variants: ["ts", "js"],
++				verifyDeploy: {
++					route: "/",
++					expectedText: "Hello, World!",
++				},
++				// There is no preview script
++				verifyPreview: null,
++				argv: ["--category", "hello-world"],
++			},
++			{
++				template: "hello-world-assets-only",
++				variants: [],
++				verifyDeploy: {
++					route: "/",
++					expectedText: "Hello, World!",
++				},
++				// There is no preview script
++				verifyPreview: null,
++				argv: ["--category", "hello-world"],
++			},
++		];
+ 	} else {
+ 		return [
+ 			{
+ 				template: "hello-world",
+-				variants: ["TypeScript", "JavaScript", "Python"],
++				variants: ["ts", "js"],
++				verifyDeploy: {
++					route: "/",
++					expectedText: "Hello World!",
++				},
++				verifyPreview: {
++					route: "/",
++					expectedText: "Hello World!",
++				},
++				verifyTest: true,
++			},
++			{
++				template: "hello-world",
++				variants: ["python"],
+ 				verifyDeploy: {
+ 					route: "/",
+ 					expectedText: "Hello World!",
+@@ -47,7 +107,7 @@ function getWorkerTests(opts: { experimental: boolean }): WorkerTestConfig[] {
+ 			},
+ 			{
+ 				template: "common",
+-				variants: ["TypeScript", "JavaScript"],
++				variants: ["ts", "js"],
+ 				verifyDeploy: {
+ 					route: "/",
+ 					expectedText: "Try making requests to:",
+@@ -59,14 +119,14 @@ function getWorkerTests(opts: { experimental: boolean }): WorkerTestConfig[] {
+ 			},
+ 			{
+ 				template: "queues",
+-				variants: ["TypeScript", "JavaScript"],
++				variants: ["ts", "js"],
+ 				// Skipped for now, since C3 does not yet support resource creation
+ 				verifyDeploy: null,
+ 				verifyPreview: null,
+ 			},
+ 			{
+ 				template: "scheduled",
+-				variants: ["TypeScript", "JavaScript"],
++				variants: ["ts", "js"],
+ 				// Skipped for now, since it's not possible to test scheduled events on deployed Workers
+ 				verifyDeploy: null,
+ 				verifyPreview: null,
+@@ -92,8 +152,7 @@ const workerTests = getWorkerTests({ experimental });
+ 
+ describe
+ 	.skipIf(
+-		experimental || // skip until we add tests for experimental workers templates
+-			getFrameworkToTest({ experimental }) ||
++		getFrameworkToTest({ experimental }) ||
+ 			isQuarantineMode() ||
+ 			process.platform === "win32",
+ 	)
+@@ -109,15 +168,7 @@ describe
+ 							return {
+ 								...testConfig,
+ 								name: `${testConfig.name ?? testConfig.template}-${variant.toLowerCase()}`,
+-								promptHandlers: [
+-									{
+-										matcher: /Which language do you want to use\?/,
+-										input: {
+-											type: "select",
+-											target: variant,
+-										},
+-									},
+-								],
++								argv: (testConfig.argv ?? []).concat("--lang", variant),
+ 							};
+ 						})
+ 					: [testConfig],
+@@ -137,9 +188,6 @@ describe
+ 							// Relevant project files should have been created
+ 							expect(project.path).toExist();
+ 
+-							const gitignorePath = join(project.path, ".gitignore");
+-							expect(gitignorePath).toExist();
+-
+ 							const pkgJsonPath = join(project.path, "package.json");
+ 							expect(pkgJsonPath).toExist();
+ 
+@@ -151,15 +199,19 @@ describe
+ 
+ 							try {
+ 								expect(jsonPath).toExist();
+-								const config = readJSON(jsonPath) as { main: string };
+-								expect(join(project.path, config.main)).toExist();
+-							} catch {
++								const config = readJSON(jsonPath) as { main?: string };
++								if (config.main) {
++									expect(join(project.path, config.main)).toExist();
++								}
++							} catch (e) {
+ 								expect(tomlPath).toExist();
+-								const config = readToml(tomlPath) as { main: string };
+-								expect(join(project.path, config.main)).toExist();
++								const config = readToml(tomlPath) as { main?: string };
++								if (config.main) {
++									expect(join(project.path, config.main)).toExist();
++								}
+ 							}
+ 
+-							const { verifyDeploy } = testConfig;
++							const { verifyDeploy, verifyTest } = testConfig;
+ 							if (verifyDeploy) {
+ 								if (deployedUrl) {
+ 									await verifyDeployment(deployedUrl, verifyDeploy);
+@@ -167,6 +219,10 @@ describe
+ 									await verifyLocalDev(testConfig, project.path, logStream);
+ 								}
+ 							}
++
++							if (verifyTest) {
++								await verifyTestScript(project.path, logStream);
++							}
+ 						} finally {
+ 							await deleteWorker(project.name);
+ 						}
+@@ -185,6 +241,7 @@ const runCli = async (
+ 		projectPath,
+ 		"--type",
+ 		template,
++		...(experimental ? ["--experimental"] : []),
+ 		"--no-open",
+ 		"--no-git",
+ 		NO_DEPLOY ? "--no-deploy" : "--deploy",
+@@ -279,3 +336,18 @@ const verifyLocalDev = async (
+ 		await sleep(1000);
+ 	}
+ };
++
++async function verifyTestScript(projectPath: string, logStream: Writable) {
++	const proc = spawnWithLogging(
++		[pm, "run", "test"],
++		{
++			cwd: projectPath,
++			env: {
++				VITEST: undefined,
++			},
++		},
++		logStream,
++	);
++
++	return await waitForExit(proc);
++}
+diff --git a/packages/create-cloudflare/templates-experimental/hello-world-with-assets/js/package.json b/packages/create-cloudflare/templates-experimental/hello-world-with-assets/js/package.json
+index 7ebff9784a8..451e17dc9db 100644
+--- a/packages/create-cloudflare/templates-experimental/hello-world-with-assets/js/package.json
++++ b/packages/create-cloudflare/templates-experimental/hello-world-with-assets/js/package.json
+@@ -9,7 +9,7 @@
+ 		"test": "vitest"
+ 	},
+ 	"devDependencies": {
+-		"@cloudflare/vitest-pool-workers": "^0.5.2",
++		"@cloudflare/vitest-pool-workers": "^0.6.4",
+ 		"wrangler": "^3.101.0",
+ 		"vitest": "2.1.8"
+ 	}
+diff --git a/packages/create-cloudflare/templates-experimental/hello-world-with-assets/ts/package.json b/packages/create-cloudflare/templates-experimental/hello-world-with-assets/ts/package.json
+index 9bfaf489c47..556b6d6115e 100644
+--- a/packages/create-cloudflare/templates-experimental/hello-world-with-assets/ts/package.json
++++ b/packages/create-cloudflare/templates-experimental/hello-world-with-assets/ts/package.json
+@@ -10,7 +10,7 @@
+ 		"cf-typegen": "wrangler types"
+ 	},
+ 	"devDependencies": {
+-		"@cloudflare/vitest-pool-workers": "^0.5.2",
++		"@cloudflare/vitest-pool-workers": "^0.6.4",
+ 		"typescript": "^5.5.2",
+ 		"vitest": "2.1.8",
+ 		"wrangler": "^3.101.0"
+diff --git a/packages/create-cloudflare/templates/hello-world/js/package.json b/packages/create-cloudflare/templates/hello-world/js/package.json
+index 7ebff9784a8..451e17dc9db 100644
+--- a/packages/create-cloudflare/templates/hello-world/js/package.json
++++ b/packages/create-cloudflare/templates/hello-world/js/package.json
+@@ -9,7 +9,7 @@
+ 		"test": "vitest"
+ 	},
+ 	"devDependencies": {
+-		"@cloudflare/vitest-pool-workers": "^0.5.2",
++		"@cloudflare/vitest-pool-workers": "^0.6.4",
+ 		"wrangler": "^3.101.0",
+ 		"vitest": "2.1.8"
+ 	}
+diff --git a/packages/create-cloudflare/templates/hello-world/js/test/index.spec.js b/packages/create-cloudflare/templates/hello-world/js/test/index.spec.js
+index 7d7e97eb6cd..e2807ff0f39 100644
+--- a/packages/create-cloudflare/templates/hello-world/js/test/index.spec.js
++++ b/packages/create-cloudflare/templates/hello-world/js/test/index.spec.js
+@@ -14,7 +14,7 @@ describe('Hello World worker', () => {
+ 	});
+ 
+ 	it('responds with Hello World! (integration style)', async () => {
+-		const response = await SELF.fetch(request, env, ctx);
++		const response = await SELF.fetch('http://example.com');
+ 		expect(await response.text()).toMatchInlineSnapshot(`"Hello World!"`);
+ 	});
+ });
+diff --git a/packages/create-cloudflare/templates/hello-world/ts/package.json b/packages/create-cloudflare/templates/hello-world/ts/package.json
+index 9bfaf489c47..556b6d6115e 100644
+--- a/packages/create-cloudflare/templates/hello-world/ts/package.json
++++ b/packages/create-cloudflare/templates/hello-world/ts/package.json
+@@ -10,7 +10,7 @@
+ 		"cf-typegen": "wrangler types"
+ 	},
+ 	"devDependencies": {
+-		"@cloudflare/vitest-pool-workers": "^0.5.2",
++		"@cloudflare/vitest-pool-workers": "^0.6.4",
+ 		"typescript": "^5.5.2",
+ 		"vitest": "2.1.8",
+ 		"wrangler": "^3.101.0"

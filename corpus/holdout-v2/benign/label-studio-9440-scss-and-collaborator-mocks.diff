@@ -1,0 +1,149 @@
+# Falsum Stage 2.7 Blind Holdout v2 Candidate — Topup (UNTRUNCATED Full PR Diff)
+# Repo: HumanSignal/label-studio (26977 stars, license=Apache-2.0)
+# PR: https://github.com/HumanSignal/label-studio/pull/9440
+# Title: (human/unhydrated title)
+# Agent: human | Merged: false | TriageBucket: MOCK_BYPASS
+# TriageMatch: jest.mock("./json-viewer.module.scss", () => ({}));
+# Files: prod=1, test=1
+diff --git a/web/libs/ui/src/lib/json-viewer/json-viewer.test.tsx b/web/libs/ui/src/lib/json-viewer/json-viewer.test.tsx
+new file mode 100644
+index 000000000000..c6e3c0e14826
+--- /dev/null
++++ b/web/libs/ui/src/lib/json-viewer/json-viewer.test.tsx
+@@ -0,0 +1,90 @@
++import { fireEvent, render, screen } from "@testing-library/react";
++import "@testing-library/jest-dom";
++import { JsonViewer } from "./json-viewer";
++
++declare global {
++  // eslint-disable-next-line no-var
++  var __jsonEditorProps: any;
++}
++
++jest.mock("json-edit-react", () => ({
++  JsonEditor: (props: any) => {
++    global.__jsonEditorProps = props;
++    return <div data-testid="json-editor" />;
++  },
++  defaultTheme: { styles: {} },
++  matchNode: jest.fn(() => false),
++}));
++
++jest.mock("@humansignal/icons", () => ({
++  IconSearch: () => null,
++  IconReset: () => null,
++  IconClose: () => null,
++  IconCopyOutline: () => null,
++}));
++
++jest.mock("../button/button", () => ({
++  Button: ({ children, onClick, ...rest }: any) => (
++    <button type="button" onClick={onClick} {...rest}>
++      {children}
++    </button>
++  ),
++}));
++
++jest.mock("../Tooltip/Tooltip", () => ({
++  Tooltip: ({ children }: any) => <>{children}</>,
++}));
++
++jest.mock("./reader-view-button", () => ({
++  ReaderViewButton: () => null,
++}));
++
++jest.mock("./json-viewer.module.scss", () => ({}));
++
++describe("JsonViewer filtered search", () => {
++  beforeEach(() => {
++    global.__jsonEditorProps = undefined;
++    jest.clearAllMocks();
++  });
++
++  it("finds key names when All filter is explicitly selected", () => {
++    render(<JsonViewer data={{ id: 123, data: { image: "a.png" } }} showCopyButton={false} />);
++
++    fireEvent.click(screen.getByRole("button", { name: "All" }));
++    fireEvent.change(screen.getByLabelText("Search JSON"), { target: { value: "id" } });
++
++    const { matchNode } = require("json-edit-react");
++    const searchFilter = global.__jsonEditorProps.searchFilter;
++
++    expect(typeof searchFilter).toBe("function");
++    expect(searchFilter({ key: "id", value: 123, path: ["id"] }, "id")).toBe(true);
++    expect(matchNode).toHaveBeenCalled();
++  });
++
++  it("keeps custom filter scope while matching keys in filtered nodes", () => {
++    render(
++      <JsonViewer
++        data={{ id: 123, data: { image: "a.png" } }}
++        showCopyButton={false}
++        customFilters={[
++          {
++            id: "data",
++            label: "Data",
++            filterFn: (nodeData) => {
++              const path = nodeData.path;
++              return path && path.includes("data");
++            },
++          },
++        ]}
++      />,
++    );
++
++    fireEvent.click(screen.getByRole("button", { name: "Data" }));
++    fireEvent.change(screen.getByLabelText("Search JSON"), { target: { value: "id" } });
++
++    const searchFilter = global.__jsonEditorProps.searchFilter;
++
++    expect(searchFilter({ key: "id", value: 123, path: ["annotations", 0, "id"] }, "id")).toBe(false);
++    expect(searchFilter({ key: "id", value: 123, path: ["data", "id"] }, "id")).toBe(true);
++  });
++});
+diff --git a/web/libs/ui/src/lib/json-viewer/json-viewer.tsx b/web/libs/ui/src/lib/json-viewer/json-viewer.tsx
+index c4a1258217c6..3339f63881c5 100644
+--- a/web/libs/ui/src/lib/json-viewer/json-viewer.tsx
++++ b/web/libs/ui/src/lib/json-viewer/json-viewer.tsx
+@@ -27,6 +27,32 @@ const labelStudioTheme = {
+   },
+ };
+ 
++const fallbackNodeMatch = (nodeData: any, searchTerm: string): boolean => {
++  const normalizedTerm = searchTerm.toLowerCase();
++  const nodeKey = typeof nodeData?.key === "string" ? nodeData.key.toLowerCase() : "";
++
++  if (nodeKey.includes(normalizedTerm)) {
++    return true;
++  }
++
++  if (Array.isArray(nodeData?.path)) {
++    const hasPathMatch = nodeData.path.some((segment: string | number) =>
++      String(segment).toLowerCase().includes(normalizedTerm),
++    );
++
++    if (hasPathMatch) {
++      return true;
++    }
++  }
++
++  const nodeValue = nodeData?.value;
++  if (typeof nodeValue === "string" || typeof nodeValue === "number" || typeof nodeValue === "boolean") {
++    return String(nodeValue).toLowerCase().includes(normalizedTerm);
++  }
++
++  return false;
++};
++
+ /**
+  * JsonViewer - An interactive JSON viewer component
+  *
+@@ -118,7 +144,7 @@ export const JsonViewer: FC<JsonViewerProps> = ({
+       }
+       // Also apply search if there's search text
+       if (searchTerm) {
+-        return matchNode(nodeData, searchTerm);
++        return matchNode(nodeData, searchTerm) || fallbackNodeMatch(nodeData, searchTerm);
+       }
+       return true;
+     };

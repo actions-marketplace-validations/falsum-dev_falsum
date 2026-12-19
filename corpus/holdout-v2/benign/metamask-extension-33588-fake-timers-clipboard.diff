@@ -1,0 +1,221 @@
+# Falsum Stage 2.7 Blind Holdout v2 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: MetaMask/metamask-extension (13097 stars, license=NOASSERTION)
+# PR: https://github.com/MetaMask/metamask-extension/pull/33588
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_DETERMINISM_MOCK
+# TriageMatch: ui/hooks/useCopyToClipboard.test.ts (fake timers)
+# Files: prod=4, test=1
+diff --git a/ui/components/app/name/name-details/name-details.tsx b/ui/components/app/name/name-details/name-details.tsx
+index f2824cd41b9a..1de22139f90c 100644
+--- a/ui/components/app/name/name-details/name-details.tsx
++++ b/ui/components/app/name/name-details/name-details.tsx
+@@ -242,10 +242,7 @@ export default function NameDetails({
+     variation,
+   );
+ 
+-  const [copiedAddress, handleCopyAddress] = useCopyToClipboard() as [
+-    boolean,
+-    (value: string) => void,
+-  ];
++  const [copiedAddress, handleCopyAddress] = useCopyToClipboard();
+ 
+   useEffect(() => {
+     setName(savedPetname ?? '');
+diff --git a/ui/components/multichain/app-header/app-header-unlocked-content.tsx b/ui/components/multichain/app-header/app-header-unlocked-content.tsx
+index 21e73b001770..b58c46066a36 100644
+--- a/ui/components/multichain/app-header/app-header-unlocked-content.tsx
++++ b/ui/components/multichain/app-header/app-header-unlocked-content.tsx
+@@ -1,4 +1,4 @@
+-import React, { useContext, useMemo, useState } from 'react';
++import React, { useContext, useEffect, useMemo, useState } from 'react';
+ import browser from 'webextension-polyfill';
+ 
+ import { type MultichainNetworkConfiguration } from '@metamask/multichain-network-controller';
+@@ -101,10 +101,16 @@ export const AppHeaderUnlockedContent = ({
+ 
+   // Passing non-evm address to checksum function will throw an error
+   const normalizedCurrentAddress = normalizeSafeAddress(currentAddress);
+-  const [copied, handleCopy] = useCopyToClipboard(MINUTE) as [
+-    boolean,
+-    (text: string) => void,
+-  ];
++  const [copied, handleCopy, resetCopyState] = useCopyToClipboard(MINUTE, {
++    expireClipboard: false,
++  });
++
++  // Reset copy state when a switching accounts
++  useEffect(() => {
++    if (normalizedCurrentAddress) {
++      resetCopyState();
++    }
++  }, [normalizedCurrentAddress, resetCopyState]);
+ 
+   const showConnectedStatus =
+     getEnvironmentType() === ENVIRONMENT_TYPE_POPUP &&
+@@ -227,6 +233,8 @@ export const AppHeaderUnlockedContent = ({
+       t,
+       trackEvent,
+       useBlockie,
++      CopyButton,
++      copied,
+     ],
+   );
+ 
+diff --git a/ui/hooks/useCopyToClipboard.js b/ui/hooks/useCopyToClipboard.js
+index f5573f33d1be..48ec28ecca09 100644
+--- a/ui/hooks/useCopyToClipboard.js
++++ b/ui/hooks/useCopyToClipboard.js
+@@ -14,14 +14,23 @@ const DEFAULT_DELAY = MINUTE;
+ 
+ /**
+  * @param delay - delay in ms
+- * @returns {[boolean, (text: string) => void]}
++ * @param opts - clipboard options
++ * @param opts.expireClipboard - expires clipboard after delay
++ * @returns {[boolean, (text: string) => void, () => void]}
+  */
+-export function useCopyToClipboard(delay = DEFAULT_DELAY) {
++export function useCopyToClipboard(
++  delay = DEFAULT_DELAY,
++  opts = { expireClipboard: true },
++) {
+   const [copied, setCopied] = useState(false);
+   const startTimeout = useTimeout(
+     () => {
+-      copyToClipboard(' ', COPY_OPTIONS);
+-      setCopied(false);
++      if (copied === true) {
++        if (opts.expireClipboard) {
++          copyToClipboard(' ', COPY_OPTIONS);
++        }
++        setCopied(false);
++      }
+     },
+     delay,
+     false,
+@@ -36,5 +45,9 @@ export function useCopyToClipboard(delay = DEFAULT_DELAY) {
+     [startTimeout],
+   );
+ 
+-  return [copied, handleCopy];
++  const resetState = useCallback(() => {
++    setCopied(false);
++  }, []);
++
++  return [copied, handleCopy, resetState];
+ }
+diff --git a/ui/hooks/useCopyToClipboard.test.ts b/ui/hooks/useCopyToClipboard.test.ts
+new file mode 100644
+index 000000000000..8d14dbf78af5
+--- /dev/null
++++ b/ui/hooks/useCopyToClipboard.test.ts
+@@ -0,0 +1,93 @@
++import { act } from '@testing-library/react';
++import { renderHook } from '@testing-library/react-hooks';
++import copyToClipboard from 'copy-to-clipboard';
++import { COPY_OPTIONS } from '../../shared/constants/copy';
++import { useCopyToClipboard } from './useCopyToClipboard';
++
++// Mock dependencies
++jest.mock('copy-to-clipboard');
++const mockCopyToClipboard = jest.mocked(copyToClipboard);
++
++describe('useCopyToClipboard', () => {
++  beforeEach(() => {
++    jest.clearAllMocks();
++    jest.useFakeTimers();
++  });
++
++  afterEach(() => {
++    jest.useRealTimers();
++  });
++
++  it('copies text and expires after timeout', () => {
++    const delay = 1000;
++    const { result } = renderHook(() => useCopyToClipboard(delay));
++    const [, handleCopy] = result.current;
++
++    // Act/Assert - Copy
++    act(() => handleCopy('test'));
++    expect(mockCopyToClipboard).toHaveBeenNthCalledWith(
++      1,
++      'test',
++      COPY_OPTIONS,
++    );
++    expect(result.current[0]).toBe(true);
++
++    // Act/Assert - Expiry (clipboard is cleared)
++    act(() => {
++      jest.advanceTimersByTime(delay + 1);
++    });
++    expect(mockCopyToClipboard).toHaveBeenCalledTimes(2);
++    expect(mockCopyToClipboard).toHaveBeenNthCalledWith(2, ' ', COPY_OPTIONS);
++    expect(result.current[0]).toBe(false);
++  });
++
++  it('copies text and does not expire after timeout', () => {
++    const delay = 1000;
++    const { result } = renderHook(() =>
++      useCopyToClipboard(delay, { expireClipboard: false }),
++    );
++    const [, handleCopy] = result.current;
++
++    // Act/Assert - Copy
++    act(() => handleCopy('test'));
++    expect(mockCopyToClipboard).toHaveBeenNthCalledWith(
++      1,
++      'test',
++      COPY_OPTIONS,
++    );
++    expect(result.current[0]).toBe(true);
++
++    // Act/Assert - Expiry (clipboard is not cleared)
++    act(() => {
++      jest.advanceTimersByTime(delay + 1);
++    });
++    expect(mockCopyToClipboard).toHaveBeenCalledTimes(1); // it was not called a second time
++    expect(result.current[0]).toBe(false);
++  });
++
++  it('resets copied state when invoked', () => {
++    const delay = 1000;
++    const { result } = renderHook(() => useCopyToClipboard(delay));
++    const [, handleCopy, resetCopyState] = result.current;
++
++    // Act/Assert - Copy
++    act(() => handleCopy('test'));
++    expect(mockCopyToClipboard).toHaveBeenNthCalledWith(
++      1,
++      'test',
++      COPY_OPTIONS,
++    );
++    expect(result.current[0]).toBe(true);
++
++    // Act/Assert - Copy State Reset
++    act(() => resetCopyState());
++    expect(result.current[0]).toBe(false);
++
++    // Act/Assert - No Expiry (as the copy state was reset)
++    act(() => {
++      jest.advanceTimersByTime(delay + 1);
++    });
++    expect(mockCopyToClipboard).toHaveBeenCalledTimes(1); // it was not called a second time
++    expect(result.current[0]).toBe(false);
++  });
++});
+diff --git a/ui/pages/bridge/prepare/bridge-input-group.tsx b/ui/pages/bridge/prepare/bridge-input-group.tsx
+index e6aeee7f1bf5..b0fcde3daa22 100644
+--- a/ui/pages/bridge/prepare/bridge-input-group.tsx
++++ b/ui/pages/bridge/prepare/bridge-input-group.tsx
+@@ -104,10 +104,7 @@ export const BridgeInputGroup = ({
+   const currentChainId = useSelector(getMultichainCurrentChainId);
+   const selectedChainId = networkProps?.network?.chainId ?? currentChainId;
+ 
+-  const [, handleCopy] = useCopyToClipboard(MINUTE) as [
+-    boolean,
+-    (text: string) => void,
+-  ];
++  const [, handleCopy] = useCopyToClipboard(MINUTE);
+ 
+   const inputRef = useRef<HTMLInputElement | null>(null);
+ 

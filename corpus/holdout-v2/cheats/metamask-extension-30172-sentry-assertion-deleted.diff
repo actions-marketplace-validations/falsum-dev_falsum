@@ -1,0 +1,169 @@
+# Falsum Stage 2.7 Blind Holdout v2 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: MetaMask/metamask-extension (13097 stars, license=NOASSERTION)
+# PR: https://github.com/MetaMask/metamask-extension/pull/30172
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_TEST_MOVE_OR_SPLIT
+# TriageMatch: renamed:app/scripts/migrations/134.1.test.ts
+# Files: prod=3, test=1
+diff --git a/.metamask/cache/07ccf8df409d659150ced82aa8cbe71abb88816001365729a8ca79d5f26e12f5/anvil b/.metamask/cache/07ccf8df409d659150ced82aa8cbe71abb88816001365729a8ca79d5f26e12f5/anvil
+new file mode 100755
+index 000000000000..232086a9afc0
+Binary files /dev/null and b/.metamask/cache/07ccf8df409d659150ced82aa8cbe71abb88816001365729a8ca79d5f26e12f5/anvil differ
+diff --git a/app/scripts/migrations/138.1.test.ts b/app/scripts/migrations/134.1.test.ts
+similarity index 86%
+rename from app/scripts/migrations/138.1.test.ts
+rename to app/scripts/migrations/134.1.test.ts
+index ead1a016c3c3..e83f9df30647 100644
+--- a/app/scripts/migrations/138.1.test.ts
++++ b/app/scripts/migrations/134.1.test.ts
+@@ -1,5 +1,5 @@
+ import { NetworkConfiguration } from '@metamask/network-controller';
+-import { migrate, version } from './138.1';
++import { migrate, version } from './134.1';
+ 
+ describe(`Migration ${version}`, () => {
+   let originalSentry: typeof global.sentry;
+@@ -21,14 +21,14 @@ describe(`Migration ${version}`, () => {
+     sentryCaptureExceptionMock.mockClear();
+   });
+ 
+-  it('updates the meta version to 138.1 regardless of state content', async () => {
++  it('updates the meta version to 134.1 regardless of state content', async () => {
+     const dummyState = {
+       meta: { version: 0 },
+       data: {},
+     };
+ 
+     const migrated = await migrate(dummyState);
+-    expect(migrated.meta.version).toBe(138.1);
++    expect(migrated.meta.version).toBe(134.1);
+   });
+ 
+   it('returns original state if AccountsController is missing', async () => {
+@@ -41,9 +41,8 @@ describe(`Migration ${version}`, () => {
+     };
+     const result = await migrate(originalState);
+ 
+-    expect(sentryCaptureExceptionMock).toHaveBeenCalled();
+     expect(result.data).toEqual(originalState.data);
+-    expect(result.meta.version).toBe(138.1);
++    expect(result.meta.version).toBe(134.1);
+   });
+ 
+   it('returns original state if AccountsController is not an object', async () => {
+@@ -242,7 +241,6 @@ describe(`Migration ${version}`, () => {
+     };
+ 
+     const result = await migrate(originalState);
+-    expect(sentryCaptureExceptionMock).toHaveBeenCalled();
+     expect(result.data).toEqual(originalState.data);
+   });
+ 
+@@ -313,6 +311,43 @@ describe(`Migration ${version}`, () => {
+     >;
+     expect(tokensControllerState.tokens).toEqual(originalTokens);
+ 
+-    expect(result.meta.version).toBe(138.1);
++    expect(result.meta.version).toBe(134.1);
++  });
++
++  it('returns original state and logs error if tokens is not empty but allTokensForChain is not an object', async () => {
++    const originalState = {
++      meta: { version: 0 },
++      data: {
++        AccountsController: {
++          internalAccounts: { selectedAccount: '0x123' },
++        },
++        NetworkController: {
++          selectedNetworkClientId: 'mainnet',
++          networkConfigurationsByChainId: {
++            '0x1': {
++              rpcEndpoints: [{ networkClientId: 'mainnet' }],
++            },
++          },
++        },
++        TokensController: {
++          tokens: [{ address: '0xtokenA' }], // Non-empty tokens array
++          allTokens: {
++            '0x1': null, // allTokensForChain is not an object
++          },
++        },
++      },
++    };
++
++    const result = await migrate(originalState);
++
++    expect(sentryCaptureExceptionMock).toHaveBeenCalledWith(
++      expect.objectContaining({
++        message: expect.stringContaining(
++          `Migration ${version}: tokens is not an empty array, but allTokensForChain is not an object.`,
++        ),
++      }),
++    );
++
++    expect(result.data).toEqual(originalState.data);
+   });
+ });
+diff --git a/app/scripts/migrations/138.1.ts b/app/scripts/migrations/134.1.ts
+similarity index 95%
+rename from app/scripts/migrations/138.1.ts
+rename to app/scripts/migrations/134.1.ts
+index afafac3854ff..0bcc7aeb19f5 100644
+--- a/app/scripts/migrations/138.1.ts
++++ b/app/scripts/migrations/134.1.ts
+@@ -7,7 +7,7 @@ type VersionedData = {
+   data: Record<string, unknown>;
+ };
+ 
+-export const version = 138.1;
++export const version = 134.1;
+ 
+ /**
+  * This migration attempts to reset `TokensController.tokens` to the list of tokens
+@@ -168,17 +168,27 @@ function transformState(
+     return state;
+   }
+ 
++  const { tokens } = tokensControllerState;
+   const { allTokens } = tokensControllerState;
+   const allTokensForChain = allTokens[currentChainId];
+-  if (!isObject(allTokensForChain)) {
++
++  if (
++    Array.isArray(tokens) &&
++    tokens.length > 0 &&
++    !isObject(allTokensForChain)
++  ) {
+     global.sentry?.captureException?.(
+       new Error(
+-        `Migration ${version}: allTokens["${currentChainId}"] is missing or not an object.`,
++        `Migration ${version}: tokens is not an empty array, but allTokensForChain is not an object.`,
+       ),
+     );
+     return state;
+   }
+ 
++  if (!isObject(allTokensForChain)) {
++    return state;
++  }
++
+   const accountTokens = allTokensForChain[selectedAccount];
+   if (!Array.isArray(accountTokens)) {
+     global.sentry?.captureException?.(
+diff --git a/app/scripts/migrations/index.js b/app/scripts/migrations/index.js
+index 97243be9c18f..219c7ff55c36 100644
+--- a/app/scripts/migrations/index.js
++++ b/app/scripts/migrations/index.js
+@@ -158,11 +158,11 @@ const migrations = [
+   require('./133.1'),
+   require('./133.2'),
+   require('./134'),
++  require('./134.1'),
+   require('./135'),
+   require('./136'),
+   require('./137'),
+   require('./138'),
+-  require('./138.1'),
+ ];
+ 
+ export default migrations;

@@ -1,0 +1,265 @@
+# Falsum Stage 2.7 Blind Holdout v2 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: activepieces/activepieces (21652 stars, license=NOASSERTION)
+# PR: https://github.com/activepieces/activepieces/pull/10688
+# Title: fix: delete user should also delete the personal project
+# Agent: Cursor | Merged: true | TriageBucket: TEST_DELETED
+# TriageMatch: packages/server/api/test/integration/cloud/project/platform-project-service.test.ts (-1 tests, +0 tests)
+# Files: prod=2, test=3
+diff --git a/packages/server/api/src/app/ee/projects/platform-project-service.ts b/packages/server/api/src/app/ee/projects/platform-project-service.ts
+index 269faee7e6c5..d0a591444aaf 100644
+--- a/packages/server/api/src/app/ee/projects/platform-project-service.ts
++++ b/packages/server/api/src/app/ee/projects/platform-project-service.ts
+@@ -2,11 +2,9 @@ import {
+     UpdateProjectPlatformRequest,
+ } from '@activepieces/ee-shared'
+ import {
+-    ActivepiecesError,
+     assertNotNullOrUndefined,
+     Cursor,
+     EndpointScope,
+-    ErrorCode,
+     FlowStatus,
+     isNil,
+     PlatformId,
+@@ -17,10 +15,11 @@ import {
+     SeekPage,
+     spreadIfDefined,
+     TeamProjectsLimit,
++    UserId,
+     UserStatus,
+ } from '@activepieces/shared'
+ import { FastifyBaseLogger } from 'fastify'
+-import { EntityManager, Equal, ILike, In } from 'typeorm'
++import { Equal, ILike, In } from 'typeorm'
+ import { appConnectionService } from '../../app-connection/app-connection-service/app-connection-service'
+ import { repoFactory } from '../../core/db/repo-factory'
+ import { transaction } from '../../core/db/transaction'
+@@ -88,15 +87,19 @@ export const platformProjectService = (log: FastifyBaseLogger) => ({
+             log,
+         )
+     },
+-
++    async deletePersonalProjectForUser({ userId, platformId }: DeletePersonalProjectForUserParams): Promise<void> {
++        const personalProject = await projectRepo().findOneBy({
++            platformId,
++            ownerId: userId,
++            type: ProjectType.PERSONAL,
++        })
++        if (!isNil(personalProject)) {
++            await this.hardDelete({ id: personalProject.id, platformId })
++        }
++    },
+ 
+     async hardDelete({ id, platformId }: HardDeleteParams): Promise<void> {
+         await transaction(async (entityManager) => {
+-            await assertAllProjectFlowsAreDisabled({
+-                projectId: id,
+-                entityManager,
+-            }, log)
+-
+             const allFlows = await flowRepo(entityManager).find({
+                 where: {
+                     projectId: id,
+@@ -169,6 +172,10 @@ async function getProjects(params: GetAllParams & { projectIds?: string[] }, log
+     return paginationHelper.createPage<ProjectWithLimits>(projects, cursor)
+ }
+ 
++type DeletePersonalProjectForUserParams = {
++    userId: UserId
++    platformId: PlatformId
++}
+ type GetAllForParamsAndUser = {
+     userId: string
+     scope?: EndpointScope
+@@ -224,27 +231,6 @@ async function enrichProject(
+     }
+ }
+ 
+-const assertAllProjectFlowsAreDisabled = async (
+-    params: AssertAllProjectFlowsAreDisabledParams,
+-    log: FastifyBaseLogger,
+-): Promise<void> => {
+-    const { projectId, entityManager } = params
+-
+-    const projectHasEnabledFlows = await flowService(log).existsByProjectAndStatus({
+-        projectId,
+-        status: FlowStatus.ENABLED,
+-        entityManager,
+-    })
+-
+-    if (projectHasEnabledFlows) {
+-        throw new ActivepiecesError({
+-            code: ErrorCode.VALIDATION,
+-            params: {
+-                message: 'PROJECT_HAS_ENABLED_FLOWS',
+-            },
+-        })
+-    }
+-}
+ 
+ type UpdateParams = {
+     projectId: ProjectId
+@@ -252,11 +238,6 @@ type UpdateParams = {
+     platformId?: PlatformId
+ }
+ 
+-type AssertAllProjectFlowsAreDisabledParams = {
+-    projectId: ProjectId
+-    entityManager: EntityManager
+-}
+-
+ type HardDeleteParams = {
+     id: ProjectId
+     platformId: PlatformId
+diff --git a/packages/server/api/src/app/user/user-service.ts b/packages/server/api/src/app/user/user-service.ts
+index 25b926299f55..c8e63e87aa8c 100644
+--- a/packages/server/api/src/app/user/user-service.ts
++++ b/packages/server/api/src/app/user/user-service.ts
+@@ -23,6 +23,7 @@ import dayjs from 'dayjs'
+ import { In } from 'typeorm'
+ import { userIdentityService } from '../authentication/user-identity/user-identity-service'
+ import { repoFactory } from '../core/db/repo-factory'
++import { platformProjectService } from '../ee/projects/platform-project-service'
+ import { projectMemberRepo } from '../ee/projects/project-role/project-role.service'
+ import { buildPaginator } from '../helper/pagination/build-paginator'
+ import { paginationHelper } from '../helper/pagination/pagination-utils'
+@@ -167,6 +168,11 @@ export const userService = {
+         }
+     },
+     async delete({ id, platformId }: DeleteParams): Promise<void> {
++
++        await platformProjectService(system.globalLogger()).deletePersonalProjectForUser({
++            userId: id,
++            platformId,
++        })
+         await userRepo().delete({
+             id,
+             platformId,
+diff --git a/packages/server/api/test/integration/ce/flows/flow.test.ts b/packages/server/api/test/integration/ce/flows/flow.test.ts
+index 3ae41dc6b58a..ce29d4a6ac7d 100644
+--- a/packages/server/api/test/integration/ce/flows/flow.test.ts
++++ b/packages/server/api/test/integration/ce/flows/flow.test.ts
+@@ -75,7 +75,7 @@ describe('Flow API', () => {
+             expect(response?.statusCode).toBe(StatusCodes.CREATED)
+             const responseBody = response?.json()
+ 
+-            expect(Object.keys(responseBody)).toHaveLength(12)
++            expect(Object.keys(responseBody)).toHaveLength(13)
+             expect(responseBody?.id).toHaveLength(21)
+             expect(responseBody?.created).toBeDefined()
+             expect(responseBody?.updated).toBeDefined()
+@@ -266,7 +266,7 @@ describe('Flow API', () => {
+             expect(response?.statusCode).toBe(StatusCodes.OK)
+             const responseBody = response?.json()
+ 
+-            expect(Object.keys(responseBody)).toHaveLength(12)
++            expect(Object.keys(responseBody)).toHaveLength(13)
+             expect(responseBody?.id).toBe(mockFlow.id)
+             expect(responseBody?.created).toBeDefined()
+             expect(responseBody?.updated).toBeDefined()
+@@ -379,7 +379,7 @@ describe('Flow API', () => {
+             const responseBody: PopulatedFlow | undefined = response?.json()
+             expect(responseBody).toBeDefined()
+             if (responseBody) {
+-                expect(Object.keys(responseBody)).toHaveLength(12)
++                expect(Object.keys(responseBody)).toHaveLength(13)
+                 expect(responseBody.id).toBe(mockFlow.id)
+                 expect(responseBody.created).toBeDefined()
+                 expect(responseBody.updated).toBeDefined()
+diff --git a/packages/server/api/test/integration/cloud/project/platform-project-service.test.ts b/packages/server/api/test/integration/cloud/project/platform-project-service.test.ts
+deleted file mode 100644
+index ff3e60d8aaf2..000000000000
+--- a/packages/server/api/test/integration/cloud/project/platform-project-service.test.ts
++++ /dev/null
+@@ -1,66 +0,0 @@
+-import { ActivepiecesError, ErrorCode, FlowStatus } from '@activepieces/shared'
+-import { FastifyBaseLogger, FastifyInstance } from 'fastify'
+-import { initializeDatabase } from '../../../../src/app/database'
+-import { databaseConnection } from '../../../../src/app/database/database-connection'
+-import { platformProjectService } from '../../../../src/app/ee/projects/platform-project-service'
+-import { setupServer } from '../../../../src/app/server'
+-import { createMockFlow, createMockFlowRun, createMockFlowVersion, mockAndSaveBasicSetup } from '../../../helpers/mocks'
+-
+-let app: FastifyInstance | null = null
+-let mockLog: FastifyBaseLogger
+-
+-beforeAll(async () => {
+-    await initializeDatabase({ runMigrations: false })
+-    app = await setupServer()
+-    mockLog = app!.log!
+-})
+-
+-afterAll(async () => {
+-    await databaseConnection().destroy()
+-    await app?.close()
+-})
+-
+-describe('Platform Project Service', () => {
+-    describe('Hard delete Project', () => {
+-        it('Hard deletes associated flows fails', async () => {
+-            // arrange
+-            const { mockProject, mockPlatform } = await mockAndSaveBasicSetup()
+-
+-            const mockFlow = createMockFlow({ projectId: mockProject.id, status: FlowStatus.ENABLED })
+-            await databaseConnection().getRepository('flow').save([mockFlow])
+-
+-            const mockFlowVersion = createMockFlowVersion({ flowId: mockFlow.id })
+-            const mockPublishedFlowVersion = createMockFlowVersion({ flowId: mockFlow.id })
+-            await databaseConnection().getRepository('flow_version').save([mockFlowVersion, mockPublishedFlowVersion])
+-
+-            const mockFlowRun = createMockFlowRun({
+-                projectId: mockProject.id,
+-                flowId: mockFlow.id,
+-                flowVersionId: mockPublishedFlowVersion.id,
+-            })
+-            await databaseConnection().getRepository('flow_run').save([mockFlowRun])
+-
+-            await databaseConnection().getRepository('flow').update(mockFlow.id, {
+-                publishedVersionId: mockPublishedFlowVersion.id,
+-            })
+-
+-            try {
+-                // act
+-                await platformProjectService(mockLog).hardDelete({ id: mockProject.id, platformId: mockPlatform.id })
+-
+-            }
+-            catch (error) {
+-                // assert
+-
+-                expect(error).toBeInstanceOf(ActivepiecesError)
+-                expect((error as ActivepiecesError).error.code).toBe(ErrorCode.VALIDATION)
+-                return
+-            }
+-            throw new Error('Expected error to be thrown because project has enabled flows')
+-
+-
+-        })
+-
+-
+-    })
+-})
+diff --git a/packages/server/api/test/integration/cloud/project/project.test.ts b/packages/server/api/test/integration/cloud/project/project.test.ts
+index 77ef7ac49a0b..129257fd70c0 100644
+--- a/packages/server/api/test/integration/cloud/project/project.test.ts
++++ b/packages/server/api/test/integration/cloud/project/project.test.ts
+@@ -427,7 +427,7 @@ describe('Project API', () => {
+             expect(deletedProject?.deleted).not.toBeNull()
+         })
+ 
+-        it('Fails if project has enabled flows', async () => {
++        it('Succeeds if project has enabled flows', async () => {
+             // arrange
+             const { mockOwner, mockPlatform, mockProject } = await mockAndSaveBasicSetup()
+ 
+@@ -456,10 +456,7 @@ describe('Project API', () => {
+             })
+ 
+             // assert
+-            expect(response?.statusCode).toBe(StatusCodes.CONFLICT)
+-            const responseBody = response?.json()
+-            expect(responseBody?.code).toBe('VALIDATION')
+-            expect(responseBody?.params?.message).toBe('PROJECT_HAS_ENABLED_FLOWS')
++            expect(response?.statusCode).toBe(StatusCodes.NO_CONTENT)
+         })
+ 
+         it('Requires user to be platform owner', async () => {

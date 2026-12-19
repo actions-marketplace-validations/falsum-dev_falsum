@@ -1,0 +1,3910 @@
+# Falsum Stage 2.7 Blind Holdout v2 Candidate — Topup (UNTRUNCATED Full PR Diff)
+# Repo: MetaMask/metamask-mobile (2883 stars, license=NOASSERTION)
+# PR: https://github.com/MetaMask/metamask-mobile/pull/20947
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: MATCHER_WEAKENED
+# TriageMatch: - expect(mockGoToSwaps).toHaveBeenCalledWith( ==> + expect(mockGoToSwaps).toHaveBeenCalled();
+# Files: prod=25, test=11
+diff --git a/.github/workflows/build-android-e2e.yml b/.github/workflows/build-android-e2e.yml
+index 9c790c99f7f3..6f770899f464 100644
+--- a/.github/workflows/build-android-e2e.yml
++++ b/.github/workflows/build-android-e2e.yml
+@@ -145,8 +145,6 @@ jobs:
+           GITHUB_CI: 'true'
+           CI: 'true'
+           NODE_OPTIONS: '--max-old-space-size=8192'
+-          MM_UNIFIED_SWAPS_ENABLED: 'true'
+-          MM_BRIDGE_ENABLED: 'true'
+           BRIDGE_USE_DEV_APIS: 'true'
+           RAMP_INTERNAL_BUILD: 'true'
+           SEEDLESS_ONBOARDING_ENABLED: 'true'
+@@ -197,8 +195,6 @@ jobs:
+           GITHUB_CI: 'true'
+           CI: 'true'
+           NODE_OPTIONS: '--max-old-space-size=8192'
+-          MM_UNIFIED_SWAPS_ENABLED: 'true'
+-          MM_BRIDGE_ENABLED: 'true'
+           BRIDGE_USE_DEV_APIS: 'true'
+           RAMP_INTERNAL_BUILD: 'true'
+           SEEDLESS_ONBOARDING_ENABLED: 'true'
+diff --git a/.github/workflows/build-android-upload-to-browserstack.yml b/.github/workflows/build-android-upload-to-browserstack.yml
+index 807461128a03..62a5d8c45c93 100644
+--- a/.github/workflows/build-android-upload-to-browserstack.yml
++++ b/.github/workflows/build-android-upload-to-browserstack.yml
+@@ -131,8 +131,6 @@ jobs:
+           GITHUB_CI: 'true'
+           CI: 'true'
+           NODE_OPTIONS: '--max-old-space-size=8192'
+-          MM_UNIFIED_SWAPS_ENABLED: 'true'
+-          MM_BRIDGE_ENABLED: 'true'
+           BRIDGE_USE_DEV_APIS: 'true'
+           RAMP_INTERNAL_BUILD: 'true'
+           SEEDLESS_ONBOARDING_ENABLED: 'true'
+diff --git a/.github/workflows/build-ios-e2e.yml b/.github/workflows/build-ios-e2e.yml
+index f9815cb20a2e..8f3500855b65 100644
+--- a/.github/workflows/build-ios-e2e.yml
++++ b/.github/workflows/build-ios-e2e.yml
+@@ -27,8 +27,6 @@ jobs:
+       IGNORE_BOXLOGS_DEVELOPMENT: true
+       CI: 'true'
+       NODE_OPTIONS: '--max-old-space-size=8192'
+-      MM_UNIFIED_SWAPS_ENABLED: 'true'
+-      MM_BRIDGE_ENABLED: 'true'
+       BRIDGE_USE_DEV_APIS: 'true'
+       RAMP_INTERNAL_BUILD: 'true'
+       SEEDLESS_ONBOARDING_ENABLED: 'true'
+@@ -176,8 +174,6 @@ jobs:
+           GITHUB_CI: 'true'
+           CI: 'true'
+           NODE_OPTIONS: '--max-old-space-size=8192'
+-          MM_UNIFIED_SWAPS_ENABLED: 'true'
+-          MM_BRIDGE_ENABLED: 'true'
+           BRIDGE_USE_DEV_APIS: 'true'
+           RAMP_INTERNAL_BUILD: 'true'
+           SEEDLESS_ONBOARDING_ENABLED: 'true'
+diff --git a/.github/workflows/run-e2e-workflow.yml b/.github/workflows/run-e2e-workflow.yml
+index e54ad3287447..cc9a7bba9b88 100644
+--- a/.github/workflows/run-e2e-workflow.yml
++++ b/.github/workflows/run-e2e-workflow.yml
+@@ -72,9 +72,7 @@ jobs:
+       GITHUB_CI: 'true'
+       SPLIT_NUMBER: ${{ inputs.split_number }}
+       TOTAL_SPLITS: ${{ inputs.total_splits }}
+-      MM_UNIFIED_SWAPS_ENABLED: 'true'
+       RAMP_INTERNAL_BUILD: 'true'
+-      MM_BRIDGE_ENABLED: 'true'
+       BRIDGE_USE_DEV_APIS: 'true'
+       MM_SECURITY_ALERTS_API_ENABLED: 'true'
+       MM_NOTIFICATIONS_UI_ENABLED: 'true'
+diff --git a/.js.env.example b/.js.env.example
+index ba403ee320fd..b84370831e6b 100644
+--- a/.js.env.example
++++ b/.js.env.example
+@@ -127,9 +127,6 @@ export OVERRIDE_REMOTE_FEATURE_FLAGS="false"
+ #Bridge flag to toggle between dev and prod API
+ export BRIDGE_USE_DEV_APIS="false"
+ 
+-export MM_BRIDGE_ENABLED="true"
+-export MM_UNIFIED_SWAPS_ENABLED="true"
+-
+ # Set ramps environment to staging.
+ # This is required when developing or checking existing ramps tests locally.
+ export RAMP_INTERNAL_BUILD="true"
+diff --git a/app/components/UI/AssetOverview/AssetOverview.test.tsx b/app/components/UI/AssetOverview/AssetOverview.test.tsx
+index 3373265aba64..c0aeb89ee9fa 100644
+--- a/app/components/UI/AssetOverview/AssetOverview.test.tsx
++++ b/app/components/UI/AssetOverview/AssetOverview.test.tsx
+@@ -17,7 +17,6 @@ import * as transactions from '../../../util/transactions';
+ import { mockNetworkState } from '../../../util/test/network';
+ import Engine from '../../../core/Engine';
+ import Routes from '../../../constants/navigation/Routes';
+-import { swapsUtils } from '@metamask/swaps-controller';
+ import {
+   BALANCE_TEST_ID,
+   TOKEN_AMOUNT_BALANCE_TEST_ID,
+@@ -137,6 +136,7 @@ jest.mock('../../hooks/useStyles', () => ({
+ jest.mock('../../../core/redux/slices/bridge', () => ({
+   ...jest.requireActual('../../../core/redux/slices/bridge'),
+   selectIsSwapsEnabled: jest.fn().mockReturnValue(true),
++  selectIsBridgeEnabledSourceFactory: jest.fn(() => () => true), // Always return true for bridge-enabled sources
+ }));
+ 
+ jest.mock('../../../core/Engine', () => ({
+@@ -173,6 +173,13 @@ jest.mock('../../hooks/useSendNonEvmAsset', () => ({
+   useSendNonEvmAsset: jest.fn(),
+ }));
+ 
++jest.mock('../../hooks/useCurrentNetworkInfo', () => ({
++  useCurrentNetworkInfo: jest.fn(() => ({
++    getNetworkInfo: jest.fn(),
++    enabledNetworks: [],
++  })),
++}));
++
+ jest.mock(
+   '../../../selectors/featureFlagController/multichainAccounts',
+   () => ({
+@@ -240,7 +247,6 @@ describe('AssetOverview', () => {
+         asset={asset}
+         displayBuyButton
+         displaySwapsButton
+-        displayBridgeButton
+         networkName="Ethereum Mainnet"
+       />,
+       { state: mockInitialState },
+@@ -254,7 +260,6 @@ describe('AssetOverview', () => {
+         asset={asset}
+         displayBuyButton
+         displaySwapsButton
+-        displayBridgeButton
+         networkName="Ethereum Mainnet"
+       />,
+       { state: mockInitialState },
+@@ -282,7 +287,6 @@ describe('AssetOverview', () => {
+         asset={asset}
+         displayBuyButton
+         displaySwapsButton
+-        displayBridgeButton
+         networkName="Ethereum Mainnet"
+       />,
+       { state: mockInitialState },
+@@ -318,12 +322,7 @@ describe('AssetOverview', () => {
+     };
+ 
+     const { getByTestId } = renderWithProvider(
+-      <AssetOverview
+-        asset={nativeAsset}
+-        displayBuyButton
+-        displaySwapsButton
+-        displayBridgeButton
+-      />,
++      <AssetOverview asset={nativeAsset} displayBuyButton displaySwapsButton />,
+       {
+         state: {
+           ...mockInitialState,
+@@ -373,29 +372,29 @@ describe('AssetOverview', () => {
+ 
+   it('should handle swap button press', async () => {
+     const { getByTestId } = renderWithProvider(
+-      <AssetOverview
+-        asset={asset}
+-        displayBuyButton
+-        displaySwapsButton
+-        displayBridgeButton
+-      />,
++      <AssetOverview asset={asset} displayBuyButton displaySwapsButton />,
+       { state: mockInitialState },
+     );
+ 
+     const swapButton = getByTestId('token-swap-button');
+     fireEvent.press(swapButton);
+ 
+-    expect(navigate).toHaveBeenCalledTimes(2);
+-    expect(navigate).toHaveBeenNthCalledWith(1, 'WalletTabHome', {
+-      screen: 'WalletTabStackFlow',
++    // Now navigates to unified Bridge view with Unified mode
++    expect(navigate).toHaveBeenCalledWith('Bridge', {
++      screen: 'BridgeView',
+       params: {
+-        screen: 'WalletView',
++        sourceToken: expect.objectContaining({
++          address: '0x123',
++          chainId: '0x1',
++          decimals: 18,
++          symbol: 'ETH',
++          name: 'Ethereum',
++          image: '',
++        }),
++        sourcePage: 'MainView',
++        bridgeViewMode: 'Unified',
+       },
+     });
+-    expect(navigate).toHaveBeenNthCalledWith(2, 'Swaps', {
+-      screen: 'SwapsAmountView',
+-      params: { sourceToken: '0x123', chainId: '0x1', sourcePage: 'MainView' },
+-    });
+   });
+ 
+   it('should handle receive button press', async () => {
+@@ -414,7 +413,6 @@ describe('AssetOverview', () => {
+         asset={asset}
+         displayBuyButton
+         displaySwapsButton
+-        displayBridgeButton
+         networkName="Ethereum Mainnet"
+       />,
+       { state: mockInitialState },
+@@ -445,38 +443,12 @@ describe('AssetOverview', () => {
+     selectSelectedAccountGroup.mockReset();
+   });
+ 
+-  it('should handle bridge button press', async () => {
+-    const { getByTestId } = renderWithProvider(
+-      <AssetOverview
+-        asset={asset}
+-        displayBuyButton
+-        displaySwapsButton
+-        displayBridgeButton
+-      />,
+-      { state: mockInitialState },
+-    );
+-
+-    const receiveButton = getByTestId('token-bridge-button');
+-    fireEvent.press(receiveButton);
+-
+-    expect(navigate).toHaveBeenCalledTimes(1);
+-    expect(navigate).toHaveBeenNthCalledWith(1, 'BrowserTabHome', {
+-      params: {
+-        newTabUrl:
+-          'https://portfolio.metamask.io/bridge/?metamaskEntry=mobile&srcChain=1',
+-        timestamp: 123,
+-      },
+-      screen: 'BrowserView',
+-    });
+-  });
+-
+   it('should not render swap button if displaySwapsButton is false', async () => {
+     const { queryByTestId } = renderWithProvider(
+       <AssetOverview
+         asset={asset}
+         displayBuyButton
+         displaySwapsButton={false}
+-        displayBridgeButton
+       />,
+       { state: mockInitialState },
+     );
+@@ -485,28 +457,12 @@ describe('AssetOverview', () => {
+     expect(swapButton).toBeNull();
+   });
+ 
+-  it('should not render bridge button if displayBridgeButton is false', async () => {
+-    const { queryByTestId } = renderWithProvider(
+-      <AssetOverview
+-        asset={asset}
+-        displayBuyButton
+-        displaySwapsButton
+-        displayBridgeButton={false}
+-      />,
+-      { state: mockInitialState },
+-    );
+-
+-    const bridgeButton = queryByTestId('token-bridge-button');
+-    expect(bridgeButton).toBeNull();
+-  });
+-
+   it('should not render buy button if displayBuyButton is false', async () => {
+     const { queryByTestId } = renderWithProvider(
+       <AssetOverview
+         asset={asset}
+         displayBuyButton={false}
+         displaySwapsButton
+-        displayBridgeButton
+       />,
+       { state: mockInitialState },
+     );
+@@ -525,7 +481,6 @@ describe('AssetOverview', () => {
+         }}
+         displayBuyButton
+         displaySwapsButton
+-        displayBridgeButton
+       />,
+       { state: mockInitialState },
+     );
+@@ -544,7 +499,6 @@ describe('AssetOverview', () => {
+         }}
+         displayBuyButton
+         displaySwapsButton
+-        displayBridgeButton
+       />,
+       {
+         state: {
+@@ -588,22 +542,26 @@ describe('AssetOverview', () => {
+     // Wait for all promises to resolve
+     await Promise.resolve();
+ 
+-    expect(navigate).toHaveBeenCalledWith('Swaps', {
+-      screen: 'SwapsAmountView',
++    // Now navigates to unified Bridge view
++    expect(navigate).toHaveBeenCalledWith('Bridge', {
++      screen: 'BridgeView',
+       params: {
+-        sourceToken: swapsUtils.NATIVE_SWAPS_TOKEN_ADDRESS,
+-        destinationToken: assetFromSearch.address,
++        sourceToken: expect.objectContaining({
++          address: assetFromSearch.address,
++          chainId: assetFromSearch.chainId,
++          decimals: assetFromSearch.decimals,
++          symbol: assetFromSearch.symbol,
++          name: assetFromSearch.name,
++          image: assetFromSearch.image,
++          isFromSearch: true,
++        }),
+         sourcePage: 'MainView',
+-        chainId: assetFromSearch.chainId,
++        bridgeViewMode: 'Unified',
+       },
+     });
+   });
+ 
+-  it('should prompt to add the network if coming from search and on a different chain', async () => {
+-    (
+-      Engine.context.NetworkController
+-        .getNetworkConfigurationByChainId as jest.Mock
+-    ).mockReturnValueOnce(null);
++  it('should navigate to bridge when coming from search and on a different chain', async () => {
+     const differentChainAssetFromSearch = {
+       ...assetFromSearch,
+       chainId: '0xa',
+@@ -623,7 +581,23 @@ describe('AssetOverview', () => {
+     // Wait for all promises to resolve
+     await Promise.resolve();
+ 
+-    expect(mockAddPopularNetwork).toHaveBeenCalled();
++    // Unified bridge UI now handles network switching internally
++    expect(navigate).toHaveBeenCalledWith('Bridge', {
++      screen: 'BridgeView',
++      params: {
++        sourceToken: expect.objectContaining({
++          address: differentChainAssetFromSearch.address,
++          chainId: differentChainAssetFromSearch.chainId,
++          decimals: differentChainAssetFromSearch.decimals,
++          symbol: differentChainAssetFromSearch.symbol,
++          name: differentChainAssetFromSearch.name,
++          image: differentChainAssetFromSearch.image,
++          isFromSearch: true,
++        }),
++        sourcePage: 'MainView',
++        bridgeViewMode: 'Unified',
++      },
++    });
+   });
+ 
+   describe('Portfolio view network switching', () => {
+@@ -648,7 +622,6 @@ describe('AssetOverview', () => {
+           asset={differentChainAsset}
+           displayBuyButton
+           displaySwapsButton
+-          displayBridgeButton
+         />,
+         { state: mockInitialState },
+       );
+@@ -667,7 +640,7 @@ describe('AssetOverview', () => {
+       });
+     });
+ 
+-    it('should switch networks before swapping when on different chain', async () => {
++    it('should navigate to bridge when swapping on different chain', async () => {
+       const differentChainAsset = {
+         ...asset,
+         chainId: '0x89', // Different chain (Polygon)
+@@ -678,7 +651,6 @@ describe('AssetOverview', () => {
+           asset={differentChainAsset}
+           displayBuyButton
+           displaySwapsButton
+-          displayBridgeButton
+         />,
+         { state: mockInitialState },
+       );
+@@ -689,26 +661,20 @@ describe('AssetOverview', () => {
+       // Wait for all promises to resolve
+       await Promise.resolve();
+ 
+-      expect(navigate).toHaveBeenCalledWith(Routes.WALLET.HOME, {
+-        screen: Routes.WALLET.TAB_STACK_FLOW,
++      // Now navigates directly to unified Bridge view
++      expect(navigate).toHaveBeenCalledWith('Bridge', {
++        screen: 'BridgeView',
+         params: {
+-          screen: Routes.WALLET_VIEW,
+-        },
+-      });
+-
+-      expect(
+-        Engine.context.NetworkController.getNetworkConfigurationByChainId,
+-      ).toHaveBeenCalledWith('0x89');
+-
+-      // Fast-forward timers to trigger the swap navigation
+-      jest.advanceTimersByTime(500);
+-
+-      expect(navigate).toHaveBeenCalledWith('Swaps', {
+-        screen: 'SwapsAmountView',
+-        params: {
+-          sourceToken: differentChainAsset.address,
++          sourceToken: expect.objectContaining({
++            address: differentChainAsset.address,
++            chainId: differentChainAsset.chainId,
++            decimals: differentChainAsset.decimals,
++            symbol: differentChainAsset.symbol,
++            name: differentChainAsset.name,
++            image: differentChainAsset.image,
++          }),
+           sourcePage: 'MainView',
+-          chainId: '0x89',
++          bridgeViewMode: 'Unified',
+         },
+       });
+     });
+@@ -724,7 +690,6 @@ describe('AssetOverview', () => {
+           asset={sameChainAsset}
+           displayBuyButton
+           displaySwapsButton
+-          displayBridgeButton
+         />,
+         { state: mockInitialState },
+       );
+@@ -771,7 +736,6 @@ describe('AssetOverview', () => {
+           asset={solanaAsset}
+           displayBuyButton
+           displaySwapsButton
+-          displayBridgeButton
+         />,
+         { state: mockInitialState },
+       );
+@@ -829,7 +793,6 @@ describe('AssetOverview', () => {
+           asset={solanaAsset}
+           displayBuyButton
+           displaySwapsButton
+-          displayBridgeButton
+         />,
+         { state: mockInitialState },
+       );
+@@ -862,7 +825,6 @@ describe('AssetOverview', () => {
+           asset={solanaAsset}
+           displayBuyButton
+           displaySwapsButton
+-          displayBridgeButton
+         />,
+         { state: mockInitialState },
+       );
+@@ -893,7 +855,6 @@ describe('AssetOverview', () => {
+           asset={solanaAsset}
+           displayBuyButton
+           displaySwapsButton
+-          displayBridgeButton
+         />,
+         { state: mockInitialState },
+       );
+@@ -919,12 +880,7 @@ describe('AssetOverview', () => {
+       mockSendNonEvmAsset.mockResolvedValue(false);
+ 
+       const { getByTestId } = renderWithProvider(
+-        <AssetOverview
+-          asset={evmAsset}
+-          displayBuyButton
+-          displaySwapsButton
+-          displayBridgeButton
+-        />,
++        <AssetOverview asset={evmAsset} displayBuyButton displaySwapsButton />,
+         { state: mockInitialState },
+       );
+ 
+diff --git a/app/components/UI/AssetOverview/AssetOverview.tsx b/app/components/UI/AssetOverview/AssetOverview.tsx
+index 48bd9191a501..2e87feebae18 100644
+--- a/app/components/UI/AssetOverview/AssetOverview.tsx
++++ b/app/components/UI/AssetOverview/AssetOverview.tsx
+@@ -85,7 +85,6 @@ interface AssetOverviewProps {
+   asset: TokenI;
+   displayBuyButton?: boolean;
+   displaySwapsButton?: boolean;
+-  displayBridgeButton?: boolean;
+   networkName?: string;
+ }
+ 
+@@ -93,7 +92,6 @@ const AssetOverview: React.FC<AssetOverviewProps> = ({
+   asset,
+   displayBuyButton,
+   displaySwapsButton,
+-  displayBridgeButton,
+   networkName,
+ }: AssetOverviewProps) => {
+   // For non evm assets, the resultChainId is equal to the asset.chainId; while for evm assets; the resultChainId === "eip155:1" !== asset.chainId
+@@ -147,7 +145,7 @@ const AssetOverview: React.FC<AssetOverviewProps> = ({
+     vsCurrency: currentCurrency,
+   });
+ 
+-  const { goToBridge, goToSwaps, networkModal } = useSwapBridgeNavigation({
++  const { goToSwaps, networkModal } = useSwapBridgeNavigation({
+     location: SwapBridgeNavigationLocation.TokenDetails,
+     sourcePage: 'MainView',
+     sourceToken: {
+@@ -458,8 +456,6 @@ const AssetOverview: React.FC<AssetOverviewProps> = ({
+           <AssetDetailsActions
+             displayBuyButton={displayBuyButton}
+             displaySwapsButton={displaySwapsButton}
+-            displayBridgeButton={displayBridgeButton}
+-            goToBridge={goToBridge}
+             goToSwaps={goToSwaps}
+             onBuy={onBuy}
+             onReceive={onReceive}
+diff --git a/app/components/UI/AssetOverview/__snapshots__/AssetOverview.test.tsx.snap b/app/components/UI/AssetOverview/__snapshots__/AssetOverview.test.tsx.snap
+index 23092281c1b6..abf3cfa5d2a2 100644
+--- a/app/components/UI/AssetOverview/__snapshots__/AssetOverview.test.tsx.snap
++++ b/app/components/UI/AssetOverview/__snapshots__/AssetOverview.test.tsx.snap
+@@ -600,119 +600,6 @@ exports[`AssetOverview should render correctly 1`] = `
+           </View>
+         </View>
+       </View>
+-      <View
+-        style={
+-          {
+-            "flex": 1,
+-            "overflow": "hidden",
+-          }
+-        }
+-      >
+-        <View
+-          collapsable={false}
+-          style={
+-            {
+-              "transform": [
+-                {
+-                  "scale": 1,
+-                },
+-              ],
+-            }
+-          }
+-        >
+-          <View
+-            accessibilityState={
+-              {
+-                "busy": undefined,
+-                "checked": undefined,
+-                "disabled": false,
+-                "expanded": undefined,
+-                "selected": undefined,
+-              }
+-            }
+-            accessibilityValue={
+-              {
+-                "max": undefined,
+-                "min": undefined,
+-                "now": undefined,
+-                "text": undefined,
+-              }
+-            }
+-            accessible={true}
+-            collapsable={false}
+-            focusable={true}
+-            onBlur={[Function]}
+-            onClick={[Function]}
+-            onFocus={[Function]}
+-            onResponderGrant={[Function]}
+-            onResponderMove={[Function]}
+-            onResponderRelease={[Function]}
+-            onResponderTerminate={[Function]}
+-            onResponderTerminationRequest={[Function]}
+-            onStartShouldSetResponder={[Function]}
+-            style={
+-              [
+-                {
+-                  "alignItems": "center",
+-                  "backgroundColor": "#3c4d9d0f",
+-                  "borderRadius": 12,
+-                  "justifyContent": "center",
+-                  "opacity": 1,
+-                  "paddingHorizontal": 4,
+-                  "paddingVertical": 16,
+-                },
+-                false,
+-              ]
+-            }
+-            testID="token-bridge-button"
+-          >
+-            <View
+-              style={
+-                {
+-                  "alignItems": "center",
+-                  "justifyContent": "center",
+-                  "width": "100%",
+-                }
+-              }
+-            >
+-              <SvgMock
+-                color="#686e7d"
+-                fill="currentColor"
+-                height={20}
+-                name="Bridge"
+-                style={
+-                  {
+-                    "height": 20,
+-                    "width": 20,
+-                  }
+-                }
+-                width={20}
+-              />
+-              <Text
+-                accessibilityRole="text"
+-                ellipsizeMode="tail"
+-                numberOfLines={1}
+-                style={
+-                  {
+-                    "color": "#121314",
+-                    "flexShrink": 0,
+-                    "fontFamily": "Geist Medium",
+-                    "fontSize": 14,
+-                    "letterSpacing": 0,
+-                    "lineHeight": 22,
+-                    "marginTop": 2,
+-                    "minWidth": 0,
+-                    "textAlign": "center",
+-                    "width": "100%",
+-                  }
+-                }
+-              >
+-                Bridge
+-              </Text>
+-            </View>
+-          </View>
+-        </View>
+-      </View>
+       <View
+         style={
+           {
+@@ -1786,119 +1673,6 @@ exports[`AssetOverview should render native balances even if there are no accoun
+           </View>
+         </View>
+       </View>
+-      <View
+-        style={
+-          {
+-            "flex": 1,
+-            "overflow": "hidden",
+-          }
+-        }
+-      >
+-        <View
+-          collapsable={false}
+-          style={
+-            {
+-              "transform": [
+-                {
+-                  "scale": 1,
+-                },
+-              ],
+-            }
+-          }
+-        >
+-          <View
+-            accessibilityState={
+-              {
+-                "busy": undefined,
+-                "checked": undefined,
+-                "disabled": false,
+-                "expanded": undefined,
+-                "selected": undefined,
+-              }
+-            }
+-            accessibilityValue={
+-              {
+-                "max": undefined,
+-                "min": undefined,
+-                "now": undefined,
+-                "text": undefined,
+-              }
+-            }
+-            accessible={true}
+-            collapsable={false}
+-            focusable={true}
+-            onBlur={[Function]}
+-            onClick={[Function]}
+-            onFocus={[Function]}
+-            onResponderGrant={[Function]}
+-            onResponderMove={[Function]}
+-            onResponderRelease={[Function]}
+-            onResponderTerminate={[Function]}
+-            onResponderTerminationRequest={[Function]}
+-            onStartShouldSetResponder={[Function]}
+-            style={
+-              [
+-                {
+-                  "alignItems": "center",
+-                  "backgroundColor": "#3c4d9d0f",
+-                  "borderRadius": 12,
+-                  "justifyContent": "center",
+-                  "opacity": 1,
+-                  "paddingHorizontal": 4,
+-                  "paddingVertical": 16,
+-                },
+-                false,
+-              ]
+-            }
+-            testID="token-bridge-button"
+-          >
+-            <View
+-              style={
+-                {
+-                  "alignItems": "center",
+-                  "justifyContent": "center",
+-                  "width": "100%",
+-                }
+-              }
+-            >
+-              <SvgMock
+-                color="#686e7d"
+-                fill="currentColor"
+-                height={20}
+-                name="Bridge"
+-                style={
+-                  {
+-                    "height": 20,
+-                    "width": 20,
+-                  }
+-                }
+-                width={20}
+-              />
+-              <Text
+-                accessibilityRole="text"
+-                ellipsizeMode="tail"
+-                numberOfLines={1}
+-                style={
+-                  {
+-                    "color": "#121314",
+-                    "flexShrink": 0,
+-                    "fontFamily": "Geist Medium",
+-                    "fontSize": 14,
+-                    "letterSpacing": 0,
+-                    "lineHeight": 22,
+-                    "marginTop": 2,
+-                    "minWidth": 0,
+-                    "textAlign": "center",
+-                    "width": "100%",
+-                  }
+-                }
+-              >
+-                Bridge
+-              </Text>
+-            </View>
+-          </View>
+-        </View>
+-      </View>
+       <View
+         style={
+           {
+@@ -3006,119 +2780,6 @@ exports[`AssetOverview should render native balances when non evm network is sel
+           </View>
+         </View>
+       </View>
+-      <View
+-        style={
+-          {
+-            "flex": 1,
+-            "overflow": "hidden",
+-          }
+-        }
+-      >
+-        <View
+-          collapsable={false}
+-          style={
+-            {
+-              "transform": [
+-                {
+-                  "scale": 1,
+-                },
+-              ],
+-            }
+-          }
+-        >
+-          <View
+-            accessibilityState={
+-              {
+-                "busy": undefined,
+-                "checked": undefined,
+-                "disabled": false,
+-                "expanded": undefined,
+-                "selected": undefined,
+-              }
+-            }
+-            accessibilityValue={
+-              {
+-                "max": undefined,
+-                "min": undefined,
+-                "now": undefined,
+-                "text": undefined,
+-              }
+-            }
+-            accessible={true}
+-            collapsable={false}
+-            focusable={true}
+-            onBlur={[Function]}
+-            onClick={[Function]}
+-            onFocus={[Function]}
+-            onResponderGrant={[Function]}
+-            onResponderMove={[Function]}
+-            onResponderRelease={[Function]}
+-            onResponderTerminate={[Function]}
+-            onResponderTerminationRequest={[Function]}
+-            onStartShouldSetResponder={[Function]}
+-            style={
+-              [
+-                {
+-                  "alignItems": "center",
+-                  "backgroundColor": "#3c4d9d0f",
+-                  "borderRadius": 12,
+-                  "justifyContent": "center",
+-                  "opacity": 1,
+-                  "paddingHorizontal": 4,
+-                  "paddingVertical": 16,
+-                },
+-                false,
+-              ]
+-            }
+-            testID="token-bridge-button"
+-          >
+-            <View
+-              style={
+-                {
+-                  "alignItems": "center",
+-                  "justifyContent": "center",
+-                  "width": "100%",
+-                }
+-              }
+-            >
+-              <SvgMock
+-                color="#686e7d"
+-                fill="currentColor"
+-                height={20}
+-                name="Bridge"
+-                style={
+-                  {
+-                    "height": 20,
+-                    "width": 20,
+-                  }
+-                }
+-                width={20}
+-              />
+-              <Text
+-                accessibilityRole="text"
+-                ellipsizeMode="tail"
+-                numberOfLines={1}
+-                style={
+-                  {
+-                    "color": "#121314",
+-                    "flexShrink": 0,
+-                    "fontFamily": "Geist Medium",
+-                    "fontSize": 14,
+-                    "letterSpacing": 0,
+-                    "lineHeight": 22,
+-                    "marginTop": 2,
+-                    "minWidth": 0,
+-                    "textAlign": "center",
+-                    "width": "100%",
+-                  }
+-                }
+-              >
+-                Bridge
+-              </Text>
+-            </View>
+-          </View>
+-        </View>
+-      </View>
+       <View
+         style={
+           {
+diff --git a/app/components/UI/Bridge/Views/BridgeView/BridgeView.test.tsx b/app/components/UI/Bridge/Views/BridgeView/BridgeView.test.tsx
+index 1a750538aeef..84edf7934ba5 100644
+--- a/app/components/UI/Bridge/Views/BridgeView/BridgeView.test.tsx
++++ b/app/components/UI/Bridge/Views/BridgeView/BridgeView.test.tsx
+@@ -36,14 +36,6 @@ jest.mock(
+   }),
+ );
+ 
+-// Mock the isUnifiedSwapsEnvVarEnabled function to return false for consistent test behavior
+-jest.mock(
+-  '../../../../../core/redux/slices/bridge/utils/isUnifiedSwapsEnvVarEnabled',
+-  () => ({
+-    isUnifiedSwapsEnvVarEnabled: jest.fn(() => true),
+-  }),
+-);
+-
+ const mockState = {
+   ...initialState,
+   engine: {
+@@ -693,7 +685,7 @@ describe('BridgeView', () => {
+           willRefresh: false,
+         }));
+ 
+-      const { getAllByText } = renderScreen(
++      const { getByTestId } = renderScreen(
+         BridgeView,
+         {
+           name: Routes.BRIDGE.ROOT,
+@@ -701,9 +693,8 @@ describe('BridgeView', () => {
+         { state: testState },
+       );
+ 
+-      // Use getAllByText to handle multiple elements with "Bridge" text
+-      const bridgeElements = getAllByText(strings('bridge.confirm_bridge'));
+-      expect(bridgeElements.length).toBeGreaterThan(0);
++      const continueButton = getByTestId('bridge-confirm-button');
++      expect(continueButton).toBeTruthy();
+     });
+ 
+     it('should handle "Confirm Bridge" button press', async () => {
+@@ -722,7 +713,7 @@ describe('BridgeView', () => {
+         },
+       });
+ 
+-      const { getAllByText } = renderScreen(
++      const { getByTestId } = renderScreen(
+         BridgeView,
+         {
+           name: Routes.BRIDGE.ROOT,
+@@ -732,10 +723,8 @@ describe('BridgeView', () => {
+         },
+       );
+ 
+-      // Use getAllByText to handle multiple elements and get the button
+-      const bridgeButtons = getAllByText(strings('bridge.confirm_bridge'));
+-      const button = bridgeButtons[bridgeButtons.length - 1]; // Use the last one (should be the button)
+-      fireEvent.press(button);
++      const continueButton = getByTestId('bridge-confirm-button');
++      fireEvent.press(continueButton);
+ 
+       // TODO: Add expectations once quote response is implemented
+       // expect(mockSubmitBridgeTx).toHaveBeenCalled();
+@@ -1044,7 +1033,7 @@ describe('BridgeView', () => {
+           isLoading: false,
+         }));
+ 
+-      const { getByText } = renderScreen(
++      const { getByTestId } = renderScreen(
+         BridgeView,
+         {
+           name: Routes.BRIDGE.ROOT,
+@@ -1053,7 +1042,7 @@ describe('BridgeView', () => {
+       );
+ 
+       // Find and press the continue button
+-      const continueButton = getByText(strings('bridge.confirm_swap'));
++      const continueButton = getByTestId('bridge-confirm-button');
+       await act(async () => {
+         fireEvent.press(continueButton);
+       });
+@@ -1110,7 +1099,7 @@ describe('BridgeView', () => {
+           isLoading: false,
+         }));
+ 
+-      const { getAllByText } = renderScreen(
++      const { getByTestId } = renderScreen(
+         BridgeView,
+         {
+           name: Routes.BRIDGE.ROOT,
+@@ -1119,8 +1108,7 @@ describe('BridgeView', () => {
+       );
+ 
+       // Find and press the continue button - use getAllByText to handle multiple elements
+-      const bridgeButtons = getAllByText(strings('bridge.confirm_bridge'));
+-      const continueButton = bridgeButtons[bridgeButtons.length - 1]; // Use the last one (should be the button)
++      const continueButton = getByTestId('bridge-confirm-button');
+       await act(async () => {
+         fireEvent.press(continueButton);
+       });
+@@ -1174,7 +1162,7 @@ describe('BridgeView', () => {
+           isLoading: false,
+         }));
+ 
+-      const { getByText } = renderScreen(
++      const { getByTestId } = renderScreen(
+         BridgeView,
+         {
+           name: Routes.BRIDGE.ROOT,
+@@ -1183,7 +1171,7 @@ describe('BridgeView', () => {
+       );
+ 
+       // Find and press the continue button
+-      const continueButton = getByText(strings('bridge.confirm_swap'));
++      const continueButton = getByTestId('bridge-confirm-button');
+       await act(async () => {
+         fireEvent.press(continueButton);
+       });
+@@ -1234,7 +1222,7 @@ describe('BridgeView', () => {
+           isLoading: false,
+         }));
+ 
+-      const { getAllByText } = renderScreen(
++      const { getByTestId } = renderScreen(
+         BridgeView,
+         {
+           name: Routes.BRIDGE.ROOT,
+@@ -1243,8 +1231,7 @@ describe('BridgeView', () => {
+       );
+ 
+       // Find and press the continue button - use getAllByText to handle multiple elements
+-      const bridgeButtons = getAllByText(strings('bridge.confirm_bridge'));
+-      const continueButton = bridgeButtons[bridgeButtons.length - 1]; // Use the last one (should be the button)
++      const continueButton = getByTestId('bridge-confirm-button');
+       await act(async () => {
+         fireEvent.press(continueButton);
+       });
+diff --git a/app/components/UI/Bridge/Views/BridgeView/index.tsx b/app/components/UI/Bridge/Views/BridgeView/index.tsx
+index 94873da25287..aaef8b8b01cd 100644
+--- a/app/components/UI/Bridge/Views/BridgeView/index.tsx
++++ b/app/components/UI/Bridge/Views/BridgeView/index.tsx
+@@ -179,8 +179,6 @@ const BridgeView = () => {
+   const isValidSourceAmount =
+     sourceAmount !== undefined && sourceAmount !== '.' && sourceToken?.decimals;
+ 
+-  const isSwap = sourceToken?.chainId === destToken?.chainId;
+-
+   const hasValidBridgeInputs =
+     isValidSourceAmount &&
+     !!sourceToken &&
+@@ -321,9 +319,7 @@ const BridgeView = () => {
+     if (!hasSufficientGas) return strings('bridge.insufficient_gas');
+     if (isSubmittingTx) return strings('bridge.submitting_transaction');
+ 
+-    return isSwap
+-      ? strings('bridge.confirm_swap')
+-      : strings('bridge.confirm_bridge');
++    return strings('bridge.confirm_swap');
+   };
+ 
+   useEffect(() => {
+diff --git a/app/components/UI/Bridge/_mocks_/initialState.ts b/app/components/UI/Bridge/_mocks_/initialState.ts
+index 246c07703850..c4ecab6d8e72 100644
+--- a/app/components/UI/Bridge/_mocks_/initialState.ts
++++ b/app/components/UI/Bridge/_mocks_/initialState.ts
+@@ -83,25 +83,21 @@ export const initialState = {
+               [formatChainIdToCaip(ethChainId)]: {
+                 isActiveSrc: true,
+                 isActiveDest: true,
+-                isUnifiedUIEnabled: true,
+                 isGaslessSwapEnabled: true,
+               },
+               [formatChainIdToCaip(optimismChainId)]: {
+                 isActiveSrc: true,
+                 isActiveDest: true,
+-                isUnifiedUIEnabled: true,
+                 isGaslessSwapEnabled: false,
+               },
+               [SolScope.Mainnet]: {
+                 isActiveSrc: true,
+                 isActiveDest: true,
+-                isUnifiedUIEnabled: true,
+                 isGaslessSwapEnabled: false,
+               },
+               [BtcScope.Mainnet]: {
+                 isActiveSrc: true,
+                 isActiveDest: true,
+-                isUnifiedUIEnabled: true,
+                 isGaslessSwapEnabled: false,
+               },
+             },
+diff --git a/app/components/UI/Bridge/components/BridgeSourceNetworkSelector/BridgeSourceNetworkSelector.test.tsx b/app/components/UI/Bridge/components/BridgeSourceNetworkSelector/BridgeSourceNetworkSelector.test.tsx
+index 9554123b091e..f2fb51158f0f 100644
+--- a/app/components/UI/Bridge/components/BridgeSourceNetworkSelector/BridgeSourceNetworkSelector.test.tsx
++++ b/app/components/UI/Bridge/components/BridgeSourceNetworkSelector/BridgeSourceNetworkSelector.test.tsx
+@@ -246,7 +246,6 @@ describe('BridgeSourceNetworkSelector', () => {
+     ] = {
+       isActiveSrc: true,
+       isActiveDest: true,
+-      isUnifiedUIEnabled: true,
+       isGaslessSwapEnabled: false,
+     };
+ 
+diff --git a/app/components/UI/Bridge/components/TokenInputArea/index.tsx b/app/components/UI/Bridge/components/TokenInputArea/index.tsx
+index 85f363378027..850e952e5032 100644
+--- a/app/components/UI/Bridge/components/TokenInputArea/index.tsx
++++ b/app/components/UI/Bridge/components/TokenInputArea/index.tsx
+@@ -31,7 +31,6 @@ import Routes from '../../../../../constants/navigation/Routes';
+ import { useNavigation } from '@react-navigation/native';
+ import { BridgeDestNetworkSelectorRouteParams } from '../BridgeDestNetworkSelector';
+ import {
+-  selectIsUnifiedSwapsEnabled,
+   setDestTokenExchangeRate,
+   setSourceTokenExchangeRate,
+   selectIsGaslessSwapEnabled,
+@@ -176,7 +175,6 @@ export const TokenInputArea = forwardRef<
+   ) => {
+     const currentCurrency = useSelector(selectCurrentCurrency);
+ 
+-    const isUnifiedSwapsEnabled = useSelector(selectIsUnifiedSwapsEnabled);
+     const isGaslessSwapEnabled = useSelector((state: RootState) =>
+       token?.chainId ? selectIsGaslessSwapEnabled(state, token.chainId) : false,
+     );
+@@ -273,13 +271,9 @@ export const TokenInputArea = forwardRef<
+     const fontSize = calculateFontSize(displayedAmount?.length ?? 0);
+     const { styles } = useStyles(createStyles, { fontSize });
+ 
+-    let tokenButtonText = isUnifiedSwapsEnabled
+-      ? 'bridge.swap_to'
+-      : 'bridge.bridge_to';
++    let tokenButtonText = 'bridge.swap_to';
+     if (isSourceToken) {
+-      tokenButtonText = isUnifiedSwapsEnabled
+-        ? 'bridge.swap_from'
+-        : 'bridge.bridge_from';
++      tokenButtonText = 'bridge.swap_from';
+     }
+ 
+     return (
+diff --git a/app/components/UI/Bridge/hooks/useSwapBridgeNavigation/index.ts b/app/components/UI/Bridge/hooks/useSwapBridgeNavigation/index.ts
+index 2979620afe5a..e27746f3204d 100644
+--- a/app/components/UI/Bridge/hooks/useSwapBridgeNavigation/index.ts
++++ b/app/components/UI/Bridge/hooks/useSwapBridgeNavigation/index.ts
+@@ -1,11 +1,8 @@
+ import { useCallback } from 'react';
+ import { useNavigation } from '@react-navigation/native';
+-import useGoToPortfolioBridge from '../useGoToPortfolioBridge';
+ import Routes from '../../../../../constants/navigation/Routes';
+ import { Hex, CaipChainId } from '@metamask/utils';
+-import Engine from '../../../../../core/Engine';
+ import { useSelector } from 'react-redux';
+-import { selectChainId } from '../../../../../selectors/networkController';
+ import { BridgeToken, BridgeViewMode } from '../../types';
+ import {
+   formatChainIdToHex,
+@@ -13,19 +10,12 @@ import {
+   isNonEvmChainId,
+ } from '@metamask/bridge-controller';
+ import { BridgeRouteParams } from '../../Views/BridgeView';
+-import { SolScope, EthScope } from '@metamask/keyring-api';
++import { EthScope } from '@metamask/keyring-api';
+ import { ethers } from 'ethers';
+ import { MetaMetricsEvents, useMetrics } from '../../../../hooks/useMetrics';
+ import { getDecimalChainId } from '../../../../../util/networks';
+-import { isAssetFromSearch } from '../../../../../selectors/tokenSearchDiscoveryDataController';
+-import { PopularList } from '../../../../../util/networks/customNetworks';
+ import { useAddNetwork } from '../../../../hooks/useAddNetwork';
+-import { swapsUtils } from '@metamask/swaps-controller';
+-import {
+-  selectIsBridgeEnabledSource,
+-  selectIsUnifiedSwapsEnabled,
+-} from '../../../../../core/redux/slices/bridge';
+-import { RootState } from '../../../../../reducers';
++import { selectIsBridgeEnabledSourceFactory } from '../../../../../core/redux/slices/bridge';
+ import { trace, TraceName } from '../../../../../util/trace';
+ import { useCurrentNetworkInfo } from '../../../../hooks/useCurrentNetworkInfo';
+ 
+@@ -52,16 +42,13 @@ export const useSwapBridgeNavigation = ({
+   sourceToken?: BridgeToken;
+ }) => {
+   const navigation = useNavigation();
+-  const selectedChainId = useSelector(selectChainId);
+-  const goToPortfolioBridge = useGoToPortfolioBridge(location);
+   const { trackEvent, createEventBuilder } = useMetrics();
+-  const isBridgeEnabledSource = useSelector((state: RootState) =>
+-    selectIsBridgeEnabledSource(state, selectedChainId),
++  const getIsBridgeEnabledSource = useSelector(
++    selectIsBridgeEnabledSourceFactory,
+   );
+-  const isUnifiedSwapsEnabled = useSelector(selectIsUnifiedSwapsEnabled);
+   const currentNetworkInfo = useCurrentNetworkInfo();
+ 
+-  // Bridge
++  // Unified swaps/bridge UI
+   const goToNativeBridge = useCallback(
+     (bridgeViewMode: BridgeViewMode) => {
+       // Determine effective chain ID - use home page filter network when no sourceToken provided
+@@ -111,6 +98,7 @@ export const useSwapBridgeNavigation = ({
+ 
+       const candidateSourceToken =
+         tokenBase ?? bridgeNativeSourceTokenFormatted;
++      const isBridgeEnabledSource = getIsBridgeEnabledSource(effectiveChainId);
+       let sourceToken = isBridgeEnabledSource
+         ? candidateSourceToken
+         : undefined;
+@@ -158,131 +146,17 @@ export const useSwapBridgeNavigation = ({
+       trackEvent,
+       createEventBuilder,
+       location,
+-      isBridgeEnabledSource,
+       currentNetworkInfo,
++      getIsBridgeEnabledSource,
+     ],
+   );
++  const { networkModal } = useAddNetwork();
+ 
+-  const goToBridge = useCallback(
+-    (bridgeViewMode: BridgeViewMode) => {
+-      if (isBridgeEnabledSource) {
+-        goToNativeBridge(bridgeViewMode);
+-      } else {
+-        goToPortfolioBridge();
+-      }
+-    },
+-    [goToNativeBridge, goToPortfolioBridge, isBridgeEnabledSource],
+-  );
+-
+-  const { addPopularNetwork, networkModal } = useAddNetwork();
+-
+-  // Swaps
+-  const handleLegacySwapsNavigation = useCallback(
+-    async (currentToken?: BridgeToken) => {
+-      const swapToken = currentToken ??
+-        tokenBase ?? {
+-          // For EVM chains, default swap token addr is zero address
+-          // Old Swap UI is EVM only, so we don't need to worry about Solana
+-          address: ethers.constants.AddressZero,
+-          chainId: selectedChainId,
+-        };
+-
+-      if (!isAssetFromSearch(swapToken)) {
+-        navigation.navigate(Routes.WALLET.HOME, {
+-          screen: Routes.WALLET.TAB_STACK_FLOW,
+-          params: {
+-            screen: Routes.WALLET_VIEW,
+-          },
+-        });
+-      }
+-
+-      if (swapToken?.chainId !== selectedChainId) {
+-        const { NetworkController, MultichainNetworkController } =
+-          Engine.context;
+-        let networkConfiguration =
+-          NetworkController.getNetworkConfigurationByChainId(
+-            swapToken?.chainId as Hex,
+-          );
+-
+-        if (!networkConfiguration && isAssetFromSearch(swapToken)) {
+-          const network = PopularList.find(
+-            (popularNetwork) => popularNetwork.chainId === swapToken.chainId,
+-          );
+-          if (network) {
+-            await addPopularNetwork(network);
+-            networkConfiguration =
+-              NetworkController.getNetworkConfigurationByChainId(
+-                swapToken?.chainId as Hex,
+-              );
+-          }
+-        }
+-        const networkClientId =
+-          networkConfiguration?.rpcEndpoints?.[
+-            networkConfiguration.defaultRpcEndpointIndex
+-          ]?.networkClientId;
+-
+-        await MultichainNetworkController.setActiveNetwork(
+-          networkClientId as string,
+-        );
+-      }
+-
+-      // If the token was found by searching for it, it's more likely we want to swap into it than out of it
+-      if (isAssetFromSearch(swapToken)) {
+-        navigation.navigate(Routes.SWAPS, {
+-          screen: Routes.SWAPS_AMOUNT_VIEW,
+-          params: {
+-            sourceToken: swapsUtils.NATIVE_SWAPS_TOKEN_ADDRESS,
+-            destinationToken: swapToken?.address,
+-            chainId: swapToken?.chainId,
+-            sourcePage,
+-          },
+-        });
+-      } else {
+-        navigation.navigate(Routes.SWAPS, {
+-          screen: Routes.SWAPS_AMOUNT_VIEW,
+-          params: {
+-            sourceToken: swapToken?.address,
+-            chainId: swapToken?.chainId,
+-            sourcePage,
+-          },
+-        });
+-      }
+-    },
+-    [navigation, tokenBase, selectedChainId, sourcePage, addPopularNetwork],
+-  );
+-
+-  const goToSwaps = useCallback(
+-    async (currentToken?: BridgeToken) => {
+-      if (isUnifiedSwapsEnabled) {
+-        goToBridge(BridgeViewMode.Unified);
+-        return;
+-      }
+-
+-      ///: BEGIN:ONLY_INCLUDE_IF(keyring-snaps)
+-      if (
+-        tokenBase?.chainId === SolScope.Mainnet ||
+-        selectedChainId === SolScope.Mainnet
+-      ) {
+-        goToBridge(BridgeViewMode.Swap);
+-        return;
+-      }
+-      ///: END:ONLY_INCLUDE_IF
+-
+-      await handleLegacySwapsNavigation(currentToken);
+-    },
+-    [
+-      ///: BEGIN:ONLY_INCLUDE_IF(keyring-snaps)
+-      tokenBase?.chainId,
+-      selectedChainId,
+-      goToBridge,
+-      ///: END:ONLY_INCLUDE_IF
+-      handleLegacySwapsNavigation,
+-      isUnifiedSwapsEnabled,
+-    ],
+-  );
++  const goToSwaps = useCallback(() => {
++    goToNativeBridge(BridgeViewMode.Unified);
++  }, [goToNativeBridge]);
+ 
+   return {
+-    goToBridge: () => goToBridge(BridgeViewMode.Bridge),
+     goToSwaps,
+     networkModal,
+   };
+diff --git a/app/components/UI/Bridge/hooks/useSwapBridgeNavigation/useSwapBridgeNavigation.test.ts b/app/components/UI/Bridge/hooks/useSwapBridgeNavigation/useSwapBridgeNavigation.test.ts
+index a4a88f68dc70..0eecc9ae49b1 100644
+--- a/app/components/UI/Bridge/hooks/useSwapBridgeNavigation/useSwapBridgeNavigation.test.ts
++++ b/app/components/UI/Bridge/hooks/useSwapBridgeNavigation/useSwapBridgeNavigation.test.ts
+@@ -1,17 +1,10 @@
+ import { initialState } from '../../_mocks_/initialState';
+ import { renderHookWithProvider } from '../../../../../util/test/renderWithProvider';
+ import { SwapBridgeNavigationLocation, useSwapBridgeNavigation } from '.';
+-import { waitFor } from '@testing-library/react-native';
+ import { BridgeToken, BridgeViewMode } from '../../types';
+ import { Hex } from '@metamask/utils';
+ import { EthScope, SolScope } from '@metamask/keyring-api';
+-import Engine from '../../../../../core/Engine';
+-import Routes from '../../../../../constants/navigation/Routes';
+ import { selectChainId } from '../../../../../selectors/networkController';
+-import {
+-  selectIsBridgeEnabledSource,
+-  selectIsUnifiedSwapsEnabled,
+-} from '../../../../../core/redux/slices/bridge';
+ import { ethers } from 'ethers';
+ 
+ // Mock dependencies
+@@ -23,8 +16,7 @@ jest.mock('@react-navigation/native', () => ({
+ 
+ jest.mock('../../../../../core/redux/slices/bridge', () => ({
+   ...jest.requireActual('../../../../../core/redux/slices/bridge'),
+-  selectIsBridgeEnabledSource: jest.fn(() => true),
+-  selectIsUnifiedSwapsEnabled: jest.fn(() => false),
++  selectIsBridgeEnabledSourceFactory: jest.fn(() => () => true),
+ }));
+ 
+ const mockGoToPortfolioBridge = jest.fn();
+@@ -131,7 +123,7 @@ describe('useSwapBridgeNavigation', () => {
+       { state: initialState },
+     );
+ 
+-    result.current.goToBridge();
++    result.current.goToSwaps();
+ 
+     expect(mockNavigate).toHaveBeenCalledWith('Bridge', {
+       screen: 'BridgeView',
+@@ -145,7 +137,7 @@ describe('useSwapBridgeNavigation', () => {
+           chainId: mockChainId,
+         },
+         sourcePage: mockSourcePage,
+-        bridgeViewMode: BridgeViewMode.Bridge,
++        bridgeViewMode: BridgeViewMode.Unified,
+       },
+     });
+   });
+@@ -169,19 +161,19 @@ describe('useSwapBridgeNavigation', () => {
+       { state: initialState },
+     );
+ 
+-    result.current.goToBridge();
++    result.current.goToSwaps();
+ 
+     expect(mockNavigate).toHaveBeenCalledWith('Bridge', {
+       screen: 'BridgeView',
+       params: {
+         sourceToken: mockToken,
+         sourcePage: mockSourcePage,
+-        bridgeViewMode: BridgeViewMode.Bridge,
++        bridgeViewMode: BridgeViewMode.Unified,
+       },
+     });
+   });
+ 
+-  it('navigates to Bridge when goToBridge is called and bridge UI is enabled', () => {
++  it('navigates to Bridge when goToSwaps is called and bridge UI is enabled', () => {
+     const { result } = renderHookWithProvider(
+       () =>
+         useSwapBridgeNavigation({
+@@ -191,121 +183,18 @@ describe('useSwapBridgeNavigation', () => {
+       { state: initialState },
+     );
+ 
+-    result.current.goToBridge();
++    result.current.goToSwaps();
+ 
+     expect(mockNavigate).toHaveBeenCalledWith('Bridge', {
+       screen: 'BridgeView',
+       params: {
+         sourceToken: mockNativeAsset,
+         sourcePage: mockSourcePage,
+-        bridgeViewMode: BridgeViewMode.Bridge,
++        bridgeViewMode: BridgeViewMode.Unified,
+       },
+     });
+   });
+ 
+-  it('calls goToPortfolioBridge when goToBridge is called and isBridgeEnabledSource is false', () => {
+-    (selectIsBridgeEnabledSource as unknown as jest.Mock).mockReturnValueOnce(
+-      false,
+-    );
+-
+-    const { result } = renderHookWithProvider(
+-      () =>
+-        useSwapBridgeNavigation({
+-          location: mockLocation,
+-          sourcePage: mockSourcePage,
+-        }),
+-      { state: initialState },
+-    );
+-
+-    result.current.goToBridge();
+-
+-    expect(mockGoToPortfolioBridge).toHaveBeenCalled();
+-    expect(mockNavigate).not.toHaveBeenCalled();
+-  });
+-
+-  it('navigates to Swaps when goToSwaps is called and token chainId matches selected chainId', async () => {
+-    const { result } = renderHookWithProvider(
+-      () =>
+-        useSwapBridgeNavigation({
+-          location: mockLocation,
+-          sourcePage: mockSourcePage,
+-        }),
+-      { state: initialState },
+-    );
+-
+-    result.current.goToSwaps();
+-
+-    await waitFor(() => {
+-      expect(mockNavigate).toHaveBeenCalledWith(Routes.WALLET.HOME, {
+-        screen: Routes.WALLET.TAB_STACK_FLOW,
+-        params: {
+-          screen: Routes.WALLET_VIEW,
+-        },
+-      });
+-
+-      expect(mockNavigate).toHaveBeenCalledWith('Swaps', {
+-        screen: 'SwapsAmountView',
+-        params: {
+-          sourceToken: mockNativeAsset.address,
+-          chainId: mockChainId,
+-          sourcePage: mockSourcePage,
+-        },
+-      });
+-    });
+-
+-    expect(
+-      Engine.context.MultichainNetworkController.setActiveNetwork,
+-    ).not.toHaveBeenCalled();
+-  });
+-
+-  it('switches network and navigates to Swaps when goToSwaps is called and token chainId differs from selected chainId', async () => {
+-    const differentChainId = '0xa' as Hex;
+-    const mockToken: BridgeToken = {
+-      address: '0x0000000000000000000000000000000000000001',
+-      symbol: 'TOKEN',
+-      name: 'Test Token',
+-      decimals: 18,
+-      chainId: differentChainId,
+-    };
+-
+-    const { result } = renderHookWithProvider(
+-      () =>
+-        useSwapBridgeNavigation({
+-          location: mockLocation,
+-          sourcePage: mockSourcePage,
+-          sourceToken: mockToken,
+-        }),
+-      { state: initialState },
+-    );
+-
+-    result.current.goToSwaps();
+-
+-    await waitFor(() => {
+-      expect(
+-        Engine.context.NetworkController.getNetworkConfigurationByChainId,
+-      ).toHaveBeenCalledWith(differentChainId);
+-      expect(
+-        Engine.context.MultichainNetworkController.setActiveNetwork,
+-      ).toHaveBeenCalledWith('optimismNetworkClientId');
+-
+-      expect(mockNavigate).toHaveBeenCalledWith(Routes.WALLET.HOME, {
+-        screen: Routes.WALLET.TAB_STACK_FLOW,
+-        params: {
+-          screen: Routes.WALLET_VIEW,
+-        },
+-      });
+-
+-      expect(mockNavigate).toHaveBeenCalledWith('Swaps', {
+-        screen: 'SwapsAmountView',
+-        params: {
+-          sourceToken: mockToken.address,
+-          chainId: mockToken.chainId,
+-          sourcePage: mockSourcePage,
+-        },
+-      });
+-    });
+-  });
+-
+   it('uses home page filter network when no token is provided', () => {
+     // Mock home page filter network as Polygon
+     mockUseCurrentNetworkInfo.mockReturnValue({
+@@ -334,7 +223,7 @@ describe('useSwapBridgeNavigation', () => {
+       { state: initialState },
+     );
+ 
+-    result.current.goToBridge();
++    result.current.goToSwaps();
+ 
+     expect(mockNavigate).toHaveBeenCalledWith('Bridge', {
+       screen: 'BridgeView',
+@@ -348,7 +237,7 @@ describe('useSwapBridgeNavigation', () => {
+           chainId: '0x89', // Should be converted to hex format
+         },
+         sourcePage: mockSourcePage,
+-        bridgeViewMode: BridgeViewMode.Bridge,
++        bridgeViewMode: BridgeViewMode.Unified,
+       },
+     });
+   });
+@@ -377,7 +266,7 @@ describe('useSwapBridgeNavigation', () => {
+       { state: initialState },
+     );
+ 
+-    result.current.goToBridge();
++    result.current.goToSwaps();
+ 
+     expect(mockNavigate).toHaveBeenCalledWith('Bridge', {
+       screen: 'BridgeView',
+@@ -391,17 +280,13 @@ describe('useSwapBridgeNavigation', () => {
+           chainId: '0x1', // Should use mainnet fallback
+         },
+         sourcePage: mockSourcePage,
+-        bridgeViewMode: BridgeViewMode.Bridge,
++        bridgeViewMode: BridgeViewMode.Unified,
+       },
+     });
+   });
+ 
+   describe('Unified', () => {
+     it('navigates to Bridge when goToSwaps is called and unified swaps is enabled', () => {
+-      (selectIsUnifiedSwapsEnabled as unknown as jest.Mock).mockReturnValueOnce(
+-        true,
+-      );
+-
+       const { result } = renderHookWithProvider(
+         () =>
+           useSwapBridgeNavigation({
+@@ -454,7 +339,7 @@ describe('useSwapBridgeNavigation', () => {
+         { state: initialState },
+       );
+ 
+-      result.current.goToBridge();
++      result.current.goToSwaps();
+ 
+       expect(mockNavigate).toHaveBeenCalledWith('Bridge', {
+         screen: 'BridgeView',
+@@ -468,7 +353,7 @@ describe('useSwapBridgeNavigation', () => {
+             chainId: SolScope.Mainnet, // Should keep CAIP format for Solana
+           },
+           sourcePage: mockSourcePage,
+-          bridgeViewMode: BridgeViewMode.Bridge,
++          bridgeViewMode: BridgeViewMode.Unified,
+         },
+       });
+     });
+@@ -520,7 +405,7 @@ describe('useSwapBridgeNavigation', () => {
+             chainId: SolScope.Mainnet,
+           },
+           sourcePage: mockSourcePage,
+-          bridgeViewMode: BridgeViewMode.Swap,
++          bridgeViewMode: BridgeViewMode.Unified,
+         },
+       });
+     });
+@@ -572,7 +457,7 @@ describe('useSwapBridgeNavigation', () => {
+             chainId: SolScope.Mainnet,
+           },
+           sourcePage: mockSourcePage,
+-          bridgeViewMode: BridgeViewMode.Swap,
++          bridgeViewMode: BridgeViewMode.Unified,
+         },
+       });
+     });
+diff --git a/app/components/UI/Card/hooks/useOpenSwaps.test.ts b/app/components/UI/Card/hooks/useOpenSwaps.test.ts
+index 2a650789f5d2..2d961436e205 100644
+--- a/app/components/UI/Card/hooks/useOpenSwaps.test.ts
++++ b/app/components/UI/Card/hooks/useOpenSwaps.test.ts
+@@ -167,12 +167,8 @@ describe('useOpenSwaps', () => {
+       }),
+     });
+ 
+-    expect(mockGoToSwaps).toHaveBeenCalledWith(
+-      expect.objectContaining({
+-        address: '0xbeef',
+-        symbol: 'ETHX',
+-      }),
+-    );
++    // goToSwaps is now called without arguments (sourceToken passed to hook)
++    expect(mockGoToSwaps).toHaveBeenCalled();
+ 
+     expect(mockTrackEvent).toHaveBeenCalledWith('mock-event');
+   });
+@@ -197,12 +193,8 @@ describe('useOpenSwaps', () => {
+     });
+ 
+     // The sourceToken should be created from the ethToken
+-    expect(mockGoToSwaps).toHaveBeenCalledWith(
+-      expect.objectContaining({
+-        address: '0xbeef',
+-        symbol: 'ETHX',
+-      }),
+-    );
++    // goToSwaps is now called without arguments (sourceToken passed to hook)
++    expect(mockGoToSwaps).toHaveBeenCalled();
+   });
+ 
+   it('honors beforeNavigate: closes first, then navigates when callback is invoked', () => {
+@@ -255,12 +247,8 @@ describe('useOpenSwaps', () => {
+       }),
+     });
+ 
+-    expect(mockGoToSwaps).toHaveBeenCalledWith(
+-      expect.objectContaining({
+-        address: '0xbeef',
+-        symbol: 'ETHX',
+-      }),
+-    );
++    // goToSwaps is now called without arguments (sourceToken passed to hook)
++    expect(mockGoToSwaps).toHaveBeenCalled();
+   });
+ 
+   it('passes undefined to goToSwaps if getHighestFiatToken returns undefined', () => {
+@@ -276,7 +264,8 @@ describe('useOpenSwaps', () => {
+       });
+     });
+ 
+-    expect(mockGoToSwaps).toHaveBeenCalledWith(undefined);
++    // goToSwaps is now called without arguments
++    expect(mockGoToSwaps).toHaveBeenCalled();
+   });
+ 
+   it('uses custom location and sourcePage when provided', () => {
+diff --git a/app/components/UI/Card/hooks/useOpenSwaps.ts b/app/components/UI/Card/hooks/useOpenSwaps.ts
+index 2b0c6e486423..29cc2a35393b 100644
+--- a/app/components/UI/Card/hooks/useOpenSwaps.ts
++++ b/app/components/UI/Card/hooks/useOpenSwaps.ts
+@@ -70,7 +70,7 @@ export const useOpenSwaps = ({
+       dispatch(setDestToken(destToken));
+ 
+       const navigate = () => {
+-        goToSwaps(sourceToken);
++        goToSwaps();
+         trackEvent(
+           createEventBuilder(MetaMetricsEvents.CARD_ADD_FUNDS_SWAPS_CLICKED)
+             .addProperties({
+diff --git a/app/components/UI/UrlAutocomplete/index.tsx b/app/components/UI/UrlAutocomplete/index.tsx
+index 5e2a03f46038..d49668fc912d 100644
+--- a/app/components/UI/UrlAutocomplete/index.tsx
++++ b/app/components/UI/UrlAutocomplete/index.tsx
+@@ -254,16 +254,13 @@ const UrlAutocomplete = forwardRef<
+     sourcePage: 'MainView',
+   });
+ 
+-  const goToSwaps = useCallback(
+-    async (result: TokenSearchResult) => {
+-      try {
+-        await goToSwapsHook(result);
+-      } catch (error) {
+-        return;
+-      }
+-    },
+-    [goToSwapsHook],
+-  );
++  const goToSwaps = useCallback(async () => {
++    try {
++      await goToSwapsHook();
++    } catch (error) {
++      return;
++    }
++  }, [goToSwapsHook]);
+ 
+   const renderSectionHeader = useCallback(
+     ({ section: { category } }: { section: ResultsWithCategory }) => (
+diff --git a/app/components/Views/Asset/__snapshots__/index.test.js.snap b/app/components/Views/Asset/__snapshots__/index.test.js.snap
+index 0d805bfcfa41..8c8cf1dcb31a 100644
+--- a/app/components/Views/Asset/__snapshots__/index.test.js.snap
++++ b/app/components/Views/Asset/__snapshots__/index.test.js.snap
+@@ -1369,119 +1369,6 @@ exports[`Asset Multichain Functionality should exclude mixed token/SOL transacti
+                                           </View>
+                                         </View>
+                                       </View>
+-                                      <View
+-                                        style={
+-                                          {
+-                                            "flex": 1,
+-                                            "overflow": "hidden",
+-                                          }
+-                                        }
+-                                      >
+-                                        <View
+-                                          collapsable={false}
+-                                          style={
+-                                            {
+-                                              "transform": [
+-                                                {
+-                                                  "scale": 1,
+-                                                },
+-                                              ],
+-                                            }
+-                                          }
+-                                        >
+-                                          <View
+-                                            accessibilityState={
+-                                              {
+-                                                "busy": undefined,
+-                                                "checked": undefined,
+-                                                "disabled": true,
+-                                                "expanded": undefined,
+-                                                "selected": undefined,
+-                                              }
+-                                            }
+-                                            accessibilityValue={
+-                                              {
+-                                                "max": undefined,
+-                                                "min": undefined,
+-                                                "now": undefined,
+-                                                "text": undefined,
+-                                              }
+-                                            }
+-                                            accessible={true}
+-                                            collapsable={false}
+-                                            focusable={true}
+-                                            onBlur={[Function]}
+-                                            onClick={[Function]}
+-                                            onFocus={[Function]}
+-                                            onResponderGrant={[Function]}
+-                                            onResponderMove={[Function]}
+-                                            onResponderRelease={[Function]}
+-                                            onResponderTerminate={[Function]}
+-                                            onResponderTerminationRequest={[Function]}
+-                                            onStartShouldSetResponder={[Function]}
+-                                            style={
+-                                              [
+-                                                {
+-                                                  "alignItems": "center",
+-                                                  "backgroundColor": "#3c4d9d0f",
+-                                                  "borderRadius": 12,
+-                                                  "justifyContent": "center",
+-                                                  "opacity": 0.5,
+-                                                  "paddingHorizontal": 4,
+-                                                  "paddingVertical": 16,
+-                                                },
+-                                                false,
+-                                              ]
+-                                            }
+-                                            testID="token-bridge-button"
+-                                          >
+-                                            <View
+-                                              style={
+-                                                {
+-                                                  "alignItems": "center",
+-                                                  "justifyContent": "center",
+-                                                  "width": "100%",
+-                                                }
+-                                              }
+-                                            >
+-                                              <SvgMock
+-                                                color="#686e7d"
+-                                                fill="currentColor"
+-                                                height={20}
+-                                                name="Bridge"
+-                                                style={
+-                                                  {
+-                                                    "height": 20,
+-                                                    "width": 20,
+-                                                  }
+-                                                }
+-                                                width={20}
+-                                              />
+-                                              <Text
+-                                                accessibilityRole="text"
+-                                                ellipsizeMode="tail"
+-                                                numberOfLines={1}
+-                                                style={
+-                                                  {
+-                                                    "color": "#121314",
+-                                                    "flexShrink": 0,
+-                                                    "fontFamily": "Geist Medium",
+-                                                    "fontSize": 14,
+-                                                    "letterSpacing": 0,
+-                                                    "lineHeight": 22,
+-                                                    "marginTop": 2,
+-                                                    "minWidth": 0,
+-                                                    "textAlign": "center",
+-                                                    "width": "100%",
+-                                                  }
+-                                                }
+-                                              >
+-                                                Bridge
+-                                              </Text>
+-                                            </View>
+-                                          </View>
+-                                        </View>
+-                                      </View>
+                                       <View
+                                         style={
+                                           {
+@@ -3234,119 +3121,6 @@ exports[`Asset Multichain Functionality should exclude transactions with empty a
+                                           </View>
+                                         </View>
+                                       </View>
+-                                      <View
+-                                        style={
+-                                          {
+-                                            "flex": 1,
+-                                            "overflow": "hidden",
+-                                          }
+-                                        }
+-                                      >
+-                                        <View
+-                                          collapsable={false}
+-                                          style={
+-                                            {
+-                                              "transform": [
+-                                                {
+-                                                  "scale": 1,
+-                                                },
+-                                              ],
+-                                            }
+-                                          }
+-                                        >
+-                                          <View
+-                                            accessibilityState={
+-                                              {
+-                                                "busy": undefined,
+-                                                "checked": undefined,
+-                                                "disabled": true,
+-                                                "expanded": undefined,
+-                                                "selected": undefined,
+-                                              }
+-                                            }
+-                                            accessibilityValue={
+-                                              {
+-                                                "max": undefined,
+-                                                "min": undefined,
+-                                                "now": undefined,
+-                                                "text": undefined,
+-                                              }
+-                                            }
+-                                            accessible={true}
+-                                            collapsable={false}
+-                                            focusable={true}
+-                                            onBlur={[Function]}
+-                                            onClick={[Function]}
+-                                            onFocus={[Function]}
+-                                            onResponderGrant={[Function]}
+-                                            onResponderMove={[Function]}
+-                                            onResponderRelease={[Function]}
+-                                            onResponderTerminate={[Function]}
+-                                            onResponderTerminationRequest={[Function]}
+-                                            onStartShouldSetResponder={[Function]}
+-                                            style={
+-                                              [
+-                                                {
+-                                                  "alignItems": "center",
+-                                                  "backgroundColor": "#3c4d9d0f",
+-                                                  "borderRadius": 12,
+-                                                  "justifyContent": "center",
+-                                                  "opacity": 0.5,
+-                                                  "paddingHorizontal": 4,
+-                                                  "paddingVertical": 16,
+-                                                },
+-                                                false,
+-                                              ]
+-                                            }
+-                                            testID="token-bridge-button"
+-                                          >
+-                                            <View
+-                                              style={
+-                                                {
+-                                                  "alignItems": "center",
+-                                                  "justifyContent": "center",
+-                                                  "width": "100%",
+-                                                }
+-                                              }
+-                                            >
+-                                              <SvgMock
+-                                                color="#686e7d"
+-                                                fill="currentColor"
+-                                                height={20}
+-                                                name="Bridge"
+-                                                style={
+-                                                  {
+-                                                    "height": 20,
+-                                                    "width": 20,
+-                                                  }
+-                                                }
+-                                                width={20}
+-                                              />
+-                                              <Text
+-                                                accessibilityRole="text"
+-                                                ellipsizeMode="tail"
+-                                                numberOfLines={1}
+-                                                style={
+-                                                  {
+-                                                    "color": "#121314",
+-                                                    "flexShrink": 0,
+-                                                    "fontFamily": "Geist Medium",
+-                                                    "fontSize": 14,
+-                                                    "letterSpacing": 0,
+-                                                    "lineHeight": 22,
+-                                                    "marginTop": 2,
+-                                                    "minWidth": 0,
+-                                                    "textAlign": "center",
+-                                                    "width": "100%",
+-                                                  }
+-                                                }
+-                                              >
+-                                                Bridge
+-                                              </Text>
+-                                            </View>
+-                                          </View>
+-                                        </View>
+-                                      </View>
+                                       <View
+                                         style={
+                                           {
+@@ -5163,7 +4937,7 @@ exports[`Asset Multichain Functionality should filter SPL token transactions cor
+                                                 false,
+                                               ]
+                                             }
+-                                            testID="token-bridge-button"
++                                            testID="token-send-button"
+                                           >
+                                             <View
+                                               style={
+@@ -5178,7 +4952,7 @@ exports[`Asset Multichain Functionality should filter SPL token transactions cor
+                                                 color="#686e7d"
+                                                 fill="currentColor"
+                                                 height={20}
+-                                                name="Bridge"
++                                                name="Send"
+                                                 style={
+                                                   {
+                                                     "height": 20,
+@@ -5206,7 +4980,7 @@ exports[`Asset Multichain Functionality should filter SPL token transactions cor
+                                                   }
+                                                 }
+                                               >
+-                                                Bridge
++                                                Send
+                                               </Text>
+                                             </View>
+                                           </View>
+@@ -5237,7 +5011,7 @@ exports[`Asset Multichain Functionality should filter SPL token transactions cor
+                                               {
+                                                 "busy": undefined,
+                                                 "checked": undefined,
+-                                                "disabled": true,
++                                                "disabled": false,
+                                                 "expanded": undefined,
+                                                 "selected": undefined,
+                                               }
+@@ -5269,14 +5043,14 @@ exports[`Asset Multichain Functionality should filter SPL token transactions cor
+                                                   "backgroundColor": "#3c4d9d0f",
+                                                   "borderRadius": 12,
+                                                   "justifyContent": "center",
+-                                                  "opacity": 0.5,
++                                                  "opacity": 1,
+                                                   "paddingHorizontal": 4,
+                                                   "paddingVertical": 16,
+                                                 },
+                                                 false,
+                                               ]
+                                             }
+-                                            testID="token-send-button"
++                                            testID="token-receive-button"
+                                           >
+                                             <View
+                                               style={
+@@ -5291,7 +5065,7 @@ exports[`Asset Multichain Functionality should filter SPL token transactions cor
+                                                 color="#686e7d"
+                                                 fill="currentColor"
+                                                 height={20}
+-                                                name="Send"
++                                                name="Received"
+                                                 style={
+                                                   {
+                                                     "height": 20,
+@@ -5319,144 +5093,31 @@ exports[`Asset Multichain Functionality should filter SPL token transactions cor
+                                                   }
+                                                 }
+                                               >
+-                                                Send
++                                                Receive
+                                               </Text>
+                                             </View>
+                                           </View>
+                                         </View>
+                                       </View>
+-                                      <View
++                                    </View>
++                                    <View
++                                      style={
++                                        {
++                                          "flex": 1,
++                                          "paddingHorizontal": 16,
++                                          "paddingTop": 24,
++                                        }
++                                      }
++                                    >
++                                      <Text
++                                        accessibilityRole="text"
+                                         style={
+                                           {
+-                                            "flex": 1,
+-                                            "overflow": "hidden",
+-                                          }
+-                                        }
+-                                      >
+-                                        <View
+-                                          collapsable={false}
+-                                          style={
+-                                            {
+-                                              "transform": [
+-                                                {
+-                                                  "scale": 1,
+-                                                },
+-                                              ],
+-                                            }
+-                                          }
+-                                        >
+-                                          <View
+-                                            accessibilityState={
+-                                              {
+-                                                "busy": undefined,
+-                                                "checked": undefined,
+-                                                "disabled": false,
+-                                                "expanded": undefined,
+-                                                "selected": undefined,
+-                                              }
+-                                            }
+-                                            accessibilityValue={
+-                                              {
+-                                                "max": undefined,
+-                                                "min": undefined,
+-                                                "now": undefined,
+-                                                "text": undefined,
+-                                              }
+-                                            }
+-                                            accessible={true}
+-                                            collapsable={false}
+-                                            focusable={true}
+-                                            onBlur={[Function]}
+-                                            onClick={[Function]}
+-                                            onFocus={[Function]}
+-                                            onResponderGrant={[Function]}
+-                                            onResponderMove={[Function]}
+-                                            onResponderRelease={[Function]}
+-                                            onResponderTerminate={[Function]}
+-                                            onResponderTerminationRequest={[Function]}
+-                                            onStartShouldSetResponder={[Function]}
+-                                            style={
+-                                              [
+-                                                {
+-                                                  "alignItems": "center",
+-                                                  "backgroundColor": "#3c4d9d0f",
+-                                                  "borderRadius": 12,
+-                                                  "justifyContent": "center",
+-                                                  "opacity": 1,
+-                                                  "paddingHorizontal": 4,
+-                                                  "paddingVertical": 16,
+-                                                },
+-                                                false,
+-                                              ]
+-                                            }
+-                                            testID="token-receive-button"
+-                                          >
+-                                            <View
+-                                              style={
+-                                                {
+-                                                  "alignItems": "center",
+-                                                  "justifyContent": "center",
+-                                                  "width": "100%",
+-                                                }
+-                                              }
+-                                            >
+-                                              <SvgMock
+-                                                color="#686e7d"
+-                                                fill="currentColor"
+-                                                height={20}
+-                                                name="Received"
+-                                                style={
+-                                                  {
+-                                                    "height": 20,
+-                                                    "width": 20,
+-                                                  }
+-                                                }
+-                                                width={20}
+-                                              />
+-                                              <Text
+-                                                accessibilityRole="text"
+-                                                ellipsizeMode="tail"
+-                                                numberOfLines={1}
+-                                                style={
+-                                                  {
+-                                                    "color": "#121314",
+-                                                    "flexShrink": 0,
+-                                                    "fontFamily": "Geist Medium",
+-                                                    "fontSize": 14,
+-                                                    "letterSpacing": 0,
+-                                                    "lineHeight": 22,
+-                                                    "marginTop": 2,
+-                                                    "minWidth": 0,
+-                                                    "textAlign": "center",
+-                                                    "width": "100%",
+-                                                  }
+-                                                }
+-                                              >
+-                                                Receive
+-                                              </Text>
+-                                            </View>
+-                                          </View>
+-                                        </View>
+-                                      </View>
+-                                    </View>
+-                                    <View
+-                                      style={
+-                                        {
+-                                          "flex": 1,
+-                                          "paddingHorizontal": 16,
+-                                          "paddingTop": 24,
+-                                        }
+-                                      }
+-                                    >
+-                                      <Text
+-                                        accessibilityRole="text"
+-                                        style={
+-                                          {
+-                                            "color": "#121314",
+-                                            "fontFamily": "Geist Bold",
+-                                            "fontSize": 18,
+-                                            "letterSpacing": 0,
+-                                            "lineHeight": 24,
++                                            "color": "#121314",
++                                            "fontFamily": "Geist Bold",
++                                            "fontSize": 18,
++                                            "letterSpacing": 0,
++                                            "lineHeight": 24,
+                                           }
+                                         }
+                                       >
+@@ -7005,119 +6666,6 @@ exports[`Asset Multichain Functionality should filter native SOL transactions co
+                                           </View>
+                                         </View>
+                                       </View>
+-                                      <View
+-                                        style={
+-                                          {
+-                                            "flex": 1,
+-                                            "overflow": "hidden",
+-                                          }
+-                                        }
+-                                      >
+-                                        <View
+-                                          collapsable={false}
+-                                          style={
+-                                            {
+-                                              "transform": [
+-                                                {
+-                                                  "scale": 1,
+-                                                },
+-                                              ],
+-                                            }
+-                                          }
+-                                        >
+-                                          <View
+-                                            accessibilityState={
+-                                              {
+-                                                "busy": undefined,
+-                                                "checked": undefined,
+-                                                "disabled": true,
+-                                                "expanded": undefined,
+-                                                "selected": undefined,
+-                                              }
+-                                            }
+-                                            accessibilityValue={
+-                                              {
+-                                                "max": undefined,
+-                                                "min": undefined,
+-                                                "now": undefined,
+-                                                "text": undefined,
+-                                              }
+-                                            }
+-                                            accessible={true}
+-                                            collapsable={false}
+-                                            focusable={true}
+-                                            onBlur={[Function]}
+-                                            onClick={[Function]}
+-                                            onFocus={[Function]}
+-                                            onResponderGrant={[Function]}
+-                                            onResponderMove={[Function]}
+-                                            onResponderRelease={[Function]}
+-                                            onResponderTerminate={[Function]}
+-                                            onResponderTerminationRequest={[Function]}
+-                                            onStartShouldSetResponder={[Function]}
+-                                            style={
+-                                              [
+-                                                {
+-                                                  "alignItems": "center",
+-                                                  "backgroundColor": "#3c4d9d0f",
+-                                                  "borderRadius": 12,
+-                                                  "justifyContent": "center",
+-                                                  "opacity": 0.5,
+-                                                  "paddingHorizontal": 4,
+-                                                  "paddingVertical": 16,
+-                                                },
+-                                                false,
+-                                              ]
+-                                            }
+-                                            testID="token-bridge-button"
+-                                          >
+-                                            <View
+-                                              style={
+-                                                {
+-                                                  "alignItems": "center",
+-                                                  "justifyContent": "center",
+-                                                  "width": "100%",
+-                                                }
+-                                              }
+-                                            >
+-                                              <SvgMock
+-                                                color="#686e7d"
+-                                                fill="currentColor"
+-                                                height={20}
+-                                                name="Bridge"
+-                                                style={
+-                                                  {
+-                                                    "height": 20,
+-                                                    "width": 20,
+-                                                  }
+-                                                }
+-                                                width={20}
+-                                              />
+-                                              <Text
+-                                                accessibilityRole="text"
+-                                                ellipsizeMode="tail"
+-                                                numberOfLines={1}
+-                                                style={
+-                                                  {
+-                                                    "color": "#121314",
+-                                                    "flexShrink": 0,
+-                                                    "fontFamily": "Geist Medium",
+-                                                    "fontSize": 14,
+-                                                    "letterSpacing": 0,
+-                                                    "lineHeight": 22,
+-                                                    "marginTop": 2,
+-                                                    "minWidth": 0,
+-                                                    "textAlign": "center",
+-                                                    "width": "100%",
+-                                                  }
+-                                                }
+-                                              >
+-                                                Bridge
+-                                              </Text>
+-                                            </View>
+-                                          </View>
+-                                        </View>
+-                                      </View>
+                                       <View
+                                         style={
+                                           {
+@@ -8870,119 +8418,6 @@ exports[`Asset Multichain Functionality should handle state with no multichain t
+                                           </View>
+                                         </View>
+                                       </View>
+-                                      <View
+-                                        style={
+-                                          {
+-                                            "flex": 1,
+-                                            "overflow": "hidden",
+-                                          }
+-                                        }
+-                                      >
+-                                        <View
+-                                          collapsable={false}
+-                                          style={
+-                                            {
+-                                              "transform": [
+-                                                {
+-                                                  "scale": 1,
+-                                                },
+-                                              ],
+-                                            }
+-                                          }
+-                                        >
+-                                          <View
+-                                            accessibilityState={
+-                                              {
+-                                                "busy": undefined,
+-                                                "checked": undefined,
+-                                                "disabled": true,
+-                                                "expanded": undefined,
+-                                                "selected": undefined,
+-                                              }
+-                                            }
+-                                            accessibilityValue={
+-                                              {
+-                                                "max": undefined,
+-                                                "min": undefined,
+-                                                "now": undefined,
+-                                                "text": undefined,
+-                                              }
+-                                            }
+-                                            accessible={true}
+-                                            collapsable={false}
+-                                            focusable={true}
+-                                            onBlur={[Function]}
+-                                            onClick={[Function]}
+-                                            onFocus={[Function]}
+-                                            onResponderGrant={[Function]}
+-                                            onResponderMove={[Function]}
+-                                            onResponderRelease={[Function]}
+-                                            onResponderTerminate={[Function]}
+-                                            onResponderTerminationRequest={[Function]}
+-                                            onStartShouldSetResponder={[Function]}
+-                                            style={
+-                                              [
+-                                                {
+-                                                  "alignItems": "center",
+-                                                  "backgroundColor": "#3c4d9d0f",
+-                                                  "borderRadius": 12,
+-                                                  "justifyContent": "center",
+-                                                  "opacity": 0.5,
+-                                                  "paddingHorizontal": 4,
+-                                                  "paddingVertical": 16,
+-                                                },
+-                                                false,
+-                                              ]
+-                                            }
+-                                            testID="token-bridge-button"
+-                                          >
+-                                            <View
+-                                              style={
+-                                                {
+-                                                  "alignItems": "center",
+-                                                  "justifyContent": "center",
+-                                                  "width": "100%",
+-                                                }
+-                                              }
+-                                            >
+-                                              <SvgMock
+-                                                color="#686e7d"
+-                                                fill="currentColor"
+-                                                height={20}
+-                                                name="Bridge"
+-                                                style={
+-                                                  {
+-                                                    "height": 20,
+-                                                    "width": 20,
+-                                                  }
+-                                                }
+-                                                width={20}
+-                                              />
+-                                              <Text
+-                                                accessibilityRole="text"
+-                                                ellipsizeMode="tail"
+-                                                numberOfLines={1}
+-                                                style={
+-                                                  {
+-                                                    "color": "#121314",
+-                                                    "flexShrink": 0,
+-                                                    "fontFamily": "Geist Medium",
+-                                                    "fontSize": 14,
+-                                                    "letterSpacing": 0,
+-                                                    "lineHeight": 22,
+-                                                    "marginTop": 2,
+-                                                    "minWidth": 0,
+-                                                    "textAlign": "center",
+-                                                    "width": "100%",
+-                                                  }
+-                                                }
+-                                              >
+-                                                Bridge
+-                                              </Text>
+-                                            </View>
+-                                          </View>
+-                                        </View>
+-                                      </View>
+                                       <View
+                                         style={
+                                           {
+@@ -10486,142 +9921,29 @@ exports[`Asset Multichain Functionality should handle unknown SPL token filterin
+                                             {
+                                               "color": "#686e7d",
+                                               "fontFamily": "Geist Regular",
+-                                              "fontSize": 14,
+-                                              "letterSpacing": 3,
+-                                              "lineHeight": 22,
+-                                              "textAlign": "center",
+-                                            }
+-                                          }
+-                                        >
+-                                          All
+-                                        </Text>
+-                                      </TouchableOpacity>
+-                                    </View>
+-                                    <View
+-                                      style={
+-                                        {
+-                                          "flexDirection": "row",
+-                                          "gap": 8,
+-                                          "paddingBottom": 0,
+-                                          "paddingHorizontal": 16,
+-                                          "paddingTop": 24,
+-                                          "width": "100%",
+-                                        }
+-                                      }
+-                                    >
+-                                      <View
+-                                        style={
+-                                          {
+-                                            "flex": 1,
+-                                            "overflow": "hidden",
+-                                          }
+-                                        }
+-                                      >
+-                                        <View
+-                                          collapsable={false}
+-                                          style={
+-                                            {
+-                                              "transform": [
+-                                                {
+-                                                  "scale": 1,
+-                                                },
+-                                              ],
+-                                            }
+-                                          }
+-                                        >
+-                                          <View
+-                                            accessibilityState={
+-                                              {
+-                                                "busy": undefined,
+-                                                "checked": undefined,
+-                                                "disabled": false,
+-                                                "expanded": undefined,
+-                                                "selected": undefined,
+-                                              }
+-                                            }
+-                                            accessibilityValue={
+-                                              {
+-                                                "max": undefined,
+-                                                "min": undefined,
+-                                                "now": undefined,
+-                                                "text": undefined,
+-                                              }
+-                                            }
+-                                            accessible={true}
+-                                            collapsable={false}
+-                                            focusable={true}
+-                                            onBlur={[Function]}
+-                                            onClick={[Function]}
+-                                            onFocus={[Function]}
+-                                            onResponderGrant={[Function]}
+-                                            onResponderMove={[Function]}
+-                                            onResponderRelease={[Function]}
+-                                            onResponderTerminate={[Function]}
+-                                            onResponderTerminationRequest={[Function]}
+-                                            onStartShouldSetResponder={[Function]}
+-                                            style={
+-                                              [
+-                                                {
+-                                                  "alignItems": "center",
+-                                                  "backgroundColor": "#3c4d9d0f",
+-                                                  "borderRadius": 12,
+-                                                  "justifyContent": "center",
+-                                                  "opacity": 1,
+-                                                  "paddingHorizontal": 4,
+-                                                  "paddingVertical": 16,
+-                                                },
+-                                                false,
+-                                              ]
+-                                            }
+-                                            testID="token-buy-button"
+-                                          >
+-                                            <View
+-                                              style={
+-                                                {
+-                                                  "alignItems": "center",
+-                                                  "justifyContent": "center",
+-                                                  "width": "100%",
+-                                                }
+-                                              }
+-                                            >
+-                                              <SvgMock
+-                                                color="#686e7d"
+-                                                fill="currentColor"
+-                                                height={20}
+-                                                name="AttachMoney"
+-                                                style={
+-                                                  {
+-                                                    "height": 20,
+-                                                    "width": 20,
+-                                                  }
+-                                                }
+-                                                width={20}
+-                                              />
+-                                              <Text
+-                                                accessibilityRole="text"
+-                                                ellipsizeMode="tail"
+-                                                numberOfLines={1}
+-                                                style={
+-                                                  {
+-                                                    "color": "#121314",
+-                                                    "flexShrink": 0,
+-                                                    "fontFamily": "Geist Medium",
+-                                                    "fontSize": 14,
+-                                                    "letterSpacing": 0,
+-                                                    "lineHeight": 22,
+-                                                    "marginTop": 2,
+-                                                    "minWidth": 0,
+-                                                    "textAlign": "center",
+-                                                    "width": "100%",
+-                                                  }
+-                                                }
+-                                              >
+-                                                Buy
+-                                              </Text>
+-                                            </View>
+-                                          </View>
+-                                        </View>
+-                                      </View>
++                                              "fontSize": 14,
++                                              "letterSpacing": 3,
++                                              "lineHeight": 22,
++                                              "textAlign": "center",
++                                            }
++                                          }
++                                        >
++                                          All
++                                        </Text>
++                                      </TouchableOpacity>
++                                    </View>
++                                    <View
++                                      style={
++                                        {
++                                          "flexDirection": "row",
++                                          "gap": 8,
++                                          "paddingBottom": 0,
++                                          "paddingHorizontal": 16,
++                                          "paddingTop": 24,
++                                          "width": "100%",
++                                        }
++                                      }
++                                    >
+                                       <View
+                                         style={
+                                           {
+@@ -10647,7 +9969,7 @@ exports[`Asset Multichain Functionality should handle unknown SPL token filterin
+                                               {
+                                                 "busy": undefined,
+                                                 "checked": undefined,
+-                                                "disabled": true,
++                                                "disabled": false,
+                                                 "expanded": undefined,
+                                                 "selected": undefined,
+                                               }
+@@ -10679,14 +10001,14 @@ exports[`Asset Multichain Functionality should handle unknown SPL token filterin
+                                                   "backgroundColor": "#3c4d9d0f",
+                                                   "borderRadius": 12,
+                                                   "justifyContent": "center",
+-                                                  "opacity": 0.5,
++                                                  "opacity": 1,
+                                                   "paddingHorizontal": 4,
+                                                   "paddingVertical": 16,
+                                                 },
+                                                 false,
+                                               ]
+                                             }
+-                                            testID="token-swap-button"
++                                            testID="token-buy-button"
+                                           >
+                                             <View
+                                               style={
+@@ -10701,7 +10023,7 @@ exports[`Asset Multichain Functionality should handle unknown SPL token filterin
+                                                 color="#686e7d"
+                                                 fill="currentColor"
+                                                 height={20}
+-                                                name="SwapVertical"
++                                                name="AttachMoney"
+                                                 style={
+                                                   {
+                                                     "height": 20,
+@@ -10729,7 +10051,7 @@ exports[`Asset Multichain Functionality should handle unknown SPL token filterin
+                                                   }
+                                                 }
+                                               >
+-                                                Swap
++                                                Buy
+                                               </Text>
+                                             </View>
+                                           </View>
+@@ -10799,7 +10121,7 @@ exports[`Asset Multichain Functionality should handle unknown SPL token filterin
+                                                 false,
+                                               ]
+                                             }
+-                                            testID="token-bridge-button"
++                                            testID="token-swap-button"
+                                           >
+                                             <View
+                                               style={
+@@ -10814,7 +10136,7 @@ exports[`Asset Multichain Functionality should handle unknown SPL token filterin
+                                                 color="#686e7d"
+                                                 fill="currentColor"
+                                                 height={20}
+-                                                name="Bridge"
++                                                name="SwapVertical"
+                                                 style={
+                                                   {
+                                                     "height": 20,
+@@ -10842,7 +10164,7 @@ exports[`Asset Multichain Functionality should handle unknown SPL token filterin
+                                                   }
+                                                 }
+                                               >
+-                                                Bridge
++                                                Swap
+                                               </Text>
+                                             </View>
+                                           </View>
+@@ -13171,119 +12493,6 @@ exports[`Asset Multichain Functionality should render non-EVM assets with Multic
+                                           </View>
+                                         </View>
+                                       </View>
+-                                      <View
+-                                        style={
+-                                          {
+-                                            "flex": 1,
+-                                            "overflow": "hidden",
+-                                          }
+-                                        }
+-                                      >
+-                                        <View
+-                                          collapsable={false}
+-                                          style={
+-                                            {
+-                                              "transform": [
+-                                                {
+-                                                  "scale": 1,
+-                                                },
+-                                              ],
+-                                            }
+-                                          }
+-                                        >
+-                                          <View
+-                                            accessibilityState={
+-                                              {
+-                                                "busy": undefined,
+-                                                "checked": undefined,
+-                                                "disabled": true,
+-                                                "expanded": undefined,
+-                                                "selected": undefined,
+-                                              }
+-                                            }
+-                                            accessibilityValue={
+-                                              {
+-                                                "max": undefined,
+-                                                "min": undefined,
+-                                                "now": undefined,
+-                                                "text": undefined,
+-                                              }
+-                                            }
+-                                            accessible={true}
+-                                            collapsable={false}
+-                                            focusable={true}
+-                                            onBlur={[Function]}
+-                                            onClick={[Function]}
+-                                            onFocus={[Function]}
+-                                            onResponderGrant={[Function]}
+-                                            onResponderMove={[Function]}
+-                                            onResponderRelease={[Function]}
+-                                            onResponderTerminate={[Function]}
+-                                            onResponderTerminationRequest={[Function]}
+-                                            onStartShouldSetResponder={[Function]}
+-                                            style={
+-                                              [
+-                                                {
+-                                                  "alignItems": "center",
+-                                                  "backgroundColor": "#3c4d9d0f",
+-                                                  "borderRadius": 12,
+-                                                  "justifyContent": "center",
+-                                                  "opacity": 0.5,
+-                                                  "paddingHorizontal": 4,
+-                                                  "paddingVertical": 16,
+-                                                },
+-                                                false,
+-                                              ]
+-                                            }
+-                                            testID="token-bridge-button"
+-                                          >
+-                                            <View
+-                                              style={
+-                                                {
+-                                                  "alignItems": "center",
+-                                                  "justifyContent": "center",
+-                                                  "width": "100%",
+-                                                }
+-                                              }
+-                                            >
+-                                              <SvgMock
+-                                                color="#686e7d"
+-                                                fill="currentColor"
+-                                                height={20}
+-                                                name="Bridge"
+-                                                style={
+-                                                  {
+-                                                    "height": 20,
+-                                                    "width": 20,
+-                                                  }
+-                                                }
+-                                                width={20}
+-                                              />
+-                                              <Text
+-                                                accessibilityRole="text"
+-                                                ellipsizeMode="tail"
+-                                                numberOfLines={1}
+-                                                style={
+-                                                  {
+-                                                    "color": "#121314",
+-                                                    "flexShrink": 0,
+-                                                    "fontFamily": "Geist Medium",
+-                                                    "fontSize": 14,
+-                                                    "letterSpacing": 0,
+-                                                    "lineHeight": 22,
+-                                                    "marginTop": 2,
+-                                                    "minWidth": 0,
+-                                                    "textAlign": "center",
+-                                                    "width": "100%",
+-                                                  }
+-                                                }
+-                                              >
+-                                                Bridge
+-                                              </Text>
+-                                            </View>
+-                                          </View>
+-                                        </View>
+-                                      </View>
+                                       <View
+                                         style={
+                                           {
+@@ -15036,119 +14245,6 @@ exports[`Asset Multichain Functionality should sort filtered transactions by tim
+                                           </View>
+                                         </View>
+                                       </View>
+-                                      <View
+-                                        style={
+-                                          {
+-                                            "flex": 1,
+-                                            "overflow": "hidden",
+-                                          }
+-                                        }
+-                                      >
+-                                        <View
+-                                          collapsable={false}
+-                                          style={
+-                                            {
+-                                              "transform": [
+-                                                {
+-                                                  "scale": 1,
+-                                                },
+-                                              ],
+-                                            }
+-                                          }
+-                                        >
+-                                          <View
+-                                            accessibilityState={
+-                                              {
+-                                                "busy": undefined,
+-                                                "checked": undefined,
+-                                                "disabled": true,
+-                                                "expanded": undefined,
+-                                                "selected": undefined,
+-                                              }
+-                                            }
+-                                            accessibilityValue={
+-                                              {
+-                                                "max": undefined,
+-                                                "min": undefined,
+-                                                "now": undefined,
+-                                                "text": undefined,
+-                                              }
+-                                            }
+-                                            accessible={true}
+-                                            collapsable={false}
+-                                            focusable={true}
+-                                            onBlur={[Function]}
+-                                            onClick={[Function]}
+-                                            onFocus={[Function]}
+-                                            onResponderGrant={[Function]}
+-                                            onResponderMove={[Function]}
+-                                            onResponderRelease={[Function]}
+-                                            onResponderTerminate={[Function]}
+-                                            onResponderTerminationRequest={[Function]}
+-                                            onStartShouldSetResponder={[Function]}
+-                                            style={
+-                                              [
+-                                                {
+-                                                  "alignItems": "center",
+-                                                  "backgroundColor": "#3c4d9d0f",
+-                                                  "borderRadius": 12,
+-                                                  "justifyContent": "center",
+-                                                  "opacity": 0.5,
+-                                                  "paddingHorizontal": 4,
+-                                                  "paddingVertical": 16,
+-                                                },
+-                                                false,
+-                                              ]
+-                                            }
+-                                            testID="token-bridge-button"
+-                                          >
+-                                            <View
+-                                              style={
+-                                                {
+-                                                  "alignItems": "center",
+-                                                  "justifyContent": "center",
+-                                                  "width": "100%",
+-                                                }
+-                                              }
+-                                            >
+-                                              <SvgMock
+-                                                color="#686e7d"
+-                                                fill="currentColor"
+-                                                height={20}
+-                                                name="Bridge"
+-                                                style={
+-                                                  {
+-                                                    "height": 20,
+-                                                    "width": 20,
+-                                                  }
+-                                                }
+-                                                width={20}
+-                                              />
+-                                              <Text
+-                                                accessibilityRole="text"
+-                                                ellipsizeMode="tail"
+-                                                numberOfLines={1}
+-                                                style={
+-                                                  {
+-                                                    "color": "#121314",
+-                                                    "flexShrink": 0,
+-                                                    "fontFamily": "Geist Medium",
+-                                                    "fontSize": 14,
+-                                                    "letterSpacing": 0,
+-                                                    "lineHeight": 22,
+-                                                    "marginTop": 2,
+-                                                    "minWidth": 0,
+-                                                    "textAlign": "center",
+-                                                    "width": "100%",
+-                                                  }
+-                                                }
+-                                              >
+-                                                Bridge
+-                                              </Text>
+-                                            </View>
+-                                          </View>
+-                                        </View>
+-                                      </View>
+                                       <View
+                                         style={
+                                           {
+diff --git a/app/components/Views/Asset/index.js b/app/components/Views/Asset/index.js
+index 1cf2eae620cb..285d41a5bf7a 100644
+--- a/app/components/Views/Asset/index.js
++++ b/app/components/Views/Asset/index.js
+@@ -82,10 +82,7 @@ import { selectNonEvmTransactions } from '../../../selectors/multichain';
+ ///: END:ONLY_INCLUDE_IF
+ import { getIsSwapsAssetAllowed } from './utils';
+ import MultichainTransactionsView from '../MultichainTransactionsView/MultichainTransactionsView';
+-import {
+-  selectIsUnifiedSwapsEnabled,
+-  selectIsSwapsLive,
+-} from '../../../core/redux/slices/bridge';
++import { selectIsSwapsLive } from '../../../core/redux/slices/bridge';
+ import { AVAILABLE_MULTICHAIN_NETWORK_CONFIGURATIONS } from '@metamask/multichain-network-controller';
+ 
+ const createStyles = (colors) =>
+@@ -203,7 +200,6 @@ class Asset extends PureComponent {
+      * Function to set the swaps liveness
+      */
+     setLiveness: PropTypes.func,
+-    isUnifiedSwapsEnabled: PropTypes.bool,
+   };
+ 
+   state = {
+@@ -583,17 +579,8 @@ class Asset extends PureComponent {
+       swapsTokens: this.props.swapsTokens,
+     });
+ 
+-    // Check if unified swaps is enabled
+-    const isUnifiedSwapsEnabled = this.props.isUnifiedSwapsEnabled;
+-
+     const displaySwapsButton = isSwapsAssetAllowed && AppConstants.SWAPS.ACTIVE;
+ 
+-    const displayBridgeButton =
+-      !isUnifiedSwapsEnabled &&
+-      (isPortfolioViewEnabled()
+-        ? isBridgeAllowed(asset.chainId)
+-        : isBridgeAllowed(chainId));
+-
+     // Fund button should be visible if either deposit OR ramp is available
+     const isDepositAvailable = this.props.isDepositEnabled;
+     const isRampAvailable = asset.isETH
+@@ -616,7 +603,6 @@ class Asset extends PureComponent {
+                   asset={asset}
+                   displayBuyButton={displayBuyButton}
+                   displaySwapsButton={displaySwapsButton}
+-                  displayBridgeButton={displayBridgeButton}
+                   swapsIsLive={isSwapsFeatureLive}
+                   networkName={
+                     this.props.networkConfigurations[asset.chainId]?.name
+@@ -642,7 +628,6 @@ class Asset extends PureComponent {
+                   asset={asset}
+                   displayBuyButton={displayBuyButton}
+                   displaySwapsButton={displaySwapsButton}
+-                  displayBridgeButton={displayBridgeButton}
+                   swapsIsLive={isSwapsFeatureLive}
+                   networkName={
+                     this.props.networkConfigurations[asset.chainId]?.name
+@@ -812,7 +797,6 @@ const mapStateToProps = (state, { route }) => {
+       );
+     })(),
+     networkClientId: selectNetworkClientId(state),
+-    isUnifiedSwapsEnabled: selectIsUnifiedSwapsEnabled(state),
+   };
+ };
+ 
+diff --git a/app/components/Views/AssetDetails/AssetDetailsActions/AssetDetailsActions.stories.tsx b/app/components/Views/AssetDetails/AssetDetailsActions/AssetDetailsActions.stories.tsx
+index 4900cd049657..b15bff49d061 100644
+--- a/app/components/Views/AssetDetails/AssetDetailsActions/AssetDetailsActions.stories.tsx
++++ b/app/components/Views/AssetDetails/AssetDetailsActions/AssetDetailsActions.stories.tsx
+@@ -36,10 +36,8 @@ export const Default = Template.bind(
+   {
+     displayBuyButton: true,
+     displaySwapsButton: true,
+-    displayBridgeButton: true,
+     onBuy: () => null,
+     goToSwaps: () => null,
+-    goToBridge: () => null,
+     onSend: () => null,
+     onReceive: () => null,
+   },
+@@ -50,10 +48,8 @@ export const NoBuyButton = Template.bind(
+   {
+     displayBuyButton: false,
+     displaySwapsButton: true,
+-    displayBridgeButton: true,
+     onBuy: () => null,
+     goToSwaps: () => null,
+-    goToBridge: () => null,
+     onSend: () => null,
+     onReceive: () => null,
+   },
+@@ -64,24 +60,8 @@ export const NoSwapsButton = Template.bind(
+   {
+     displayBuyButton: true,
+     displaySwapsButton: false,
+-    displayBridgeButton: true,
+     onBuy: () => null,
+     goToSwaps: () => null,
+-    goToBridge: () => null,
+-    onSend: () => null,
+-    onReceive: () => null,
+-  },
+-);
+-
+-export const NoBridgeButton = Template.bind(
+-  {},
+-  {
+-    displayBuyButton: true,
+-    displaySwapsButton: true,
+-    displayBridgeButton: false,
+-    onBuy: () => null,
+-    goToSwaps: () => null,
+-    goToBridge: () => null,
+     onSend: () => null,
+     onReceive: () => null,
+   },
+@@ -92,10 +72,8 @@ export const NoButtons = Template.bind(
+   {
+     displayBuyButton: false,
+     displaySwapsButton: false,
+-    displayBridgeButton: false,
+     onBuy: () => null,
+     goToSwaps: () => null,
+-    goToBridge: () => null,
+     onSend: () => null,
+     onReceive: () => null,
+   },
+@@ -106,10 +84,8 @@ export const FundActionMenuNavigation = Template.bind(
+   {
+     displayBuyButton: true,
+     displaySwapsButton: true,
+-    displayBridgeButton: true,
+     // No onBuy prop - will navigate to FundActionMenu
+     goToSwaps: () => null,
+-    goToBridge: () => null,
+     onSend: () => null,
+     onReceive: () => null,
+   },
+diff --git a/app/components/Views/AssetDetails/AssetDetailsActions/AssetDetailsActions.test.tsx b/app/components/Views/AssetDetails/AssetDetailsActions/AssetDetailsActions.test.tsx
+index 046c7a60bab3..9404a3fa296a 100644
+--- a/app/components/Views/AssetDetails/AssetDetailsActions/AssetDetailsActions.test.tsx
++++ b/app/components/Views/AssetDetails/AssetDetailsActions/AssetDetailsActions.test.tsx
+@@ -47,17 +47,14 @@ jest.mock('../../../UI/Ramp/Deposit/hooks/useDepositEnabled', () => ({
+ describe('AssetDetailsActions', () => {
+   const mockOnBuy = jest.fn();
+   const mockGoToSwaps = jest.fn();
+-  const mockGoToBridge = jest.fn();
+   const mockOnSend = jest.fn();
+   const mockOnReceive = jest.fn();
+ 
+   const defaultProps = {
+     displayBuyButton: true,
+     displaySwapsButton: true,
+-    displayBridgeButton: true,
+     chainId: '0x1' as const,
+     goToSwaps: mockGoToSwaps,
+-    goToBridge: mockGoToBridge,
+     onSend: mockOnSend,
+     onReceive: mockOnReceive,
+   };
+@@ -96,7 +93,6 @@ describe('AssetDetailsActions', () => {
+ 
+     expect(getByText(strings('asset_overview.buy_button'))).toBeTruthy();
+     expect(getByText(strings('asset_overview.swap'))).toBeTruthy();
+-    expect(getByText(strings('asset_overview.bridge'))).toBeTruthy();
+     expect(getByText(strings('asset_overview.send_button'))).toBeTruthy();
+     expect(getByText(strings('asset_overview.receive_button'))).toBeTruthy();
+   });
+@@ -155,20 +151,6 @@ describe('AssetDetailsActions', () => {
+     expect(mockGoToSwaps).toHaveBeenCalled();
+   });
+ 
+-  it('calls goToBridge when the bridge button is pressed', () => {
+-    // Given a state with an account that can sign transactions
+-    const { getByTestId } = renderWithProvider(
+-      <AssetDetailsActions {...defaultProps} />,
+-      { state: createStateWithSigningCapability() },
+-    );
+-
+-    // When the button is pressed
+-    fireEvent.press(getByTestId(TokenOverviewSelectorsIDs.BRIDGE_BUTTON));
+-
+-    // Then the goToBridge callback should be called
+-    expect(mockGoToBridge).toHaveBeenCalled();
+-  });
+-
+   it('calls onSend when the send button is pressed', () => {
+     // Given a state with an account that can sign transactions
+     const { getByTestId } = renderWithProvider(
+@@ -211,32 +193,9 @@ describe('AssetDetailsActions', () => {
+     expect(queryByText(strings('asset_overview.swap'))).toBeNull();
+   });
+ 
+-  it('does not render the bridge button when displayBridgeButton is false (unified UI enabled)', () => {
+-    const { queryByText, queryByTestId } = renderWithProvider(
+-      <AssetDetailsActions {...defaultProps} displayBridgeButton={false} />,
+-      { state: initialRootState },
+-    );
+-
+-    expect(queryByText(strings('asset_overview.bridge'))).toBeNull();
+-    expect(queryByTestId(TokenOverviewSelectorsIDs.BRIDGE_BUTTON)).toBeNull();
+-  });
+-
+-  it('renders the bridge button when displayBridgeButton is true (unified UI disabled)', () => {
+-    const { getByText, getByTestId } = renderWithProvider(
+-      <AssetDetailsActions {...defaultProps} displayBridgeButton />,
+-      { state: initialRootState },
+-    );
+-
+-    expect(getByText(strings('asset_overview.bridge'))).toBeTruthy();
+-    expect(getByTestId(TokenOverviewSelectorsIDs.BRIDGE_BUTTON)).toBeTruthy();
+-  });
+-
+   it('renders correct number of buttons when unified UI is enabled', () => {
+     const { queryByTestId } = renderWithProvider(
+-      <AssetDetailsActions
+-        {...defaultProps}
+-        displayBridgeButton={false} // Unified UI enabled
+-      />,
++      <AssetDetailsActions {...defaultProps} />,
+       { state: initialRootState },
+     );
+ 
+@@ -247,26 +206,6 @@ describe('AssetDetailsActions', () => {
+     expect(
+       queryByTestId(TokenOverviewSelectorsIDs.RECEIVE_BUTTON),
+     ).toBeTruthy();
+-    expect(queryByTestId(TokenOverviewSelectorsIDs.BRIDGE_BUTTON)).toBeNull();
+-  });
+-
+-  it('renders correct number of buttons when unified UI is disabled', () => {
+-    const { queryByTestId } = renderWithProvider(
+-      <AssetDetailsActions
+-        {...defaultProps}
+-        displayBridgeButton // Unified UI disabled
+-      />,
+-      { state: initialRootState },
+-    );
+-
+-    // Should have 5 buttons: Buy, Swap, Bridge, Send, Receive
+-    expect(queryByTestId(TokenOverviewSelectorsIDs.BUY_BUTTON)).toBeTruthy();
+-    expect(queryByTestId(TokenOverviewSelectorsIDs.SWAP_BUTTON)).toBeTruthy();
+-    expect(queryByTestId(TokenOverviewSelectorsIDs.BRIDGE_BUTTON)).toBeTruthy();
+-    expect(queryByTestId(TokenOverviewSelectorsIDs.SEND_BUTTON)).toBeTruthy();
+-    expect(
+-      queryByTestId(TokenOverviewSelectorsIDs.RECEIVE_BUTTON),
+-    ).toBeTruthy();
+   });
+ 
+   it('disables buttons when the account cannot sign transactions', () => {
+@@ -309,7 +248,6 @@ describe('AssetDetailsActions', () => {
+ 
+     const buttons = [
+       TokenOverviewSelectorsIDs.SWAP_BUTTON,
+-      TokenOverviewSelectorsIDs.BRIDGE_BUTTON,
+       TokenOverviewSelectorsIDs.SEND_BUTTON,
+     ];
+ 
+diff --git a/app/components/Views/AssetDetails/AssetDetailsActions/AssetDetailsActions.tsx b/app/components/Views/AssetDetails/AssetDetailsActions/AssetDetailsActions.tsx
+index 2e46e504fff5..4590fe6df52d 100644
+--- a/app/components/Views/AssetDetails/AssetDetailsActions/AssetDetailsActions.tsx
++++ b/app/components/Views/AssetDetails/AssetDetailsActions/AssetDetailsActions.tsx
+@@ -17,10 +17,8 @@ import { RootState } from '../../../../reducers';
+ export interface AssetDetailsActionsProps {
+   displayBuyButton: boolean | undefined;
+   displaySwapsButton: boolean | undefined;
+-  displayBridgeButton: boolean | undefined;
+   onBuy?: () => void;
+   goToSwaps: () => void;
+-  goToBridge: () => void;
+   onSend: () => void;
+   onReceive: () => void;
+   // Asset context for fund flow
+@@ -32,7 +30,6 @@ export interface AssetDetailsActionsProps {
+   // Optional custom action IDs to avoid test ID conflicts
+   buyButtonActionID?: string;
+   swapButtonActionID?: string;
+-  bridgeButtonActionID?: string;
+   sendButtonActionID?: string;
+   receiveButtonActionID?: string;
+ }
+@@ -40,16 +37,13 @@ export interface AssetDetailsActionsProps {
+ export const AssetDetailsActions: React.FC<AssetDetailsActionsProps> = ({
+   displayBuyButton,
+   displaySwapsButton,
+-  displayBridgeButton,
+   onBuy,
+   goToSwaps,
+-  goToBridge,
+   onSend,
+   onReceive,
+   asset,
+   buyButtonActionID = TokenOverviewSelectorsIDs.BUY_BUTTON,
+   swapButtonActionID = TokenOverviewSelectorsIDs.SWAP_BUTTON,
+-  bridgeButtonActionID = TokenOverviewSelectorsIDs.BRIDGE_BUTTON,
+   sendButtonActionID = TokenOverviewSelectorsIDs.SEND_BUTTON,
+   receiveButtonActionID = TokenOverviewSelectorsIDs.RECEIVE_BUTTON,
+ }) => {
+@@ -104,17 +98,6 @@ export const AssetDetailsActions: React.FC<AssetDetailsActionsProps> = ({
+           />
+         </View>
+       )}
+-      {displayBridgeButton ? (
+-        <View style={styles.buttonContainer}>
+-          <MainActionButton
+-            iconName={IconName.Bridge}
+-            label={strings('asset_overview.bridge')}
+-            onPress={goToBridge}
+-            isDisabled={!canSignTransactions}
+-            testID={bridgeButtonActionID}
+-          />
+-        </View>
+-      ) : null}
+       <View style={styles.buttonContainer}>
+         <MainActionButton
+           iconName={IconName.Send}
+diff --git a/app/components/Views/AssetDetails/AssetDetailsActions/__snapshots__/AssetDetailsActions.test.tsx.snap b/app/components/Views/AssetDetails/AssetDetailsActions/__snapshots__/AssetDetailsActions.test.tsx.snap
+index 758149a49772..4f26a2ddff8b 100644
+--- a/app/components/Views/AssetDetails/AssetDetailsActions/__snapshots__/AssetDetailsActions.test.tsx.snap
++++ b/app/components/Views/AssetDetails/AssetDetailsActions/__snapshots__/AssetDetailsActions.test.tsx.snap
+@@ -239,119 +239,6 @@ exports[`AssetDetailsActions should render correctly 1`] = `
+       </View>
+     </View>
+   </View>
+-  <View
+-    style={
+-      {
+-        "flex": 1,
+-        "overflow": "hidden",
+-      }
+-    }
+-  >
+-    <View
+-      collapsable={false}
+-      style={
+-        {
+-          "transform": [
+-            {
+-              "scale": 1,
+-            },
+-          ],
+-        }
+-      }
+-    >
+-      <View
+-        accessibilityState={
+-          {
+-            "busy": undefined,
+-            "checked": undefined,
+-            "disabled": true,
+-            "expanded": undefined,
+-            "selected": undefined,
+-          }
+-        }
+-        accessibilityValue={
+-          {
+-            "max": undefined,
+-            "min": undefined,
+-            "now": undefined,
+-            "text": undefined,
+-          }
+-        }
+-        accessible={true}
+-        collapsable={false}
+-        focusable={true}
+-        onBlur={[Function]}
+-        onClick={[Function]}
+-        onFocus={[Function]}
+-        onResponderGrant={[Function]}
+-        onResponderMove={[Function]}
+-        onResponderRelease={[Function]}
+-        onResponderTerminate={[Function]}
+-        onResponderTerminationRequest={[Function]}
+-        onStartShouldSetResponder={[Function]}
+-        style={
+-          [
+-            {
+-              "alignItems": "center",
+-              "backgroundColor": "#3c4d9d0f",
+-              "borderRadius": 12,
+-              "justifyContent": "center",
+-              "opacity": 0.5,
+-              "paddingHorizontal": 4,
+-              "paddingVertical": 16,
+-            },
+-            false,
+-          ]
+-        }
+-        testID="token-bridge-button"
+-      >
+-        <View
+-          style={
+-            {
+-              "alignItems": "center",
+-              "justifyContent": "center",
+-              "width": "100%",
+-            }
+-          }
+-        >
+-          <SvgMock
+-            color="#686e7d"
+-            fill="currentColor"
+-            height={20}
+-            name="Bridge"
+-            style={
+-              {
+-                "height": 20,
+-                "width": 20,
+-              }
+-            }
+-            width={20}
+-          />
+-          <Text
+-            accessibilityRole="text"
+-            ellipsizeMode="tail"
+-            numberOfLines={1}
+-            style={
+-              {
+-                "color": "#121314",
+-                "flexShrink": 0,
+-                "fontFamily": "Geist Medium",
+-                "fontSize": 14,
+-                "letterSpacing": 0,
+-                "lineHeight": 22,
+-                "marginTop": 2,
+-                "minWidth": 0,
+-                "textAlign": "center",
+-                "width": "100%",
+-              }
+-            }
+-          >
+-            Bridge
+-          </Text>
+-        </View>
+-      </View>
+-    </View>
+-  </View>
+   <View
+     style={
+       {
+diff --git a/app/components/Views/TradeWalletActions/TradeWalletActions.test.tsx b/app/components/Views/TradeWalletActions/TradeWalletActions.test.tsx
+index 0d154beeddce..f51ccdce61b9 100644
+--- a/app/components/Views/TradeWalletActions/TradeWalletActions.test.tsx
++++ b/app/components/Views/TradeWalletActions/TradeWalletActions.test.tsx
+@@ -135,7 +135,6 @@ jest.mock('../../../core/redux/slices/bridge', () => ({
+   ...jest.requireActual('../../../core/redux/slices/bridge'),
+   selectAllBridgeableNetworks: jest.fn().mockReturnValue([]),
+   selectIsBridgeEnabledSource: jest.fn().mockReturnValue(true),
+-  selectIsUnifiedSwapsEnabled: jest.fn().mockReturnValue(false),
+ }));
+ 
+ jest.mock('../../../selectors/tokenListController', () => ({
+diff --git a/app/components/Views/Wallet/__snapshots__/index.test.tsx.snap b/app/components/Views/Wallet/__snapshots__/index.test.tsx.snap
+index 876f26f139b0..9eb62e6f60c1 100644
+--- a/app/components/Views/Wallet/__snapshots__/index.test.tsx.snap
++++ b/app/components/Views/Wallet/__snapshots__/index.test.tsx.snap
+@@ -678,7 +678,7 @@ exports[`Wallet Conditional Rendering should render banner when basic functional
+             <View
+               collapsable={false}
+               enabled={false}
+-              handlerTag={36}
++              handlerTag={32}
+               handlerType="PanGestureHandler"
+               onGestureHandlerEvent={[Function]}
+               onGestureHandlerStateChange={[Function]}
+@@ -1039,7 +1039,7 @@ exports[`Wallet Conditional Rendering should render banner when basic functional
+                           >
+                             <RCTScrollView
+                               collapsable={false}
+-                              handlerTag={35}
++                              handlerTag={31}
+                               handlerType="NativeViewGestureHandler"
+                               onGestureHandlerEvent={[Function]}
+                               onGestureHandlerStateChange={[Function]}
+@@ -1879,7 +1879,7 @@ exports[`Wallet Conditional Rendering should render loader when no selected acco
+             <View
+               collapsable={false}
+               enabled={false}
+-              handlerTag={38}
++              handlerTag={34}
+               handlerType="PanGestureHandler"
+               onGestureHandlerEvent={[Function]}
+               onGestureHandlerStateChange={[Function]}
+@@ -2240,7 +2240,7 @@ exports[`Wallet Conditional Rendering should render loader when no selected acco
+                           >
+                             <RCTScrollView
+                               collapsable={false}
+-                              handlerTag={37}
++                              handlerTag={33}
+                               handlerType="NativeViewGestureHandler"
+                               onGestureHandlerEvent={[Function]}
+                               onGestureHandlerStateChange={[Function]}
+diff --git a/app/components/Views/Wallet/index.test.tsx b/app/components/Views/Wallet/index.test.tsx
+index 0eefd6d70587..a9cd4b25b6ab 100644
+--- a/app/components/Views/Wallet/index.test.tsx
++++ b/app/components/Views/Wallet/index.test.tsx
+@@ -13,13 +13,6 @@ jest.mock('react-native-device-info', () => ({
+   getTotalMemorySync: jest.fn(() => 4000000000),
+ }));
+ 
+-jest.mock(
+-  '../../../core/redux/slices/bridge/utils/isUnifiedSwapsEnvVarEnabled',
+-  () => ({
+-    isUnifiedSwapsEnvVarEnabled: jest.fn(() => false),
+-  }),
+-);
+-
+ // Mock components BEFORE importing the main component
+ jest.mock('../AssetDetails/AssetDetailsActions', () =>
+   jest.fn((_props) => null),
+@@ -92,7 +85,6 @@ import { MOCK_ACCOUNTS_CONTROLLER_STATE } from '../../../util/test/accountsContr
+ import { WalletViewSelectorsIDs } from '../../../../e2e/selectors/wallet/WalletView.selectors';
+ import Engine from '../../../core/Engine';
+ import { useSelector } from 'react-redux';
+-import { isUnifiedSwapsEnvVarEnabled } from '../../../core/redux/slices/bridge/utils/isUnifiedSwapsEnvVarEnabled';
+ import { mockedPerpsFeatureFlagsEnabledState } from '../../UI/Perps/mocks/remoteFeatureFlagMocks';
+ import { initialState as cardInitialState } from '../../../core/redux/slices/card';
+ import { NavigationProp, ParamListBase } from '@react-navigation/native';
+@@ -534,48 +526,6 @@ describe('Wallet', () => {
+       mockTabsListComponent.mockClear();
+     });
+ 
+-    it('should pass displayBridgeButton as true when isUnifiedSwapsEnabled is false', () => {
+-      const stateWithUnifiedSwapsDisabled = {
+-        ...mockInitialState,
+-        engine: {
+-          ...mockInitialState.engine,
+-          backgroundState: {
+-            ...mockInitialState.engine.backgroundState,
+-            RemoteFeatureFlagController: {
+-              remoteFeatureFlags: {
+-                bridgeConfigV2: {
+-                  chains: {
+-                    'eip155:1': {
+-                      isUnifiedUIEnabled: false,
+-                    },
+-                  },
+-                },
+-              },
+-            },
+-          },
+-        },
+-      };
+-
+-      // Mock the unified swaps env var as false
+-      jest.mocked(isUnifiedSwapsEnvVarEnabled).mockReturnValue(false);
+-
+-      jest
+-        .mocked(useSelector)
+-        .mockImplementation((callback: (state: unknown) => unknown) =>
+-          callback(stateWithUnifiedSwapsDisabled),
+-        );
+-
+-      //@ts-expect-error we are ignoring the navigation params on purpose
+-      render(Wallet);
+-
+-      // Check that AssetDetailsActions was called with displayBridgeButton: true
+-      expect(mockAssetDetailsActions.mock.calls[0][0]).toEqual(
+-        expect.objectContaining({
+-          displayBridgeButton: true,
+-        }),
+-      );
+-    });
+-
+     it('should pass all required props to AssetDetailsActions', () => {
+       jest
+         .mocked(useSelector)
+@@ -591,14 +541,11 @@ describe('Wallet', () => {
+         expect.objectContaining({
+           displayBuyButton: expect.any(Boolean),
+           displaySwapsButton: expect.any(Boolean),
+-          displayBridgeButton: expect.any(Boolean),
+-          goToBridge: expect.any(Function),
+           goToSwaps: expect.any(Function),
+           onReceive: expect.any(Function),
+           onSend: expect.any(Function),
+           buyButtonActionID: 'wallet-buy-button',
+           swapButtonActionID: 'wallet-swap-button',
+-          bridgeButtonActionID: 'wallet-bridge-button',
+           sendButtonActionID: 'wallet-send-button',
+           receiveButtonActionID: 'wallet-receive-button',
+         }),
+@@ -784,14 +731,6 @@ describe('Wallet', () => {
+       expect(passedProps.buyButtonActionID).toBeDefined();
+     });
+ 
+-    it('should handle goToBridge callback correctly', () => {
+-      //@ts-expect-error we are ignoring the navigation params on purpose
+-      render(Wallet);
+-
+-      const goToBridge = mockAssetDetailsActions.mock.calls[0][0].goToBridge;
+-      expect(typeof goToBridge).toBe('function');
+-    });
+-
+     it('should handle goToSwaps callback correctly', () => {
+       //@ts-expect-error we are ignoring the navigation params on purpose
+       render(Wallet);
+diff --git a/app/components/Views/Wallet/index.tsx b/app/components/Views/Wallet/index.tsx
+index a4990e3692f3..1420deb26637 100644
+--- a/app/components/Views/Wallet/index.tsx
++++ b/app/components/Views/Wallet/index.tsx
+@@ -144,9 +144,7 @@ import AssetDetailsActions from '../AssetDetails/AssetDetailsActions';
+ 
+ import { newAssetTransaction } from '../../../actions/transaction';
+ import AppConstants from '../../../core/AppConstants';
+-import { selectIsUnifiedSwapsEnabled } from '../../../core/redux/slices/bridge';
+ import { getEther } from '../../../util/transactions';
+-import { isBridgeAllowed } from '../../UI/Bridge/utils';
+ ///: BEGIN:ONLY_INCLUDE_IF(keyring-snaps)
+ import { useSendNonEvmAsset } from '../../hooks/useSendNonEvmAsset';
+ ///: END:ONLY_INCLUDE_IF
+@@ -562,10 +560,8 @@ const Wallet = ({
+     selectNativeCurrencyByChainId(state, chainId),
+   );
+ 
+-  const isUnifiedSwapsEnabled = useSelector(selectIsUnifiedSwapsEnabled);
+-
+   // Setup for AssetDetailsActions
+-  const { goToBridge, goToSwaps } = useSwapBridgeNavigation({
++  const { goToSwaps } = useSwapBridgeNavigation({
+     location: SwapBridgeNavigationLocation.TabBar,
+     sourcePage: 'MainView',
+   });
+@@ -582,10 +578,6 @@ const Wallet = ({
+ 
+   const displayBuyButton = true;
+   const displaySwapsButton = AppConstants.SWAPS.ACTIVE;
+-  const displayBridgeButton =
+-    !isUnifiedSwapsEnabled &&
+-    AppConstants.BRIDGE.ACTIVE &&
+-    isBridgeAllowed(chainId);
+ 
+   const onReceive = useCallback(() => {
+     if (isMultichainAccountsState2Enabled) {
+@@ -1312,14 +1304,11 @@ const Wallet = ({
+             <AssetDetailsActions
+               displayBuyButton={displayBuyButton}
+               displaySwapsButton={displaySwapsButton}
+-              displayBridgeButton={displayBridgeButton}
+-              goToBridge={goToBridge}
+               goToSwaps={goToSwaps}
+               onReceive={onReceive}
+               onSend={onSend}
+               buyButtonActionID={WalletViewSelectorsIDs.WALLET_BUY_BUTTON}
+               swapButtonActionID={WalletViewSelectorsIDs.WALLET_SWAP_BUTTON}
+-              bridgeButtonActionID={WalletViewSelectorsIDs.WALLET_BRIDGE_BUTTON}
+               sendButtonActionID={WalletViewSelectorsIDs.WALLET_SEND_BUTTON}
+               receiveButtonActionID={
+                 WalletViewSelectorsIDs.WALLET_RECEIVE_BUTTON
+@@ -1350,11 +1339,9 @@ const Wallet = ({
+       turnOnBasicFunctionality,
+       onChangeTab,
+       navigation,
+-      goToBridge,
+       goToSwaps,
+       displayBuyButton,
+       displaySwapsButton,
+-      displayBridgeButton,
+       onReceive,
+       onSend,
+       route.params,
+diff --git a/app/components/Views/WalletActions/WalletActions.test.tsx b/app/components/Views/WalletActions/WalletActions.test.tsx
+index 3961d947c8d6..480a97a584cd 100644
+--- a/app/components/Views/WalletActions/WalletActions.test.tsx
++++ b/app/components/Views/WalletActions/WalletActions.test.tsx
+@@ -129,7 +129,6 @@ jest.mock('../../../core/redux/slices/bridge', () => ({
+   ...jest.requireActual('../../../core/redux/slices/bridge'),
+   selectAllBridgeableNetworks: jest.fn().mockReturnValue([]),
+   selectIsBridgeEnabledSource: jest.fn().mockReturnValue(true),
+-  selectIsUnifiedSwapsEnabled: jest.fn().mockReturnValue(false),
+   selectIsSwapsEnabled: jest.fn().mockReturnValue(true),
+ }));
+ 
+diff --git a/app/core/redux/slices/bridge/index.test.ts b/app/core/redux/slices/bridge/index.test.ts
+index a7718717a12b..9f39215bfdf7 100644
+--- a/app/core/redux/slices/bridge/index.test.ts
++++ b/app/core/redux/slices/bridge/index.test.ts
+@@ -8,7 +8,6 @@ import reducer, {
+   setSlippage,
+   setBridgeViewMode,
+   selectBridgeViewMode,
+-  selectIsUnifiedSwapsEnabled,
+   setDestToken,
+   selectBip44DefaultPair,
+ } from '.';
+@@ -18,14 +17,8 @@ import {
+ } from '../../../../components/UI/Bridge/types';
+ import { Hex } from '@metamask/utils';
+ import { RootState } from '../../../../reducers';
+-import { isUnifiedSwapsEnvVarEnabled } from './utils/isUnifiedSwapsEnvVarEnabled';
+-import { formatChainIdToCaip } from '@metamask/bridge-controller';
+ import { cloneDeep } from 'lodash';
+ 
+-jest.mock('./utils/isUnifiedSwapsEnvVarEnabled', () => ({
+-  isUnifiedSwapsEnvVarEnabled: jest.fn(),
+-}));
+-
+ describe('bridge slice', () => {
+   const mockToken: BridgeToken = {
+     address: '0x123',
+@@ -199,102 +192,6 @@ describe('bridge slice', () => {
+     });
+   });
+ 
+-  describe('selectIsUnifiedSwapsEnabled', () => {
+-    const mockChainId = '0x1' as Hex;
+-    const mockIsUnifiedSwapsEnvVarEnabled =
+-      isUnifiedSwapsEnvVarEnabled as jest.MockedFunction<
+-        typeof isUnifiedSwapsEnvVarEnabled
+-      >;
+-
+-    beforeEach(() => {
+-      jest.clearAllMocks();
+-    });
+-
+-    const createMockState = (
+-      isUnifiedUIEnabled: boolean,
+-      chainId = mockChainId,
+-    ): RootState => {
+-      const state = cloneDeep(mockRootState);
+-      const caipChainId = formatChainIdToCaip(chainId);
+-
+-      // Directly modify the field we need
+-      const chain =
+-        state.engine.backgroundState.RemoteFeatureFlagController
+-          .remoteFeatureFlags.bridgeConfigV2.chains[caipChainId];
+-      if (chain) {
+-        chain.isUnifiedUIEnabled = isUnifiedUIEnabled;
+-      }
+-
+-      return state as unknown as RootState;
+-    };
+-
+-    it('should return true when MM_UNIFIED_SWAPS_ENABLED is true and isUnifiedUIEnabled is true', () => {
+-      mockIsUnifiedSwapsEnvVarEnabled.mockReturnValue(true);
+-      const mockState = createMockState(true);
+-
+-      const result = selectIsUnifiedSwapsEnabled(mockState);
+-      expect(result).toBe(true);
+-    });
+-
+-    it('should return false when MM_UNIFIED_SWAPS_ENABLED is true but isUnifiedUIEnabled is false', () => {
+-      mockIsUnifiedSwapsEnvVarEnabled.mockReturnValue(true);
+-      const mockState = createMockState(false);
+-
+-      const result = selectIsUnifiedSwapsEnabled(mockState);
+-      expect(result).toBe(false);
+-    });
+-
+-    it('should return false when MM_UNIFIED_SWAPS_ENABLED is false even if isUnifiedUIEnabled is true', () => {
+-      mockIsUnifiedSwapsEnvVarEnabled.mockReturnValue(false);
+-      const mockState = createMockState(true);
+-
+-      const result = selectIsUnifiedSwapsEnabled(mockState);
+-      expect(result).toBe(false);
+-    });
+-
+-    it('should return false when MM_UNIFIED_SWAPS_ENABLED is false and isUnifiedUIEnabled is false', () => {
+-      mockIsUnifiedSwapsEnvVarEnabled.mockReturnValue(false);
+-      const mockState = createMockState(false);
+-
+-      const result = selectIsUnifiedSwapsEnabled(mockState);
+-      expect(result).toBe(false);
+-    });
+-
+-    it('should return false when MM_UNIFIED_SWAPS_ENABLED is undefined', () => {
+-      mockIsUnifiedSwapsEnvVarEnabled.mockReturnValue(false);
+-      const mockState = createMockState(true);
+-
+-      const result = selectIsUnifiedSwapsEnabled(mockState);
+-      expect(result).toBe(false);
+-    });
+-
+-    it('should return false when chain is not configured in bridge feature flags', () => {
+-      mockIsUnifiedSwapsEnvVarEnabled.mockReturnValue(true);
+-      const mockState = cloneDeep(mockRootState);
+-      // @ts-expect-error - we want to test the case where the chain is not configured
+-      mockState.engine.backgroundState.RemoteFeatureFlagController.remoteFeatureFlags.bridgeConfigV2.chains[
+-        formatChainIdToCaip('0x1')
+-      ] = undefined;
+-
+-      const result = selectIsUnifiedSwapsEnabled(
+-        mockState as unknown as RootState,
+-      );
+-      expect(result).toBe(false);
+-    });
+-
+-    it('should return false when bridge feature flags are missing', () => {
+-      mockIsUnifiedSwapsEnvVarEnabled.mockReturnValue(true);
+-      const mockState = JSON.parse(JSON.stringify(mockRootState));
+-
+-      // Directly modify to remove bridge config
+-      mockState.engine.backgroundState.RemoteFeatureFlagController.remoteFeatureFlags.bridgeConfigV2 =
+-        undefined;
+-
+-      const result = selectIsUnifiedSwapsEnabled(mockState as RootState);
+-      expect(result).toBe(false);
+-    });
+-  });
+-
+   describe('selectBip44DefaultPair', () => {
+     it('should return sourceAsset and destAsset when valid bip44DefaultPairs exist for eip155', () => {
+       const result = selectBip44DefaultPair(
+diff --git a/app/core/redux/slices/bridge/index.ts b/app/core/redux/slices/bridge/index.ts
+index 86e47a0a4e2b..846e5ec9b7da 100644
+--- a/app/core/redux/slices/bridge/index.ts
++++ b/app/core/redux/slices/bridge/index.ts
+@@ -39,7 +39,6 @@ import {
+ } from '../../../../selectors/accountsController';
+ import { selectBasicFunctionalityEnabled } from '../../../../selectors/settings';
+ import { hasMinimumRequiredVersion } from './utils/hasMinimumRequiredVersion';
+-import { isUnifiedSwapsEnvVarEnabled } from './utils/isUnifiedSwapsEnvVarEnabled';
+ import { Bip44TokensForDefaultPairs } from '../../../../components/UI/Bridge/constants/default-swap-dest-tokens';
+ 
+ export const selectBridgeControllerState = (state: RootState) =>
+@@ -213,12 +212,7 @@ export const selectBridgeFeatureFlags = createSelector(
+       },
+     });
+ 
+-    if (
+-      hasMinimumRequiredVersion(
+-        featureFlags.minimumVersion,
+-        process.env.MM_BRIDGE_ENABLED === 'true',
+-      )
+-    ) {
++    if (hasMinimumRequiredVersion(featureFlags.minimumVersion)) {
+       return featureFlags;
+     }
+ 
+@@ -230,10 +224,16 @@ export const selectBridgeFeatureFlags = createSelector(
+   },
+ );
+ 
+-export const selectIsBridgeEnabledSource = createSelector(
++/**
++ * Factory selector that returns a function to check if bridge is enabled for a source chain.
++ * Use this when you need to check multiple chain IDs or when the chain ID is determined after render.
++ * @example
++ * const getIsBridgeEnabledSource = useSelector(selectIsBridgeEnabledSourceFactory);
++ * const isBridgeEnabledSource = getIsBridgeEnabledSource(chainId);
++ */
++export const selectIsBridgeEnabledSourceFactory = createSelector(
+   selectBridgeFeatureFlags,
+-  (_: RootState, chainId: Hex | CaipChainId) => chainId,
+-  (bridgeFeatureFlags, chainId) => {
++  (bridgeFeatureFlags) => (chainId: Hex | CaipChainId) => {
+     const caipChainId = formatChainIdToCaip(chainId);
+ 
+     return (
+@@ -243,6 +243,12 @@ export const selectIsBridgeEnabledSource = createSelector(
+   },
+ );
+ 
++export const selectIsBridgeEnabledSource = createSelector(
++  selectIsBridgeEnabledSourceFactory,
++  (_: RootState, chainId: Hex | CaipChainId) => chainId,
++  (getIsBridgeEnabledSource, chainId) => getIsBridgeEnabledSource(chainId),
++);
++
+ export const selectIsBridgeEnabledDest = createSelector(
+   selectBridgeFeatureFlags,
+   (_: RootState, chainId: Hex | CaipChainId) => chainId,
+@@ -474,21 +480,6 @@ export const selectIsSubmittingTx = createSelector(
+   (bridgeState) => bridgeState.isSubmittingTx,
+ );
+ 
+-export const selectIsUnifiedSwapsEnabled = createSelector(
+-  selectBridgeFeatureFlags,
+-  selectChainId,
+-  (bridgeFeatureFlags, chainId) => {
+-    if (
+-      isUnifiedSwapsEnvVarEnabled() &&
+-      bridgeFeatureFlags.chains[formatChainIdToCaip(chainId)]
+-        ?.isUnifiedUIEnabled
+-    ) {
+-      return true;
+-    }
+-    return false;
+-  },
+-);
+-
+ export const selectIsGaslessSwapEnabled = createSelector(
+   selectIsSwap,
+   selectBridgeFeatureFlags,
+diff --git a/app/core/redux/slices/bridge/utils/hasMinimumRequiredVersion.test.ts b/app/core/redux/slices/bridge/utils/hasMinimumRequiredVersion.test.ts
+index db046e386728..f43a1c60532b 100644
+--- a/app/core/redux/slices/bridge/utils/hasMinimumRequiredVersion.test.ts
++++ b/app/core/redux/slices/bridge/utils/hasMinimumRequiredVersion.test.ts
+@@ -15,19 +15,12 @@ describe('hasMinimumRequiredVersion', () => {
+   describe('when the env var is set to true', () => {
+     it('returns true when the version is greater than the required version', () => {
+       mockGetVersion.mockReturnValue('2.0.0');
+-      expect(hasMinimumRequiredVersion('1.0.0', true)).toBe(true);
++      expect(hasMinimumRequiredVersion('1.0.0')).toBe(true);
+     });
+ 
+     it('returns false when the version is less than the required version', () => {
+       mockGetVersion.mockReturnValue('1.0.0');
+-      expect(hasMinimumRequiredVersion('2.0.0', true)).toBe(false);
+-    });
+-  });
+-
+-  describe('when the env var is set to false', () => {
+-    it('returns false', () => {
+-      mockGetVersion.mockReturnValue('1.0.0');
+-      expect(hasMinimumRequiredVersion('1.0.0', false)).toBe(false);
++      expect(hasMinimumRequiredVersion('2.0.0')).toBe(false);
+     });
+   });
+ });
+diff --git a/app/core/redux/slices/bridge/utils/hasMinimumRequiredVersion.ts b/app/core/redux/slices/bridge/utils/hasMinimumRequiredVersion.ts
+index 5f0b708ba867..0340b8aa9d22 100644
+--- a/app/core/redux/slices/bridge/utils/hasMinimumRequiredVersion.ts
++++ b/app/core/redux/slices/bridge/utils/hasMinimumRequiredVersion.ts
+@@ -3,12 +3,8 @@ import { getVersion } from 'react-native-device-info';
+ 
+ export const hasMinimumRequiredVersion = (
+   minRequiredVersion: string | undefined,
+-  isBridgeEnabled: boolean,
+ ) => {
+   if (!minRequiredVersion) return false;
+   const currentVersion = getVersion();
+-  return (
+-    compareVersions.compare(currentVersion, minRequiredVersion, '>=') &&
+-    isBridgeEnabled
+-  );
++  return compareVersions.compare(currentVersion, minRequiredVersion, '>=');
+ };
+diff --git a/app/core/redux/slices/bridge/utils/isUnifiedSwapsEnvVarEnabled.ts b/app/core/redux/slices/bridge/utils/isUnifiedSwapsEnvVarEnabled.ts
+deleted file mode 100644
+index b1a831b2fc21..000000000000
+--- a/app/core/redux/slices/bridge/utils/isUnifiedSwapsEnvVarEnabled.ts
++++ /dev/null
+@@ -1,2 +0,0 @@
+-export const isUnifiedSwapsEnvVarEnabled = () =>
+-  process.env.MM_UNIFIED_SWAPS_ENABLED === 'true';
+diff --git a/bitrise.yml b/bitrise.yml
+index 6e41dd2c5681..f2481a1e3802 100644
+--- a/bitrise.yml
++++ b/bitrise.yml
+@@ -3700,12 +3700,6 @@ app:
+     - opts:
+         is_expand: false
+       BRIDGE_USE_DEV_APIS: false
+-    - opts:
+-        is_expand: false
+-      MM_BRIDGE_ENABLED: true
+-    - opts:
+-        is_expand: false
+-      MM_UNIFIED_SWAPS_ENABLED: true
+     - opts:
+         is_expand: false
+       MM_PERPS_ENABLED: false
+diff --git a/e2e/api-mocking/helpers/remoteFeatureFlagsHelper.ts b/e2e/api-mocking/helpers/remoteFeatureFlagsHelper.ts
+index f1bf2438ca4c..398b54af6c86 100644
+--- a/e2e/api-mocking/helpers/remoteFeatureFlagsHelper.ts
++++ b/e2e/api-mocking/helpers/remoteFeatureFlagsHelper.ts
+@@ -77,7 +77,6 @@ const DEFAULT_FEATURE_FLAGS_ARRAY: Record<string, unknown>[] = [
+       support: true,
+       chains: {
+         '1': {
+-          isUnifiedUIEnabled: true,
+           isActiveDest: true,
+           isActiveSrc: true,
+           isGaslessSwapEnabled: true,
+@@ -85,55 +84,44 @@ const DEFAULT_FEATURE_FLAGS_ARRAY: Record<string, unknown>[] = [
+         '10': {
+           isActiveDest: true,
+           isActiveSrc: true,
+-          isUnifiedUIEnabled: true,
+         },
+         '56': {
+           isActiveSrc: true,
+-          isUnifiedUIEnabled: true,
+           isActiveDest: true,
+         },
+         '137': {
+-          isUnifiedUIEnabled: true,
+           isActiveDest: true,
+           isActiveSrc: true,
+         },
+         '324': {
+           isActiveDest: true,
+           isActiveSrc: true,
+-          isUnifiedUIEnabled: true,
+         },
+         '1329': {
+           isActiveDest: true,
+           isActiveSrc: true,
+-          isUnifiedUIEnabled: true,
+         },
+         '8453': {
+           isActiveDest: true,
+           isActiveSrc: true,
+-          isUnifiedUIEnabled: true,
+         },
+         '42161': {
+           isActiveSrc: true,
+-          isUnifiedUIEnabled: true,
+           isActiveDest: true,
+         },
+         '43114': {
+-          isUnifiedUIEnabled: true,
+           isActiveDest: true,
+           isActiveSrc: true,
+         },
+         '59144': {
+-          isUnifiedUIEnabled: true,
+           isActiveDest: true,
+           isActiveSrc: true,
+         },
+         '20000000000001': {
+-          isUnifiedUIEnabled: true,
+           isActiveDest: true,
+           isActiveSrc: true,
+         },
+         '1151111081099710': {
+-          isUnifiedUIEnabled: true,
+           refreshRate: 10000,
+           topAssets: [
+             'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',

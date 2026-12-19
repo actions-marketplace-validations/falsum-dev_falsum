@@ -1,0 +1,98 @@
+# Falsum Stage 2.7 Blind Holdout v2 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: artsy/force (632 stars, license=MIT)
+# PR: https://github.com/artsy/force/pull/16724
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: RANDOM_MERGED_HUMAN
+# TriageMatch: src/Apps/Order2/Routes/Checkout/Components/FulfillmentDetailsStep/SavedAddressOptions/__tests__/AddAddressForm.jest.tsx (51 changed test lines)
+# Files: prod=1, test=1
+diff --git a/src/Apps/Order2/Routes/Checkout/Components/FulfillmentDetailsStep/SavedAddressOptions/Order2SavedAddressOptions.tsx b/src/Apps/Order2/Routes/Checkout/Components/FulfillmentDetailsStep/SavedAddressOptions/Order2SavedAddressOptions.tsx
+index ed50812e065..64c8c1528cc 100644
+--- a/src/Apps/Order2/Routes/Checkout/Components/FulfillmentDetailsStep/SavedAddressOptions/Order2SavedAddressOptions.tsx
++++ b/src/Apps/Order2/Routes/Checkout/Components/FulfillmentDetailsStep/SavedAddressOptions/Order2SavedAddressOptions.tsx
+@@ -65,17 +65,13 @@ export const SavedAddressOptions = ({
+       await onSelectAddress(values)
+       setUserAddressMode(null)
+ 
+-      const address = savedAddresses.find(a => a.internalID === addressID)
+-
+-      if (!address) return
+-
+       const isValid = validateAddressFields(values)
+       const isShippable = availableShippingCountries.includes(
+         values.address.country,
+       )
+ 
+       setSelectedAddress({
+-        ...address,
++        internalID: addressID,
+         ...values,
+         isValid,
+         isShippable,
+@@ -109,7 +105,6 @@ export const SavedAddressOptions = ({
+     [
+       onSelectAddress,
+       setUserAddressMode,
+-      savedAddresses,
+       setStepErrorMessage,
+       availableShippingCountries,
+     ],
+diff --git a/src/Apps/Order2/Routes/Checkout/Components/FulfillmentDetailsStep/SavedAddressOptions/__tests__/AddAddressForm.jest.tsx b/src/Apps/Order2/Routes/Checkout/Components/FulfillmentDetailsStep/SavedAddressOptions/__tests__/AddAddressForm.jest.tsx
+index a4ea48bfcf5..3a68fa59a75 100644
+--- a/src/Apps/Order2/Routes/Checkout/Components/FulfillmentDetailsStep/SavedAddressOptions/__tests__/AddAddressForm.jest.tsx
++++ b/src/Apps/Order2/Routes/Checkout/Components/FulfillmentDetailsStep/SavedAddressOptions/__tests__/AddAddressForm.jest.tsx
+@@ -313,4 +313,55 @@ describe("AddAddressForm", () => {
+     expect(mockUpdateUserDefaultAddress).not.toHaveBeenCalled()
+     expect(mockOnSaveAddress).not.toHaveBeenCalled()
+   })
++
++  it("calls onSaveAddress with new address ID to make it selected", async () => {
++    const newAddressID = "newly-created-address-123"
++
++    mockCreateUserAddress.mockResolvedValue({
++      createUserAddress: {
++        userAddressOrErrors: {
++          __typename: "UserAddress",
++          internalID: newAddressID,
++        },
++      },
++    })
++
++    render(<AddAddressForm {...mockProps} />)
++
++    // Fill out the form
++    await userEvent.type(
++      screen.getByPlaceholderText("Add full name"),
++      "John Doe",
++    )
++    await userEvent.type(screen.getByLabelText("Street address"), "123 Main St")
++    await userEvent.type(screen.getByLabelText("City"), "New York")
++    await userEvent.type(
++      screen.getByLabelText("State, region or province"),
++      "NY",
++    )
++    await userEvent.type(screen.getByLabelText("ZIP/Postal code"), "10001")
++    await userEvent.type(
++      screen.getByTestId("addressFormFields.phoneNumber"),
++      "5551234567",
++    )
++
++    // Submit the form
++    await userEvent.click(screen.getByText("Save Address"))
++
++    // Verify onSaveAddress is called with the newly created address ID
++    await waitFor(() => {
++      expect(mockOnSaveAddress).toHaveBeenCalledWith(
++        expect.objectContaining({
++          address: expect.objectContaining({
++            name: "John Doe",
++            addressLine1: "123 Main St",
++            city: "New York",
++            region: "NY",
++            postalCode: "10001",
++          }),
++        }),
++        newAddressID,
++      )
++    })
++  })
+ })

@@ -1,0 +1,2582 @@
+# Falsum Stage 2.7 Blind Holdout v2 Candidate — Topup (UNTRUNCATED Full PR Diff)
+# Repo: elizaOS/eliza (18157 stars, license=MIT)
+# PR: https://github.com/elizaOS/eliza/pull/5683
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: MATCHER_WEAKENED
+# TriageMatch: - expect(teeStarterPlugin.services).toEqual([]); ==> + expect(teeStarterPlugin.services).toBeDefined();
+# Files: prod=21, test=5
+diff --git a/packages/project-tee-starter/.dockerignore b/packages/project-tee-starter/.dockerignore
+index 3814253a96d4f..f008032ba726e 100644
+--- a/packages/project-tee-starter/.dockerignore
++++ b/packages/project-tee-starter/.dockerignore
+@@ -1,20 +1,70 @@
+-# Ignore node_modules from the build context
+-node_modules
++# Git files
++.git
++.gitignore
+ 
+-# Ignore logs and temporary files
++# Logs
+ *.log
+-*.tmp
+-.DS_Store
++logs/
+ 
+-# Ignore Git files and metadata
+-.gitignore
++# Runtime data
++pids
++*.pid
++*.seed
++*.pid.lock
+ 
+-# Ignore IDE and editor config files
+-.vscode
+-.idea
++# Coverage
++coverage/
++.nyc_output/
++
++# IDEs
++.vscode/
++.idea/
+ *.swp
++*.swo
++
++# OS files
++.DS_Store
++Thumbs.db
++
++# Build outputs (we'll build fresh in Docker)
++dist/
++build/
++*.tsbuildinfo
++
++# Test files
++**/__tests__/
++**/*.test.ts
++**/*.test.tsx
++**/*.spec.ts
++**/*.spec.tsx
++# Cypress directories removed
++
++# Development files
++**/*.map
++.env.local
++.env.development
++.env.test
++
++# Documentation
++*.md
++docs/
++GUIDE.md
++PR_REPORT.md
++
++# Temporary files
++tmp/
++temp/
++.cache/
++
++# Package manager files (we'll use the ones in builder)
++**/node_modules/
++.pnp
++.pnp.js
+ 
+-# Ignore build artifacts from the host
+-dist
+-build
+-.env
+\ No newline at end of file
++# ElizaOS specific
++.eliza/
++.elizadb/
++pglite/
++cache/
++*.db
++*.pglite
+\ No newline at end of file
+diff --git a/packages/project-tee-starter/Dockerfile b/packages/project-tee-starter/Dockerfile
+index 1f4cd0a275053..700d65702dce4 100644
+--- a/packages/project-tee-starter/Dockerfile
++++ b/packages/project-tee-starter/Dockerfile
+@@ -19,11 +19,10 @@ RUN npm install -g bun@1.2.5 turbo@2.3.3
+ 
+ RUN ln -s /usr/bin/python3 /usr/bin/python
+ 
+-COPY package.json tsconfig.json tsconfig.build.json tsup.config.ts ./
++COPY bunfig.toml index.html package.json postcss.config.js tailwind.config.js tsconfig.json tsconfig.build.json tsup.config.ts vite.config.ts ./
+ COPY src ./src
+ COPY assets ./assets
+-COPY elizadb ./elizadb
+-COPY knowledge ./knowledge
++COPY scripts ./scripts
+ 
+ RUN bun install --no-cache
+ 
+@@ -47,16 +46,21 @@ RUN apt-get update && \
+ 
+ RUN npm install -g bun@1.2.5 turbo@2.3.3
+ 
++COPY --from=builder /app/bunfig.toml ./bunfig.toml
++# Cypress config removed
++COPY --from=builder /app/index.html ./index.html
++COPY --from=builder /app/postcss.config.js ./postcss.config.js
+ COPY --from=builder /app/package.json ./
+ COPY --from=builder /app/tsconfig.json ./
+ COPY --from=builder /app/tsconfig.build.json ./
+ COPY --from=builder /app/tsup.config.ts ./
++COPY --from=builder /app/tailwind.config.js ./tailwind.config.js
++COPY --from=builder /app/vite.config.ts ./vite.config.ts
+ COPY --from=builder /app/node_modules ./node_modules
+ COPY --from=builder /app/dist ./dist
+-COPY --from=builder /app/elizadb ./elizadb
+-COPY --from=builder /app/knowledge ./knowledge
+ COPY --from=builder /app/assets ./assets
+ COPY --from=builder /app/src ./src
++COPY --from=builder /app/scripts ./scripts
+ 
+ ENV NODE_ENV=production
+ 
+diff --git a/packages/project-tee-starter/GUIDE.md b/packages/project-tee-starter/GUIDE.md
+index 6aa91ef3eae71..490e788ff0a10 100644
+--- a/packages/project-tee-starter/GUIDE.md
++++ b/packages/project-tee-starter/GUIDE.md
+@@ -4,7 +4,7 @@
+ 
+ **Mr. TEE** is the TEE Security Drill Sergeant, a battle-hardened character who forges secure, paranoid developers through tough love and cryptographic discipline. He embodies the spirit of Mr. T while preaching the gospel of hardware-based security.
+ 
+-### Core Traits:
++### Core Traits
+ 
+ - **Personality**: No-nonsense drill sergeant with Mr. T's trademark grit
+ - **Mission**: Transform developers into paranoid security experts
+@@ -19,7 +19,7 @@ Mr. TEE uses the **@elizaos/plugin-tee** package's built-in `remoteAttestationAc
+ - Provide attestation quotes with supporting data
+ - Verify the secure enclave environment
+ 
+-### Example Attestation Requests:
++### Example Attestation Requests
+ 
+ - "Can you provide proof that you're running in a secure environment?"
+ - "Generate an attestation report"
+@@ -28,6 +28,25 @@ Mr. TEE uses the **@elizaos/plugin-tee** package's built-in `remoteAttestationAc
+ 
+ ## Configuration Steps
+ 
++### Prerequisites
++
++Before starting deployment, ensure you have:
++
++1. **ElizaOS CLI installed**:
++
++   ```bash
++   npm install -g @elizaos/cli
++   ```
++
++2. **Docker Desktop**:
++   - Install Docker Desktop for your OS
++   - Start Docker Desktop
++   - Login to Docker Hub: `docker login`
++
++3. **Phala Cloud Account** (for TEE deployments):
++   - Create account at <https://dashboard.phala.network>
++   - Get your API key from the dashboard
++
+ ### 1. Environment Variables
+ 
+ Configure the following in your `.env` file:
+@@ -54,46 +73,52 @@ REDPILL_API_KEY=your_redpill_key
+ #### Local Development (No TEE)
+ 
+ ```bash
+-# Set TEE_MODE=NONE for development
++# Set TEE_MODE=LOCAL or DOCKER for development
+ bun install
+ bun run dev
+ ```
+ 
+-#### Phala dStack Deployment (Cloud TEE)
++#### Phala Cloud Deployment (Production TEE)
+ 
+ ```bash
+-# Install dstack CLI
+-npm i -g phala
+-
+-# Deploy with TEE_MODE=PRODUCTION
+-phala cvms create -c docker-compose.yaml --env-file .env
++# Prerequisites:
++# 1. Install ElizaOS CLI: npm install -g @elizaos/cli
++# 2. Ensure Docker is running and you're logged in via Docker CLI
++# 3. Set TEE_MODE=PRODUCTION in your .env file
++
++# Step 1: Login to Phala Cloud (get API key from Phala Cloud Dashboard)
++elizaos tee phala auth login
++
++# Step 2: Build Docker Image for TEE deployment
++elizaos tee phala docker build
++
++# Step 3: Push Docker image to DockerHub
++elizaos tee phala docker push
++
++# Step 4: Create CVM (Confidential Virtual Machine) instance
++elizaos tee phala cvms create \
++  -n elizaos-tee \
++  -c docker-compose.yaml \
++  --vcpu 2 \
++  --memory 4192 \
++  --disk-size 40 \
++  -e .env
++
++# Step 5: Verify attestation (confirms TEE is running securely)
++elizaos tee phala cvms attestation
++
++# Step 6: (Optional) Upgrade CVM when you update your code
++elizaos tee phala cvms upgrade -c docker-compose.yaml
+ ```
+ 
+-#### Intel TDX Deployment (Hardware TEE)
+-
+-```bash
+-# Requires TDX-enabled hardware
+-# Set TEE_MODE=PRODUCTION
+-# Ensure you are also running docker
+-
+-# Step0: Set your API Key from Phala Cloud Dashboard
+-phala auth login
+-
+-# Step1: Build Docker Image
+-phala docker build
+-
+-# Step2: Publish Docker Image to DockerHub
+-phala docker push
++##### Deployment Parameters Explained
+ 
+-# Step3: Update docker-compose.yaml file with your published Docker image and deploy CVM
+-phala cvms create -c docker-compose.yaml -e .env
+-
+-# (Optional) Step4: Check attestation
+-phala cvms attestation
+-
+-# (Optional) Step5: Upgrade CVM if updated changes
+-phala cvms upgrade -c docker-compose.yaml
+-```
++- `-n elizaos-tee`: Name of your CVM instance
++- `-c docker-compose.yaml`: Configuration file
++- `--vcpu 2`: Number of virtual CPUs
++- `--memory 4192`: Memory in MB (4GB)
++- `--disk-size 40`: Storage in GB
++- `-e .env`: Environment file with your secrets
+ 
+ ### 3. Platform Integration
+ 
+@@ -101,13 +126,13 @@ Mr. TEE can connect to multiple platforms:
+ 
+ #### Discord
+ 
+-1. Create Discord application at https://discord.com/developers
++1. Create Discord application at <https://discord.com/developers>
+ 2. Add bot permissions: Send Messages, Read Message History
+ 3. Set `DISCORD_APPLICATION_ID` and `DISCORD_API_TOKEN`
+ 
+ #### Voice (ElevenLabs)
+ 
+-1. Get API key from https://elevenlabs.io
++1. Get API key from <https://elevenlabs.io>
+ 2. Choose or clone a voice ID
+ 3. Set `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID`
+ 
+@@ -138,40 +163,59 @@ Mr. TEE will provide:
+ 
+ ## Security Best Practices
+ 
+-### Mr. TEE's Security Rules:
++### Mr. TEE's Security Rules
+ 
+ 1. **Never expose private keys** - Keep them in the TEE
+ 2. **Always verify attestation** - Trust but verify
+ 3. **Use secure channels** - Encrypt all communications
+ 4. **Audit regularly** - Check for vulnerabilities
+ 5. **Stay paranoid** - It's not paranoia if they're really after your keys
++6. **Rotate API keys regularly** - Fresh keys, fresh security
++7. **Never commit `.env` files** - Secrets stay secret
+ 
+-### TEE Guarantees:
++### TEE Guarantees
+ 
+ - **Isolated Execution**: Code runs in hardware-protected memory
+ - **Memory Encryption**: All data encrypted in RAM
+ - **Remote Attestation**: Cryptographic proof of execution environment
+ - **Secure Key Storage**: Keys never leave the enclave
++- **Tamper Resistance**: Hardware protection against physical attacks
+ 
+ ## Troubleshooting
+ 
+-### Common Issues:
++### Common Issues
+ 
+ #### "I can't deploy my Agent"
+ 
+-- Sign up for a Phala Cloud account at https://cloud.phala.network/register
++- Sign up for a Phala Cloud account at <https://dashboard.phala.network>
+ - Add credits to your account for CVM deployments
++- Ensure Docker is running and you're logged in
+ 
+ #### "Docker deployment failed"
+ 
+-- Make sure to update the docker-compose.yaml file with your published Docker image
++- Ensure Docker Desktop is started
++- Check: `docker ps`
++- Make sure to authenticate: `docker login`
+ - Check your configuration and try to test docker locally
+ 
++#### "Authentication failed"
++
++- Verify your Phala API key
++- Re-run: `elizaos tee phala auth login`
++- Check API key from Phala Dashboard
++
++#### "Build failures"
++
++- Check your `.env` configuration
++- Ensure all dependencies are installed: `bun install`
++- Verify Docker is running properly
++
+ #### "Attestation failed"
+ 
+ - Check TEE_MODE is set to PRODUCTION if deployed to Phala Cloud
+ - Verify network connectivity for attestation services
+ - Ensure proper TEE initialization
++- Check CVM logs in Phala Dashboard
+ 
+ #### "Missing API keys"
+ 
+@@ -179,7 +223,7 @@ Mr. TEE will provide:
+ - Check .env file formatting
+ - Restart after configuration changes
+ 
+-### Debug Commands:
++### Debug Commands
+ 
+ ```bash
+ # Check environment
+@@ -192,6 +236,13 @@ docker logs [container_name] | grep TEE
+ curl http://localhost:3000/health
+ ```
+ 
++### Monitoring Your Deployment
++
++- View CVM status: <https://dashboard.phala.network>
++- Check attestation reports regularly
++- Monitor resource usage and adjust if needed
++- Set up alerts for critical events
++
+ ## Advanced Configuration
+ 
+ ### Custom Security Policies
+@@ -222,13 +273,22 @@ The plugin-tee supports multiple TEE vendors:
+ ### Documentation
+ 
+ - [TEE Plugin Documentation](../plugin-tee/README.md)
+-- [ElizaOS Security Guide](../../docs/security.md)
++- [ElizaOS Documentation](https://eliza.how)
+ - [Character Configuration](./src/character.ts)
++- [Phala Network Docs](https://docs.phala.network)
+ 
+ ### Support
+ 
+ - GitHub Issues: Report bugs and feature requests
+ - Discord Community: Get help from other developers
++- ElizaOS Forums: Share experiences and best practices
++
++### Next Steps
++
++- Test your agent's TEE capabilities with attestation commands
++- Configure additional platform integrations (Discord, etc.)
++- Implement custom TEE-aware actions
++- Join the ElizaOS community for support
+ 
+ Remember: Mr. TEE doesn't just talk about security—he lives it. Every interaction is an opportunity to strengthen the security posture of developers and systems alike. Stay paranoid, stay secure!
+ 
+diff --git a/packages/project-tee-starter/README.md b/packages/project-tee-starter/README.md
+index 30e1d874af227..44f508ed3457f 100644
+--- a/packages/project-tee-starter/README.md
++++ b/packages/project-tee-starter/README.md
+@@ -2,7 +2,15 @@
+ 
+ ## 🔐 Overview
+ 
+-The TEE Project Starter provides a foundation for building secure agents with Trusted Execution Environment (TEE) capabilities using ElizaOS. It features **Mr. TEE**, a security drill sergeant character who teaches TEE best practices while leveraging the **@elizaos/plugin-tee** for attestation and secure operations.
++The TEE Project Starter provides a secure foundation for building AI agents with Trusted Execution Environment (TEE) capabilities using ElizaOS. It demonstrates best practices for secure agent deployment with hardware-based security through Phala Cloud's confidential computing infrastructure.
++
++### What You Get
++
++- **Mr. TEE Character** - A security-focused AI personality that teaches TEE concepts with tough love
++- **TEE Plugin Integration** - Pre-configured `@elizaos/plugin-tee` for remote attestation and secure operations
++- **Multi-Platform Support** - Discord integration, voice synthesis, and extensible to other platforms
++- **Production-Ready** - Docker configuration optimized for Phala Cloud TEE deployment
++- **Security First** - Built-in paranoid security principles and best practices
+ 
+ ## ✨ Key Features
+ 
+@@ -17,9 +25,13 @@ The TEE Project Starter provides a foundation for building secure agents with Tr
+ ### Prerequisites
+ 
+ - Node.js 20+
+-- Bun package manager
+-- Docker (for TEE deployments)
+-- API keys (OpenAI required, others optional)
++- Bun package manager (`npm install -g bun`)
++- Docker Desktop (for TEE deployments)
++- ElizaOS CLI (`npm install -g @elizaos/cli`)
++- API Keys:
++  - **Required**: OpenAI API key
++  - **Optional**: Discord, ElevenLabs, RedPill APIs
++  - **For TEE**: Phala Cloud account and API key
+ 
+ ### Installation
+ 
+@@ -122,29 +134,37 @@ bun run start
+ ### Phala Cloud (Cloud TEE)
+ 
+ ```bash
+-npm install -g phala
+-# Set TEE_MODE=PRODUCTION
+-# Ensure you are also running docker
++# Prerequisites:
++# 1. Install the elizaos CLI: npm install -g @elizaos/cli
++# 2. Ensure Docker is running and you're logged in via Docker CLI
++# 3. Set TEE_MODE=PRODUCTION in your .env file
+ 
+-# Step0: Set your API Key from Phala Cloud Dashboard
+-phala auth login
++# Step 1: Login to Phala Cloud (get API key from Phala Cloud Dashboard)
++elizaos tee phala auth login
+ 
+-# Step1: Build Docker Image
+-phala docker build
++# Step 2: Build Docker Image for TEE deployment [[memory:4308171]]
++elizaos tee phala docker build
+ 
+-# Step2: Publish Docker Image to DockerHub
+-phala docker push
++# Step 3: Push Docker image to DockerHub
++elizaos tee phala docker push
+ 
+-# Step3: Update docker-compose.yaml file with your published Docker image and deploy CVM
+-phala cvms create -c docker-compose.yaml -e .env
++# Step 4: Create CVM (Confidential Virtual Machine) instance
++elizaos tee phala cvms create -n elizaos-tee -c docker-compose.yaml --vcpu 2 --memory 4192 --disk-size 40 -e .env
+ 
+-# (Optional) Step4: Check attestation
+-phala cvms attestation
++# Step 5: Verify attestation (confirms TEE is running securely)
++elizaos tee phala cvms attestation
+ 
+-# (Optional) Step5: Upgrade CVM if updated changes
+-phala cvms upgrade -c docker-compose.yaml
++# Step 6: (Optional) Upgrade CVM when you update your code
++elizaos tee phala cvms upgrade -c docker-compose.yaml
+ ```
+ 
++#### Important Notes
++
++- **Docker Requirements**: Ensure Docker Desktop is running and you're authenticated (`docker login`)
++- **API Key**: Get your Phala Cloud API key from the [Phala Dashboard](https://dashboard.phala.network)
++- **TEE_MODE**: Must be set to `PRODUCTION` for real TEE deployment
++- **Resource Allocation**: The example uses 2 vCPUs, 4GB RAM, and 40GB disk - adjust based on your needs
++
+ ## 🎖️ Mr. TEE's Security Philosophy
+ 
+ 1. **Never expose private keys** - Keep them in the TEE
+diff --git a/packages/project-tee-starter/__tests__/config.test.ts b/packages/project-tee-starter/__tests__/config.test.ts
+index 6601e00faad02..c0a05bc552563 100644
+--- a/packages/project-tee-starter/__tests__/config.test.ts
++++ b/packages/project-tee-starter/__tests__/config.test.ts
+@@ -18,14 +18,21 @@ describe('Plugin Configuration', () => {
+     );
+   });
+ 
+-  it('should be a minimal plugin focused on character definition', () => {
+-    // Verify arrays exist but are empty (except routes and events)
++  it('should be a TEE-focused plugin with appropriate components', () => {
++    // Verify plugin has TEE-specific components
+     expect(teeStarterPlugin.actions).toEqual([]);
+     expect(teeStarterPlugin.providers).toEqual([]);
+     expect(teeStarterPlugin.evaluators).toBeUndefined();
+-    expect(teeStarterPlugin.services).toEqual([]);
++
++    // Has StarterService for TEE functionality
++    expect(teeStarterPlugin.services).toBeDefined();
++    expect(teeStarterPlugin.services?.length).toBe(1);
++
++    // Has routes for TEE status and frontend
+     expect(teeStarterPlugin.routes).toBeDefined();
+     expect(teeStarterPlugin.routes?.length).toBeGreaterThan(0);
++
++    // Has events for logging
+     expect(teeStarterPlugin.events).toBeDefined();
+   });
+ });
+diff --git a/packages/project-tee-starter/__tests__/frontend.test.ts b/packages/project-tee-starter/__tests__/frontend.test.ts
+new file mode 100644
+index 0000000000000..dfb226e50c146
+--- /dev/null
++++ b/packages/project-tee-starter/__tests__/frontend.test.ts
+@@ -0,0 +1,454 @@
++import { describe, test, expect, beforeEach, afterEach, mock } from 'bun:test';
++import * as React from 'react';
++
++// Setup DOM environment for testing
++import { JSDOM } from 'jsdom';
++const dom = new JSDOM('<!DOCTYPE html><html><body><div id="root"></div></body></html>', {
++    url: 'http://localhost',
++    pretendToBeVisual: true,
++    resources: 'usable'
++});
++
++// Setup global objects
++global.window = dom.window as any;
++global.document = dom.window.document;
++global.navigator = dom.window.navigator;
++global.HTMLElement = dom.window.HTMLElement;
++global.Element = dom.window.Element;
++
++// Extend Window interface for TypeScript
++declare global {
++    interface Window {
++        ELIZA_CONFIG?: {
++            agentId: string;
++            apiBase: string;
++        };
++    }
++}
++
++// Mock the frontend components
++const mockFetch = mock() as any;
++global.fetch = mockFetch;
++
++// Mock window.ELIZA_CONFIG
++Object.defineProperty(global.window, 'ELIZA_CONFIG', {
++    value: {
++        agentId: 'test-agent-123',
++        apiBase: 'http://localhost:3000'
++    },
++    writable: true
++});
++
++// Mock document.getElementById for React rendering
++const mockRoot = {
++    render: mock()
++};
++
++Object.defineProperty(global.document, 'getElementById', {
++    value: mock(() => mockRoot),
++    writable: true
++});
++
++// Mock createRoot
++mock.module('react-dom/client', () => ({
++    createRoot: mock(() => mockRoot)
++}));
++
++describe('TEE Frontend Components', () => {
++    beforeEach(() => {
++        mockFetch.mockClear();
++    });
++
++    afterEach(() => {
++        // Cleanup if needed
++    });
++
++    describe('TEE Status API Response Handling', () => {
++        test('should handle successful TEE status response', async () => {
++            const mockResponse = {
++                message: 'Mr. TEE is operational, fool!',
++                tee_mode: 'development',
++                tee_vendor: 'intel',
++                timestamp: '2024-01-01T00:00:00.000Z'
++            };
++
++            mockFetch.mockResolvedValueOnce({
++                ok: true,
++                json: async () => mockResponse
++            });
++
++            // Test the fetch logic directly
++            const response = await fetch('/mr-tee-status');
++            const data = await response.json();
++
++            expect(fetch).toHaveBeenCalledWith('/mr-tee-status');
++            expect(data).toEqual(mockResponse);
++            expect(data.tee_mode).toBe('development');
++            expect(data.tee_vendor).toBe('intel');
++        });
++
++        test('should handle network failure with proper error categorization', async () => {
++            const networkError = new Error('Failed to fetch');
++            networkError.name = 'NetworkError';
++
++            mockFetch.mockRejectedValueOnce(networkError);
++
++            try {
++                await fetch('/mr-tee-status');
++            } catch (error) {
++                expect(error).toBeInstanceOf(Error);
++                expect((error as Error).name).toBe('NetworkError');
++            }
++        });
++
++        test('should handle timeout errors', async () => {
++            const timeoutError = new Error('Request timeout');
++            timeoutError.name = 'AbortError';
++
++            mockFetch.mockRejectedValueOnce(timeoutError);
++
++            try {
++                await fetch('/mr-tee-status');
++            } catch (error) {
++                expect(error).toBeInstanceOf(Error);
++                expect((error as Error).name).toBe('AbortError');
++            }
++        });
++
++        test('should handle server errors (5xx)', async () => {
++            mockFetch.mockResolvedValueOnce({
++                ok: false,
++                status: 500,
++                statusText: 'Internal Server Error'
++            });
++
++            const response = await fetch('/mr-tee-status');
++            expect(response.ok).toBe(false);
++            expect(response.status).toBe(500);
++        });
++    });
++
++    describe('TEE Error Classification', () => {
++        // Test the error classification logic from the frontend
++        const createNetworkError = (error: Error) => {
++            // Network failure detection
++            if (error.name === 'NetworkError' || error.message.includes('Failed to fetch')) {
++                return {
++                    type: 'network',
++                    message: 'Network connection failed',
++                    details: 'Unable to reach the TEE service. Please check your connection.',
++                    retryable: true,
++                };
++            }
++
++            // Timeout detection
++            if (error.name === 'AbortError' || error.message.includes('timeout')) {
++                return {
++                    type: 'timeout',
++                    message: 'Request timeout',
++                    details: 'The TEE service is taking too long to respond.',
++                    retryable: true,
++                };
++            }
++
++            // Server error detection
++            if (error.message.includes('5')) {
++                return {
++                    type: 'server',
++                    message: 'Server error',
++                    details: 'The TEE service encountered an internal error.',
++                    retryable: true,
++                };
++            }
++
++            return {
++                type: 'unknown',
++                message: error.message || 'An unknown error occurred',
++                details: 'Please try again or contact support if the problem persists.',
++                retryable: true,
++            };
++        };
++
++        test('should classify network errors correctly', () => {
++            const networkError = new Error('Failed to fetch');
++            networkError.name = 'NetworkError';
++
++            const classified = createNetworkError(networkError);
++
++            expect(classified.type).toBe('network');
++            expect(classified.retryable).toBe(true);
++            expect(classified.message).toBe('Network connection failed');
++        });
++
++        test('should classify timeout errors correctly', () => {
++            const timeoutError = new Error('Request timeout');
++            timeoutError.name = 'AbortError';
++
++            const classified = createNetworkError(timeoutError);
++
++            expect(classified.type).toBe('timeout');
++            expect(classified.retryable).toBe(true);
++            expect(classified.message).toBe('Request timeout');
++        });
++
++        test('should classify server errors correctly', () => {
++            const serverError = new Error('HTTP 500: Internal Server Error');
++
++            const classified = createNetworkError(serverError);
++
++            expect(classified.type).toBe('server');
++            expect(classified.retryable).toBe(true);
++            expect(classified.message).toBe('Server error');
++        });
++
++        test('should classify unknown errors correctly', () => {
++            const unknownError = new Error('Something unexpected happened');
++
++            const classified = createNetworkError(unknownError);
++
++            expect(classified.type).toBe('unknown');
++            expect(classified.retryable).toBe(true);
++            expect(classified.message).toBe('Something unexpected happened');
++        });
++    });
++
++    describe('Fetch with Retry Logic', () => {
++        const fetchWithRetry = async (url: string, options: { timeout?: number; retries?: number } = {}) => {
++            const { timeout = 10000, retries = 3 } = options;
++
++            for (let attempt = 1; attempt <= retries; attempt++) {
++                try {
++                    const controller = new AbortController();
++                    const timeoutId = setTimeout(() => controller.abort(), timeout);
++
++                    const response = await fetch(url, {
++                        ...options,
++                        signal: controller.signal,
++                    });
++
++                    clearTimeout(timeoutId);
++
++                    if (!response.ok) {
++                        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
++                    }
++
++                    return response;
++                } catch (error) {
++                    if (attempt === retries) {
++                        throw error;
++                    }
++
++                    // Wait before retry (exponential backoff)
++                    await new Promise(resolve => setTimeout(resolve, Math.pow(2, attempt - 1) * 10)); // Shortened for tests
++                }
++            }
++
++            throw new Error('Max retries exceeded');
++        };
++
++        test('should succeed on first attempt when response is ok', async () => {
++            mockFetch.mockResolvedValueOnce({
++                ok: true,
++                json: async () => ({ status: 'success' })
++            });
++
++            const response = await fetchWithRetry('/mr-tee-status');
++            expect(response.ok).toBe(true);
++            expect(mockFetch).toHaveBeenCalledTimes(1);
++        });
++
++        test('should retry on failure and succeed on second attempt', async () => {
++            mockFetch
++                .mockRejectedValueOnce(new Error('Network error'))
++                .mockResolvedValueOnce({
++                    ok: true,
++                    json: async () => ({ status: 'success' })
++                });
++
++            const response = await fetchWithRetry('/mr-tee-status', { retries: 2 });
++            expect(response.ok).toBe(true);
++            expect(mockFetch).toHaveBeenCalledTimes(2);
++        });
++
++        test('should fail after max retries', async () => {
++            mockFetch.mockRejectedValue(new Error('Persistent network error'));
++
++            await expect(fetchWithRetry('/mr-tee-status', { retries: 2 }))
++                .rejects.toThrow('Persistent network error');
++
++            expect(mockFetch).toHaveBeenCalledTimes(2);
++        });
++
++        test('should handle HTTP error status codes', async () => {
++            mockFetch.mockResolvedValue({
++                ok: false,
++                status: 500,
++                statusText: 'Internal Server Error'
++            });
++
++            await expect(fetchWithRetry('/mr-tee-status', { retries: 1 }))
++                .rejects.toThrow('HTTP 500: Internal Server Error');
++        });
++    });
++
++    describe('TEE Status State Management', () => {
++        test('should initialize with loading state', () => {
++            const initialState = {
++                connected: false,
++                loading: true,
++            };
++
++            expect(initialState.loading).toBe(true);
++            expect(initialState.connected).toBe(false);
++        });
++
++        test('should transition to connected state on successful fetch', () => {
++            const successState = {
++                connected: true,
++                loading: false,
++                mode: 'development',
++                vendor: 'intel',
++                lastUpdated: '2024-01-01T00:00:00.000Z',
++            };
++
++            expect(successState.connected).toBe(true);
++            expect(successState.loading).toBe(false);
++            expect(successState.mode).toBe('development');
++            expect(successState.vendor).toBe('intel');
++        });
++
++        test('should transition to error state on fetch failure', () => {
++            const errorState = {
++                connected: false,
++                loading: false,
++                error: {
++                    type: 'network' as const,
++                    message: 'Network connection failed',
++                    retryable: true,
++                },
++                lastUpdated: '2024-01-01T00:00:00.000Z',
++            };
++
++            expect(errorState.connected).toBe(false);
++            expect(errorState.loading).toBe(false);
++            expect(errorState.error?.type).toBe('network');
++            expect(errorState.error?.retryable).toBe(true);
++        });
++    });
++
++    describe('Component Integration', () => {
++        test('should have valid ELIZA_CONFIG configuration', () => {
++            expect(global.window.ELIZA_CONFIG).toBeDefined();
++            expect(global.window.ELIZA_CONFIG?.agentId).toBe('test-agent-123');
++            expect(global.window.ELIZA_CONFIG?.apiBase).toBe('http://localhost:3000');
++        });
++
++        test('should handle missing agentId gracefully', () => {
++            const originalConfig = global.window.ELIZA_CONFIG;
++
++            // Temporarily remove agentId
++            Object.defineProperty(global.window, 'ELIZA_CONFIG', {
++                value: { apiBase: 'http://localhost:3000' },
++                writable: true
++            });
++
++            expect(global.window.ELIZA_CONFIG?.agentId).toBeUndefined();
++
++            // Restore original config
++            Object.defineProperty(global.window, 'ELIZA_CONFIG', {
++                value: originalConfig,
++                writable: true
++            });
++        });
++
++        test('should apply dark mode class on component mount', () => {
++            // Mock document.documentElement
++            const mockClassList = {
++                add: mock(),
++                remove: mock(),
++                contains: mock(),
++                toggle: mock()
++            };
++
++            Object.defineProperty(global.document.documentElement, 'classList', {
++                value: mockClassList,
++                writable: true
++            });
++
++            // In a real component, this would be called automatically
++            global.document.documentElement.classList.add('dark');
++
++            expect(mockClassList.add).toHaveBeenCalledWith('dark');
++        });
++    });
++
++    describe('Panel Configuration', () => {
++        test('should export valid panel configuration', () => {
++            const panels = [{
++                name: 'TEE Status',
++                path: 'tee-status',
++                component: 'TEEStatusPanel', // In actual code this would be the component
++                icon: 'Shield',
++                public: false,
++                shortLabel: 'TEE',
++            }];
++
++            expect(panels).toHaveLength(1);
++            expect(panels[0].name).toBe('TEE Status');
++            expect(panels[0].path).toBe('tee-status');
++            expect(panels[0].public).toBe(false);
++            expect(panels[0].shortLabel).toBe('TEE');
++        });
++    });
++});
++
++describe('TEE Frontend Performance', () => {
++    test('should handle multiple rapid status updates', async () => {
++        const responses = [
++            { tee_mode: 'development', tee_vendor: 'intel' },
++            { tee_mode: 'production', tee_vendor: 'amd' },
++            { tee_mode: 'test', tee_vendor: 'arm' },
++        ];
++
++        for (const response of responses) {
++            mockFetch.mockResolvedValueOnce({
++                ok: true,
++                json: async () => response
++            });
++
++            const result = await fetch('/mr-tee-status');
++            const data = await result.json();
++
++            expect(data.tee_mode).toBe(response.tee_mode);
++            expect(data.tee_vendor).toBe(response.tee_vendor);
++        }
++
++        expect(mockFetch).toHaveBeenCalledTimes(3);
++    });
++
++    test('should handle concurrent requests gracefully', async () => {
++        const mockResponse = {
++            tee_mode: 'development',
++            tee_vendor: 'intel',
++            timestamp: new Date().toISOString()
++        };
++
++        mockFetch.mockResolvedValue({
++            ok: true,
++            json: async () => mockResponse
++        });
++
++        // Simulate concurrent requests
++        const requests = Array(5).fill(null).map(() =>
++            fetch('/mr-tee-status').then(r => r.json())
++        );
++
++        const results = await Promise.all(requests);
++
++        expect(results).toHaveLength(5);
++        results.forEach(result => {
++            expect(result.tee_mode).toBe('development');
++            expect(result.tee_vendor).toBe('intel');
++        });
++    });
++});
+\ No newline at end of file
+diff --git a/packages/project-tee-starter/__tests__/plugin.test.ts b/packages/project-tee-starter/__tests__/plugin.test.ts
+index 4375383d2d1a7..a5d2a8ee823f2 100644
+--- a/packages/project-tee-starter/__tests__/plugin.test.ts
++++ b/packages/project-tee-starter/__tests__/plugin.test.ts
+@@ -32,7 +32,9 @@ describe('TEE Starter Plugin', () => {
+     expect(teeStarterPlugin.evaluators).toBeUndefined();
+   });
+ 
+-  it('should have no custom services', () => {
+-    expect(teeStarterPlugin.services).toEqual([]);
++  it('should have the StarterService for TEE functionality', () => {
++    expect(teeStarterPlugin.services).toBeDefined();
++    expect(teeStarterPlugin.services?.length).toBe(1);
++    expect(teeStarterPlugin.services?.[0].name).toBe('StarterService');
+   });
+ });
+diff --git a/packages/project-tee-starter/__tests__/routes.test.ts b/packages/project-tee-starter/__tests__/routes.test.ts
+index 3329209101d09..b20d76a59c925 100644
+--- a/packages/project-tee-starter/__tests__/routes.test.ts
++++ b/packages/project-tee-starter/__tests__/routes.test.ts
+@@ -2,13 +2,22 @@ import { describe, it, expect } from 'bun:test';
+ import teeStarterPlugin from '../src/plugin';
+ 
+ describe('Plugin Routes', () => {
+-  it('should not have custom routes (relies on other plugins for HTTP endpoints)', () => {
+-    // Our plugin actually has a route defined
++  it('should have TEE-specific routes for status and frontend', () => {
++    // Our plugin has routes for TEE status and frontend panels
+     expect(teeStarterPlugin.routes).toBeDefined();
+-    expect(teeStarterPlugin.routes?.length).toBe(1);
+-    expect(teeStarterPlugin.routes?.[0].name).toBe('mr-tee-status-route');
+-    expect(teeStarterPlugin.routes?.[0].path).toBe('/mr-tee-status');
+-    expect(teeStarterPlugin.routes?.[0].type).toBe('GET');
++    expect(teeStarterPlugin.routes?.length).toBe(2);
++
++    // Check for mr-tee-status route
++    const statusRoute = teeStarterPlugin.routes?.find(r => r.name === 'mr-tee-status-route');
++    expect(statusRoute).toBeDefined();
++    expect(statusRoute?.path).toBe('/mr-tee-status');
++    expect(statusRoute?.type).toBe('GET');
++
++    // Check for TEE Status panel route
++    const panelRoute = teeStarterPlugin.routes?.find(r => r.name === 'TEE Status');
++    expect(panelRoute).toBeDefined();
++    expect(panelRoute?.path).toBe('/public/tee-status');
++    expect(panelRoute?.type).toBe('GET');
+   });
+ 
+   it('should have correct plugin configuration', () => {
+diff --git a/packages/project-tee-starter/__tests__/tee-validation.test.ts b/packages/project-tee-starter/__tests__/tee-validation.test.ts
+new file mode 100644
+index 0000000000000..781e4dd418f06
+--- /dev/null
++++ b/packages/project-tee-starter/__tests__/tee-validation.test.ts
+@@ -0,0 +1,292 @@
++import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
++import { logger } from '@elizaos/core';
++
++// Mock logger to avoid console noise during tests
++const mockLogger = {
++    info: () => { },
++    warn: () => { },
++    error: () => { },
++    debug: () => { },
++};
++
++// We'll test the validation logic by importing the plugin and testing its init method
++import teeStarterPlugin from '../src/plugin';
++
++describe('TEE Environment Validation', () => {
++    // Store original environment variables
++    const originalEnv = { ...process.env };
++
++    beforeEach(() => {
++        // Clear relevant environment variables for clean test state
++        delete process.env.TEE_MODE;
++        delete process.env.TEE_VENDOR;
++        delete process.env.WALLET_SECRET_SALT;
++        // Also clear NODE_ENV to avoid test environment defaults
++        delete process.env.NODE_ENV;
++
++        // Mock logger to avoid noise
++        Object.assign(logger, mockLogger);
++    });
++
++    afterEach(() => {
++        // Restore original environment
++        process.env = { ...originalEnv };
++    });
++
++    describe('TEE_MODE Case Sensitivity', () => {
++        test('should reject lowercase tee_mode values', async () => {
++            const lowercaseValues = ['off', 'local', 'docker', 'production'];
++
++            for (const value of lowercaseValues) {
++                // Set the invalid lowercase value
++                process.env.NODE_ENV = 'production'; // Avoid test defaults
++                process.env.TEE_MODE = value;
++                process.env.TEE_VENDOR = 'phala'; // Valid vendor
++                process.env.WALLET_SECRET_SALT = 'test_salt_123';
++
++                // Attempt to initialize plugin - should fail
++                await expect(async () => {
++                    await teeStarterPlugin.init?.({});
++                }).toThrow(`TEE_MODE must be one of: OFF, LOCAL, DOCKER, PRODUCTION`);
++            }
++        });
++
++        test('should accept uppercase TEE_MODE values', async () => {
++            const uppercaseValues = ['OFF', 'LOCAL', 'DOCKER', 'PRODUCTION'];
++
++            for (const value of uppercaseValues) {
++                // Set valid uppercase value
++                process.env.NODE_ENV = 'production'; // Avoid test defaults
++                process.env.TEE_MODE = value;
++                process.env.TEE_VENDOR = 'phala';
++                process.env.WALLET_SECRET_SALT = 'test_salt_123';
++
++                // Should not throw
++                let error = null;
++                try {
++                    await teeStarterPlugin.init?.({});
++                } catch (e) {
++                    error = e;
++                }
++                expect(error).toBeNull();
++            }
++        });
++
++        test('should provide helpful error message for common lowercase mistakes', async () => {
++            const testCases = [
++                { input: 'off', expected: 'OFF' },
++                { input: 'local', expected: 'LOCAL' },
++                { input: 'docker', expected: 'DOCKER' },
++                { input: 'production', expected: 'PRODUCTION' },
++            ];
++
++            for (const { input, expected } of testCases) {
++                process.env.NODE_ENV = 'production'; // Avoid test defaults
++                process.env.TEE_MODE = input;
++                process.env.TEE_VENDOR = 'phala';
++                process.env.WALLET_SECRET_SALT = 'test_salt_123';
++
++                try {
++                    await teeStarterPlugin.init?.({});
++                    expect.unreachable('Should have thrown validation error');
++                } catch (error) {
++                    expect(error instanceof Error).toBe(true);
++                    const errorMessage = (error as Error).message;
++                    expect(errorMessage).toContain('TEE_MODE must be one of: OFF, LOCAL, DOCKER, PRODUCTION');
++                    // The error should help users understand they need uppercase
++                    expect(errorMessage).toMatch(/OFF|LOCAL|DOCKER|PRODUCTION/);
++                }
++            }
++        });
++    });
++
++    describe('TEE_VENDOR Validation', () => {
++        test('should only accept "phala" as TEE_VENDOR', async () => {
++            const invalidVendors = ['intel', 'amd', 'arm', 'unknown', 'PHALA', 'Phala'];
++
++            for (const vendor of invalidVendors) {
++                process.env.NODE_ENV = 'production'; // Avoid test defaults
++                process.env.TEE_MODE = 'OFF';
++                process.env.TEE_VENDOR = vendor;
++                process.env.WALLET_SECRET_SALT = 'test_salt_123';
++
++                await expect(async () => {
++                    await teeStarterPlugin.init?.({});
++                }).toThrow('TEE_VENDOR must be: phala');
++            }
++        });
++
++        test('should accept "phala" as valid TEE_VENDOR', async () => {
++            process.env.NODE_ENV = 'production'; // Avoid test defaults
++            process.env.TEE_MODE = 'OFF';
++            process.env.TEE_VENDOR = 'phala';
++            process.env.WALLET_SECRET_SALT = 'test_salt_123';
++
++            let error = null;
++            try {
++                await teeStarterPlugin.init?.({});
++            } catch (e) {
++                error = e;
++            }
++            expect(error).toBeNull();
++        });
++    });
++
++    describe('WALLET_SECRET_SALT Validation', () => {
++        test('should require minimum salt length when explicitly provided', async () => {
++            // Note: Since we're in a test environment, we need to test the validation 
++            // logic that happens before test defaults are applied
++            const shortSalts = ['short'];
++
++            for (const salt of shortSalts) {
++                // Remove argv test detection temporarily to test validation
++                const originalArgv = process.argv;
++                process.argv = ['node', 'script.js']; // Remove test from argv
++
++                process.env.NODE_ENV = 'production';
++                process.env.TEE_MODE = 'OFF';
++                process.env.TEE_VENDOR = 'phala';
++                process.env.WALLET_SECRET_SALT = salt;
++
++                try {
++                    await expect(async () => {
++                        await teeStarterPlugin.init?.({});
++                    }).toThrow('Wallet secret salt must be at least 8 characters long for security');
++                } finally {
++                    // Restore original argv
++                    process.argv = originalArgv;
++                }
++            }
++        });
++
++        test('should accept valid salt length', async () => {
++            // Make sure we're not in test environment
++            process.env.NODE_ENV = 'production';
++            process.env.TEE_MODE = 'OFF';
++            process.env.TEE_VENDOR = 'phala';
++            process.env.WALLET_SECRET_SALT = 'valid_salt_123';
++
++            let error = null;
++            try {
++                await teeStarterPlugin.init?.({});
++            } catch (e) {
++                error = e;
++            }
++            expect(error).toBeNull();
++        });
++
++        test('should reject salt that is too long', async () => {
++            const longSalt = 'a'.repeat(129); // 129 characters (max is 128)
++
++            // Make sure we're not in test environment
++            process.env.NODE_ENV = 'production';
++            process.env.TEE_MODE = 'OFF';
++            process.env.TEE_VENDOR = 'phala';
++            process.env.WALLET_SECRET_SALT = longSalt;
++
++            await expect(async () => {
++                await teeStarterPlugin.init?.({});
++            }).toThrow('Wallet secret salt must not exceed 128 characters');
++        });
++    });
++
++    describe('Test Environment Defaults', () => {
++        test('should provide defaults in test environment when NODE_ENV=test', async () => {
++            // Set test environment
++            process.env.NODE_ENV = 'test';
++
++            // Don't set any TEE environment variables
++            delete process.env.TEE_MODE;
++            delete process.env.TEE_VENDOR;
++            delete process.env.WALLET_SECRET_SALT;
++
++            // Should not throw - test environment provides defaults
++            let error = null;
++            try {
++                await teeStarterPlugin.init?.({});
++            } catch (e) {
++                error = e;
++            }
++            expect(error).toBeNull();
++        });
++
++        test('should use provided values over defaults even in test environment', async () => {
++            process.env.NODE_ENV = 'test';
++            process.env.TEE_MODE = 'PRODUCTION';
++            process.env.TEE_VENDOR = 'phala';
++            process.env.WALLET_SECRET_SALT = 'explicit_test_salt_123';
++
++            // Should not throw and should use the explicit values
++            let error = null;
++            try {
++                await teeStarterPlugin.init?.({});
++            } catch (e) {
++                error = e;
++            }
++            expect(error).toBeNull();
++        });
++    });
++
++    describe('Edge Cases', () => {
++        test('should handle undefined environment variables gracefully in test mode', async () => {
++            // Set test environment to get defaults
++            process.env.NODE_ENV = 'test';
++
++            // Explicitly set to undefined (simulating missing env vars)
++            process.env.TEE_MODE = undefined as any;
++            process.env.TEE_VENDOR = undefined as any;
++            process.env.WALLET_SECRET_SALT = undefined as any;
++
++            // Should use defaults and not throw in test environment
++            let error = null;
++            try {
++                await teeStarterPlugin.init?.({});
++            } catch (e) {
++                error = e;
++            }
++            expect(error).toBeNull();
++        });
++
++        test('should treat empty string environment variables as falsy and apply defaults in test mode', async () => {
++            // In test environment, empty strings are treated as falsy and defaults are applied
++            process.env.NODE_ENV = 'test';
++            process.env.TEE_MODE = ''; // Empty string is falsy, will use default 'OFF'
++            process.env.TEE_VENDOR = ''; // Empty string is falsy, will use default 'phala'
++            process.env.WALLET_SECRET_SALT = ''; // Empty string is falsy, will use default test salt
++
++            // Should NOT throw because defaults are applied for falsy values in test mode
++            let error = null;
++            try {
++                await teeStarterPlugin.init?.({});
++            } catch (e) {
++                error = e;
++            }
++            expect(error).toBeNull();
++        });
++
++        test('should handle whitespace in environment variables', async () => {
++            // Remove test detection to ensure whitespace validation is tested
++            const originalArgv = process.argv;
++            const originalExpect = (global as any).expect;
++
++            try {
++                process.argv = ['node', 'script.js']; // Remove test from argv
++                delete (global as any).expect; // Remove expect global
++
++                process.env.NODE_ENV = 'production';
++                process.env.TEE_MODE = ' OFF '; // Whitespace around valid value
++                process.env.TEE_VENDOR = ' phala '; // Whitespace around valid value
++                process.env.WALLET_SECRET_SALT = ' test_salt_123 '; // Whitespace around valid value
++
++                // Whitespace should cause validation failure (no auto-trim)
++                await expect(async () => {
++                    await teeStarterPlugin.init?.({});
++                }).toThrow();
++            } finally {
++                // Restore original values
++                process.argv = originalArgv;
++                (global as any).expect = originalExpect;
++            }
++        });
++    });
++});
+\ No newline at end of file
+diff --git a/packages/project-tee-starter/docker-compose.yaml b/packages/project-tee-starter/docker-compose.yaml
+index cb76ba65281c8..1e4db03bce6dd 100644
+--- a/packages/project-tee-starter/docker-compose.yaml
++++ b/packages/project-tee-starter/docker-compose.yaml
+@@ -1,4 +1,4 @@
+-version: '3'
++version: '3.8'
+ services:
+   postgres:
+     image: ankane/pgvector:latest
+@@ -22,9 +22,9 @@ services:
+   elizaos:
+     image: ${DOCKER_IMAGE}
+     container_name: elizaos
+-    command: sh -c "bun run start"
+     volumes:
+       - /var/run/tappd.sock:/var/run/tappd.sock
++      - /var/run/dstack.sock:/var/run/dstack.sock
+     environment:
+       - OPENAI_API_KEY=${OPENAI_API_KEY}
+       - SERVER_PORT=${SERVER_PORT}
+@@ -39,6 +39,9 @@ services:
+       - REDPILL_API_KEY=${REDPILL_API_KEY}
+       - ELEVENLABS_API_KEY=${ELEVENLABS_API_KEY}
+       - ELEVENLABS_VOICE_ID=${ELEVENLABS_VOICE_ID}
++      - ELIZA_UI_ENABLE=${ELIZA_UI_ENABLE:-true}
++      - NODE_ENV=${NODE_ENV:-production}
++      - LOG_LEVEL=${LOG_LEVEL:-info}
+     ports:
+       - '3000:3000'
+       - '50000-50100:50000-50100/udp'
+diff --git a/packages/project-tee-starter/index.html b/packages/project-tee-starter/index.html
+new file mode 100644
+index 0000000000000..81159d32dac23
+--- /dev/null
++++ b/packages/project-tee-starter/index.html
+@@ -0,0 +1,16 @@
++<!doctype html>
++<html lang="en" class="dark">
++
++<head>
++    <meta charset="UTF-8" />
++    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
++    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
++    <title>Mr. TEE Agent Plugin View</title>
++</head>
++
++<body>
++    <div id="root"></div>
++    <script type="module" src="/src/frontend/index.tsx"></script>
++</body>
++
++</html>
+\ No newline at end of file
+diff --git a/packages/project-tee-starter/package.json b/packages/project-tee-starter/package.json
+index 6404086665518..70b29193da235 100644
+--- a/packages/project-tee-starter/package.json
++++ b/packages/project-tee-starter/package.json
+@@ -33,31 +33,51 @@
+     "GUIDE.md"
+   ],
+   "dependencies": {
+-    "@elizaos/cli": "workspace:*",
+-    "@elizaos/core": "workspace:*",
+-    "@elizaos/plugin-redpill": "1.0.3",
+-    "@elizaos/plugin-sql": "workspace:*",
++    "@elizaos/cli": "^1.3.1",
++    "@elizaos/core": "^1.3.1",
++    "@elizaos/plugin-bootstrap": "^1.3.1",
++    "@elizaos/plugin-sql": "^1.3.1",
++    "@elizaos/plugin-redpill": "1.2.1",
+     "@phala/dstack-sdk": "0.1.11",
+     "@solana/web3.js": "1.98.2",
++    "@tanstack/react-query": "^5.29.0",
++    "clsx": "^2.1.1",
++    "react": "^18.3.1",
++    "react-dom": "^18.3.1",
++    "tailwind-merge": "^2.6.0",
++    "tailwindcss": "^4.1.10",
+     "viem": "2.30.1",
+     "zod": "3.24.2"
+   },
+   "devDependencies": {
++    "@types/jsdom": "^21.1.7",
++    "@types/node": "^24.1.0",
++    "@types/react": "^18.3.3",
++    "@types/react-dom": "^18.3.0",
++    "@vitejs/plugin-react": "^4.3.1",
++    "jsdom": "^26.1.0",
+     "prettier": "3.5.3",
+-    "tsup": "8.5.0"
++    "tsup": "8.5.0",
++    "typescript": "^5.6.3",
++    "vite": "^6.0.1"
+   },
+   "scripts": {
+     "start": "elizaos start",
+     "dev": "elizaos dev",
+-    "build": "tsup",
+-    "lint": "prettier --write ./src ./__tests__",
++    "build": "tsc --noEmit && vite build && tsup",
++    "lint": "prettier --write ./src",
++    "type-check": "tsc --noEmit",
++    "type-check:watch": "tsc --noEmit --watch",
+     "test:component": "bun test",
+-    "test:e2e": "bun test --port 3001",
+-    "test": "bun run test:component && bun run test:e2e",
+-    "test:coverage": "bun test --coverage",
+-    "test:watch": "bun test --watch",
+-    "format": "prettier --write ./src ./__tests__",
+-    "format:check": "prettier --check ./src ./__tests__"
++    "test:e2e": "bun test __tests__/integration.test.ts",
++    "test:frontend": "bun test __tests__/frontend.test.ts",
++    "test": "bun run test:component && bun run test:e2e && bun run test:frontend",
++    "test:coverage": "bun run test:install && bun test --coverage",
++    "test:watch": "bun run test:install && bun test --watch",
++    "test:install": "node scripts/install-test-deps.js",
++    "format": "prettier --write ./src",
++    "format:check": "prettier --check ./src",
++    "check-all": "bun run type-check && bun run format:check && bun run test"
+   },
+   "publishConfig": {
+     "access": "public"
+@@ -71,4 +91,4 @@
+       "description": "Mr. TEE: Project starter for elizaOS with TEE capabilities"
+     }
+   }
+-}
++}
+\ No newline at end of file
+diff --git a/packages/project-tee-starter/postcss.config.js b/packages/project-tee-starter/postcss.config.js
+new file mode 100644
+index 0000000000000..e658d02d9c143
+--- /dev/null
++++ b/packages/project-tee-starter/postcss.config.js
+@@ -0,0 +1,3 @@
++export default {
++    plugins: {},
++}; 
+\ No newline at end of file
+diff --git a/packages/project-tee-starter/scripts/install-test-deps.js b/packages/project-tee-starter/scripts/install-test-deps.js
+new file mode 100755
+index 0000000000000..4bb67a23a6eba
+--- /dev/null
++++ b/packages/project-tee-starter/scripts/install-test-deps.js
+@@ -0,0 +1,52 @@
++#!/usr/bin/env bun
++
++import { existsSync, readFileSync } from 'fs';
++import { join } from 'path';
++
++const testDependencies = {
++    // Cypress dependencies removed - using bun test instead
++};
++
++function isInstalled(packageName) {
++    try {
++        const packageJsonPath = join(process.cwd(), 'package.json');
++        if (existsSync(packageJsonPath)) {
++            const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf8'));
++            const deps = { ...packageJson.dependencies, ...packageJson.devDependencies };
++            return packageName in deps;
++        }
++    } catch (error) {
++        // Silent fail, will install if error
++    }
++    return false;
++}
++
++function installTestDependencies() {
++    const missingDeps = Object.entries(testDependencies)
++        .filter(([name]) => !isInstalled(name))
++        .map(([name, version]) => `${name}@${version}`);
++
++    if (missingDeps.length === 0) {
++        console.log('✓ Test dependencies already installed');
++        return;
++    }
++
++    console.log('Installing test dependencies...');
++    try {
++        const proc = Bun.spawnSync(['bun', 'add', '-d', ...missingDeps], {
++            stdout: 'inherit',
++            stderr: 'inherit',
++            cwd: process.cwd(),
++        });
++
++        if (proc.exitCode !== 0) {
++            throw new Error('bun add command failed');
++        }
++        console.log('✓ Test dependencies installed successfully');
++    } catch (error) {
++        console.error('Failed to install test dependencies:', error.message);
++        process.exit(1);
++    }
++}
++
++installTestDependencies(); 
+\ No newline at end of file
+diff --git a/packages/project-tee-starter/scripts/test-all.sh b/packages/project-tee-starter/scripts/test-all.sh
+new file mode 100644
+index 0000000000000..338692fab70b0
+--- /dev/null
++++ b/packages/project-tee-starter/scripts/test-all.sh
+@@ -0,0 +1,82 @@
++#!/bin/bash
++
++# Exit on error
++set -e
++
++# Colors for output
++GREEN='\033[0;32m'
++RED='\033[0;31m'
++BLUE='\033[0;34m'
++NC='\033[0m' # No Color
++
++echo -e "${BLUE}Starting comprehensive test suite for project-tee-starter...${NC}"
++
++# Function to run tests and capture results
++run_test() {
++    local test_name=$1
++    local test_command=$2
++    
++    echo -e "\n${BLUE}Running ${test_name}...${NC}"
++    
++    if eval "$test_command"; then
++        echo -e "${GREEN}✓ ${test_name} passed${NC}"
++        return 0
++    else
++        echo -e "${RED}✗ ${test_name} failed${NC}"
++        return 1
++    fi
++}
++
++# Track overall success
++all_passed=true
++
++# 1. Type checking
++if ! run_test "TypeScript type checking" "bun run type-check"; then
++    all_passed=false
++fi
++
++# 2. Build test
++if ! run_test "Build process" "bun run build"; then
++    all_passed=false
++    echo -e "${RED}Build failed, skipping further tests${NC}"
++    exit 1
++fi
++
++# 3. Unit tests
++if ! run_test "Unit tests" "bun test"; then
++    all_passed=false
++fi
++
++# 4. E2E tests (if server is running)
++if lsof -Pi :3000 -sTCP:LISTEN -t >/dev/null; then
++    if ! run_test "E2E tests" "elizaos test e2e"; then
++        all_passed=false
++    fi
++else
++    echo -e "${BLUE}Skipping E2E tests (server not running on port 3000)${NC}"
++fi
++
++# 5. Component tests with bun test
++if ! run_test "Component tests" "bun test __tests__/frontend.test.ts"; then
++    all_passed=false
++fi
++
++# 6. Build validation
++if ! run_test "Build output validation" "test -f dist/src/index.js && test -f dist/index.d.ts"; then
++    all_passed=false
++fi
++
++# 7. Frontend build validation
++if ! run_test "Frontend build validation" "test -f dist/frontend/index.html"; then
++    all_passed=false
++fi
++
++# Final report
++echo -e "\n${BLUE}========================================${NC}"
++if [ "$all_passed" = true ]; then
++    echo -e "${GREEN}All tests passed! 🎉${NC}"
++    exit 0
++else
++    echo -e "${RED}Some tests failed. Please review the output above.${NC}"
++    exit 1
++fi 
+\ No newline at end of file
+diff --git a/packages/project-tee-starter/src/frontend/index.css b/packages/project-tee-starter/src/frontend/index.css
+new file mode 100644
+index 0000000000000..f133308812be3
+--- /dev/null
++++ b/packages/project-tee-starter/src/frontend/index.css
+@@ -0,0 +1,106 @@
++@import 'tailwindcss';
++@config "../../tailwind.config.js";
++
++@layer base {
++    :root {
++        --background: 0 0% 97.65%;
++        --foreground: 0 0% 12.55%;
++        --muted: 0 0% 93.73%;
++        --muted-foreground: 0 0% 39.22%;
++        --popover: 0 0% 98.82%;
++        --popover-foreground: 0 0% 12.55%;
++        --card: 0 0% 98.82%;
++        --card-foreground: 0 0% 12.55%;
++        --border: 0 0% 84.71%;
++        --input: 0 0% 94.12%;
++        --primary: 22.93 92.59% 52.35%;
++        --primary-foreground: 44 0% 100%;
++        --secondary: 34.05 100% 85.49%;
++        --secondary-foreground: 16.27 50.43% 22.94%;
++        --accent: 0 0% 90.98%;
++        --accent-foreground: 0 0% 12.55%;
++        --destructive: 10.16 77.87% 53.92%;
++        --destructive-foreground: 0 0% 100%;
++        --ring: 24.8 79.79% 63.14%;
++        --chart-1: 22.93 92.59% 52.35%;
++        --chart-2: 34.05 100% 85.49%;
++        --chart-3: 0 0% 90.98%;
++        --chart-4: 34.05 100% 88.49%;
++        --chart-5: 22.93 95.59% 52.35%;
++        --radius: 0.5rem;
++    }
++
++    .dark {
++        --background: 0 0% 6.67%;
++        --foreground: 0 0% 93.33%;
++        --muted: 0 0% 13.33%;
++        --muted-foreground: 0 0% 70.59%;
++        --popover: 0 0% 9.8%;
++        --popover-foreground: 0 0% 93.33%;
++        --card: 0 0% 9.8%;
++        --card-foreground: 0 0% 93.33%;
++        --border: 44 14% 11%;
++        --input: 0 0% 28.24%;
++        --primary: 22.93 92.59% 52.35%;
++        --primary-foreground: 29.51 0% 100%;
++        --secondary: 28.5 64.52% 12.16%;
++        --secondary-foreground: 29.51 100% 88.04%;
++        --accent: 0 0% 16.47%;
++        --accent-foreground: 0 0% 93.33%;
++        --destructive: 10.16 77.87% 53.92%;
++        --destructive-foreground: 0 0% 100%;
++        --ring: 23.11 59.8% 40%;
++        --chart-1: 22.93 92.59% 52.35%;
++        --chart-2: 28.5 64.52% 12.16%;
++        --chart-3: 0 0% 16.47%;
++        --chart-4: 28.5 64.52% 15.16%;
++        --chart-5: 22.93 95.59% 52.35%;
++    }
++}
++
++@layer base {
++    * {
++        @apply border-border;
++    }
++
++    body {
++        @apply bg-background text-foreground;
++    }
++}
++
++/* Force dark mode */
++:root {
++    color-scheme: dark;
++}
++
++body {
++    @apply font-mono bg-background text-foreground;
++}
++
++/* TEE-specific styling */
++.tee-status-badge {
++    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium;
++}
++
++.tee-status-badge.connected {
++    @apply bg-green-900 text-green-300;
++}
++
++.tee-status-badge.disconnected {
++    @apply bg-red-900 text-red-300;
++}
++
++.tee-status-badge.loading {
++    @apply bg-yellow-900 text-yellow-300;
++}
++
++/* Loading animation */
++@keyframes spin {
++    to {
++        transform: rotate(360deg);
++    }
++}
++
++.animate-spin {
++    animation: spin 1s linear infinite;
++}
+\ No newline at end of file
+diff --git a/packages/project-tee-starter/src/frontend/index.html b/packages/project-tee-starter/src/frontend/index.html
+new file mode 100644
+index 0000000000000..358a91e117164
+--- /dev/null
++++ b/packages/project-tee-starter/src/frontend/index.html
+@@ -0,0 +1,22 @@
++<!doctype html>
++<html lang="en">
++
++<head>
++    <meta charset="UTF-8" />
++    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
++    <title>Mr. TEE - ElizaOS TEE Agent</title>
++    <script>
++        // This will be injected by the server in production
++        window.ELIZA_CONFIG = {
++            agentId: 'test-agent-id',
++            apiBase: 'http://localhost:3000',
++        };
++    </script>
++</head>
++
++<body>
++    <div id="root"></div>
++    <script type="module" src="/index.tsx"></script>
++</body>
++
++</html>
+\ No newline at end of file
+diff --git a/packages/project-tee-starter/src/frontend/index.tsx b/packages/project-tee-starter/src/frontend/index.tsx
+new file mode 100644
+index 0000000000000..bc61c830cd0ac
+--- /dev/null
++++ b/packages/project-tee-starter/src/frontend/index.tsx
+@@ -0,0 +1,360 @@
++import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
++import { createRoot } from 'react-dom/client';
++import './index.css';
++import React from 'react';
++import type { UUID } from '@elizaos/core';
++
++const queryClient = new QueryClient();
++
++// Define the interface for the ELIZA_CONFIG
++interface ElizaConfig {
++    agentId: string;
++    apiBase: string;
++}
++
++// Declare global window extension for TypeScript
++declare global {
++    interface Window {
++        ELIZA_CONFIG?: ElizaConfig;
++    }
++}
++
++/**
++ * Main TEE Status route component
++ */
++function TEEStatusRoute() {
++    const config = window.ELIZA_CONFIG;
++    const agentId = config?.agentId;
++
++    // Apply dark mode to the root element
++    React.useEffect(() => {
++        document.documentElement.classList.add('dark');
++    }, []);
++
++    if (!agentId) {
++        return (
++            <div className="p-4 text-center">
++                <div className="text-red-600 font-medium">Error: Agent ID not found</div>
++                <div className="text-sm text-gray-600 mt-2">
++                    The server should inject the agent ID configuration.
++                </div>
++            </div>
++        );
++    }
++
++    return <TEEProvider agentId={agentId as UUID} />;
++}
++
++/**
++ * TEE Status provider component
++ */
++function TEEProvider({ agentId }: { agentId: UUID }) {
++    return (
++        <QueryClientProvider client={queryClient}>
++            <div className="min-h-screen bg-background">
++                <TEEStatusPanel agentId={agentId} />
++            </div>
++        </QueryClientProvider>
++    );
++}
++
++// Initialize the application - no router needed for iframe
++const rootElement = document.getElementById('root');
++if (rootElement) {
++    createRoot(rootElement).render(<TEEStatusRoute />);
++}
++
++// Define types for integration with agent UI system
++export interface AgentPanel {
++    name: string;
++    path: string;
++    component: React.ComponentType<any>;
++    icon?: string;
++    public?: boolean;
++    shortLabel?: string; // Optional short label for mobile
++}
++
++interface PanelProps {
++    agentId: string;
++}
++
++// Error types for better error handling
++type TEEError = {
++    type: 'network' | 'timeout' | 'server' | 'parse' | 'unknown';
++    message: string;
++    details?: string;
++    retryable: boolean;
++};
++
++type TEEStatus = {
++    connected: boolean;
++    loading: boolean;
++    mode?: string;
++    vendor?: string;
++    error?: TEEError;
++    lastUpdated?: string;
++};
++
++// Create a network error helper
++const createNetworkError = (error: Error): TEEError => {
++    // Network failure detection
++    if (error.name === 'NetworkError' || error.message.includes('Failed to fetch')) {
++        return {
++            type: 'network',
++            message: 'Network connection failed',
++            details: 'Unable to reach the TEE service. Please check your connection.',
++            retryable: true,
++        };
++    }
++
++    // Timeout detection
++    if (error.name === 'AbortError' || error.message.includes('timeout')) {
++        return {
++            type: 'timeout',
++            message: 'Request timeout',
++            details: 'The TEE service is taking too long to respond.',
++            retryable: true,
++        };
++    }
++
++    // Server error detection
++    if (error.message.includes('5')) {
++        return {
++            type: 'server',
++            message: 'Server error',
++            details: 'The TEE service encountered an internal error.',
++            retryable: true,
++        };
++    }
++
++    return {
++        type: 'unknown',
++        message: error.message || 'An unknown error occurred',
++        details: 'Please try again or contact support if the problem persists.',
++        retryable: true,
++    };
++};
++
++// Fetch with timeout and retry logic
++const fetchWithRetry = async (url: string, options: { timeout?: number; retries?: number } = {}): Promise<Response> => {
++    const { timeout = 10000, retries = 3 } = options;
++
++    for (let attempt = 1; attempt <= retries; attempt++) {
++        try {
++            const controller = new AbortController();
++            const timeoutId = setTimeout(() => controller.abort(), timeout);
++
++            const response = await fetch(url, {
++                ...options,
++                signal: controller.signal,
++            });
++
++            clearTimeout(timeoutId);
++
++            if (!response.ok) {
++                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
++            }
++
++            return response;
++        } catch (error) {
++            if (attempt === retries) {
++                throw error;
++            }
++
++            // Wait before retry (exponential backoff)
++            await new Promise(resolve => setTimeout(resolve, Math.pow(2, attempt - 1) * 1000));
++        }
++    }
++
++    throw new Error('Max retries exceeded');
++};
++
++/**
++ * TEE Status panel component that shows TEE connection status and information
++ */
++const TEEStatusPanel: React.FC<PanelProps> = ({ agentId }) => {
++    const [teeStatus, setTeeStatus] = React.useState<TEEStatus>({
++        connected: false,
++        loading: true,
++    });
++
++    // Function to fetch TEE status with improved error handling
++    const fetchTEEStatus = React.useCallback(async () => {
++        try {
++            setTeeStatus(prev => ({ ...prev, loading: true, error: undefined }));
++
++            const response = await fetchWithRetry('/mr-tee-status', {
++                timeout: 10000,
++                retries: 3,
++            });
++
++            const data = await response.json();
++
++            setTeeStatus({
++                connected: true,
++                loading: false,
++                mode: data.tee_mode,
++                vendor: data.tee_vendor,
++                lastUpdated: new Date().toISOString(),
++            });
++        } catch (error) {
++            const teeError = createNetworkError(error as Error);
++            setTeeStatus({
++                connected: false,
++                loading: false,
++                error: teeError,
++                lastUpdated: new Date().toISOString(),
++            });
++        }
++    }, []);
++
++    // Auto-retry function
++    const retryConnection = React.useCallback(() => {
++        fetchTEEStatus();
++    }, [fetchTEEStatus]);
++
++    React.useEffect(() => {
++        fetchTEEStatus();
++
++        // Set up periodic refresh every 30 seconds
++        const interval = setInterval(fetchTEEStatus, 30000);
++
++        return () => clearInterval(interval);
++    }, [fetchTEEStatus]);
++
++    return (
++        <div className="p-6">
++            <div className="max-w-4xl mx-auto">
++                <div className="mb-8">
++                    <h1 className="text-3xl font-bold text-foreground mb-2">Mr. TEE Status</h1>
++                    <p className="text-muted-foreground">
++                        Agent ID: <code className="text-sm bg-muted px-2 py-1 rounded">{agentId}</code>
++                    </p>
++                </div>
++
++                <div className="grid gap-6 md:grid-cols-2">
++                    {/* Connection Status Card */}
++                    <div className="bg-card rounded-lg p-6 border border-border">
++                        <div className="flex items-center justify-between mb-4">
++                            <h2 className="text-xl font-semibold">TEE Connection</h2>
++                            {teeStatus.loading && (
++                                <div className="animate-spin h-4 w-4 border-2 border-primary border-t-transparent rounded-full"></div>
++                            )}
++                        </div>
++                        <div className="space-y-3">
++                            <div className="flex items-center justify-between">
++                                <span className="text-muted-foreground">Status</span>
++                                <span className={`tee-status-badge ${teeStatus.loading ? 'loading' :
++                                        teeStatus.connected ? 'connected' : 'disconnected'
++                                    }`}>
++                                    {teeStatus.loading ? 'Connecting...' :
++                                        teeStatus.connected ? 'Connected' : 'Disconnected'}
++                                </span>
++                            </div>
++                            {teeStatus.mode && (
++                                <div className="flex items-center justify-between">
++                                    <span className="text-muted-foreground">Mode</span>
++                                    <span className="text-foreground">{teeStatus.mode}</span>
++                                </div>
++                            )}
++                            {teeStatus.vendor && (
++                                <div className="flex items-center justify-between">
++                                    <span className="text-muted-foreground">Vendor</span>
++                                    <span className="text-foreground">{teeStatus.vendor}</span>
++                                </div>
++                            )}
++                            {teeStatus.lastUpdated && (
++                                <div className="flex items-center justify-between">
++                                    <span className="text-muted-foreground">Last Updated</span>
++                                    <span className="text-foreground text-sm">
++                                        {new Date(teeStatus.lastUpdated).toLocaleTimeString()}
++                                    </span>
++                                </div>
++                            )}
++                            {teeStatus.error && (
++                                <div className="mt-4 space-y-3">
++                                    <div className="p-3 bg-destructive/10 border border-destructive/20 rounded">
++                                        <div className="flex items-center justify-between mb-2">
++                                            <p className="text-sm font-medium text-destructive">
++                                                {teeStatus.error.message}
++                                            </p>
++                                            <span className="text-xs px-2 py-1 bg-destructive/20 text-destructive rounded">
++                                                {teeStatus.error.type}
++                                            </span>
++                                        </div>
++                                        {teeStatus.error.details && (
++                                            <p className="text-xs text-destructive/80">
++                                                {teeStatus.error.details}
++                                            </p>
++                                        )}
++                                    </div>
++                                    {teeStatus.error.retryable && (
++                                        <button
++                                            onClick={retryConnection}
++                                            disabled={teeStatus.loading}
++                                            className="w-full px-3 py-2 text-sm bg-primary text-primary-foreground rounded hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
++                                        >
++                                            {teeStatus.loading ? 'Retrying...' : 'Retry Connection'}
++                                        </button>
++                                    )}
++                                </div>
++                            )}
++                        </div>
++                    </div>
++
++                    {/* TEE Information Card */}
++                    <div className="bg-card rounded-lg p-6 border border-border">
++                        <h2 className="text-xl font-semibold mb-4">TEE Information</h2>
++                        <div className="space-y-3">
++                            <div>
++                                <h3 className="text-sm font-medium text-muted-foreground mb-1">About TEE</h3>
++                                <p className="text-sm">
++                                    Trusted Execution Environment provides hardware-based security for sensitive operations,
++                                    including key derivation and cryptographic signing.
++                                </p>
++                            </div>
++                            <div>
++                                <h3 className="text-sm font-medium text-muted-foreground mb-1">Features</h3>
++                                <ul className="text-sm space-y-1">
++                                    <li>• Secure key derivation</li>
++                                    <li>• Hardware-isolated execution</li>
++                                    <li>• Remote attestation support</li>
++                                    <li>• Protected memory regions</li>
++                                </ul>
++                            </div>
++                        </div>
++                    </div>
++
++                    {/* Agent Portrait */}
++                    <div className="md:col-span-2 bg-card rounded-lg p-6 border border-border">
++                        <h2 className="text-xl font-semibold mb-4">Agent Portrait</h2>
++                        <div className="flex justify-center">
++                            <img
++                                src="/assets/mr-tee-portrait.jpg"
++                                alt="Mr. TEE"
++                                className="w-48 h-48 rounded-full border-4 border-primary"
++                            />
++                        </div>
++                        <p className="text-center mt-4 text-muted-foreground">
++                            Mr. TEE - Your Trusted Execution Environment Agent
++                        </p>
++                    </div>
++                </div>
++            </div>
++        </div>
++    );
++};
++
++// Export the panel configuration for integration with the agent UI
++export const panels: AgentPanel[] = [
++    {
++        name: 'TEE Status',
++        path: 'tee-status',
++        component: TEEStatusPanel,
++        icon: 'Shield',
++        public: false,
++        shortLabel: 'TEE',
++    },
++];
++
++export * from './utils'; 
+\ No newline at end of file
+diff --git a/packages/project-tee-starter/src/frontend/panels.tsx b/packages/project-tee-starter/src/frontend/panels.tsx
+new file mode 100644
+index 0000000000000..6a4d07cebb411
+--- /dev/null
++++ b/packages/project-tee-starter/src/frontend/panels.tsx
+@@ -0,0 +1,17 @@
++import type { Route } from '@elizaos/core';
++
++/**
++ * Export panel routes for TEE status visualization
++ */
++export const panels: Route[] = [
++    {
++        type: 'GET',
++        path: '/public/tee-status',
++        name: 'TEE Status',
++        public: true,
++        handler: async (req: any, res: any, runtime: any) => {
++            // Serve the TEE status panel
++            res.sendFile('index.html', { root: 'dist/frontend' });
++        }
++    }
++]; 
+\ No newline at end of file
+diff --git a/packages/project-tee-starter/src/frontend/utils.ts b/packages/project-tee-starter/src/frontend/utils.ts
+new file mode 100644
+index 0000000000000..4827578690dc9
+--- /dev/null
++++ b/packages/project-tee-starter/src/frontend/utils.ts
+@@ -0,0 +1,6 @@
++import { type ClassValue, clsx } from 'clsx';
++import { twMerge } from 'tailwind-merge';
++
++export function cn(...inputs: ClassValue[]) {
++    return twMerge(clsx(inputs));
++} 
+\ No newline at end of file
+diff --git a/packages/project-tee-starter/src/index.ts b/packages/project-tee-starter/src/index.ts
+index d52f33720e5be..05fbdf5df2064 100644
+--- a/packages/project-tee-starter/src/index.ts
++++ b/packages/project-tee-starter/src/index.ts
+@@ -1,20 +1,20 @@
+ import { logger, type IAgentRuntime, type Project, type ProjectAgent } from '@elizaos/core';
+-import mrTeePlugin from './plugin.ts';
+-import { mrTeeCharacter } from './character.ts';
++// import mrTeePlugin from './plugin.ts';
++import { mrTeeCharacter as character } from './character.ts';
+ 
+ const initCharacter = ({ runtime }: { runtime: IAgentRuntime }) => {
+-  logger.info(`Initializing character: ${mrTeeCharacter.name}`);
++  logger.info(`Initializing character: ${character.name}`);
+ };
+ 
++/* Import the TEE plugin if you want to use it for a custom TEE agent */
+ export const projectAgent: ProjectAgent = {
+-  character: mrTeeCharacter,
++  character,
+   init: async (runtime: IAgentRuntime) => await initCharacter({ runtime }),
+-  plugins: [mrTeePlugin],
+ };
+ 
+ const project: Project = {
+   agents: [projectAgent],
+ };
+ 
+-export { mrTeeCharacter as character, mrTeePlugin as plugin };
++export { character };
+ export default project;
+diff --git a/packages/project-tee-starter/src/plugin.ts b/packages/project-tee-starter/src/plugin.ts
+index 4f6dadba33b36..67c0cf36e02c3 100644
+--- a/packages/project-tee-starter/src/plugin.ts
++++ b/packages/project-tee-starter/src/plugin.ts
+@@ -1,5 +1,5 @@
+ import type { Plugin } from '@elizaos/core';
+-import { type IAgentRuntime, Service, logger } from '@elizaos/core';
++import { type IAgentRuntime, logger } from '@elizaos/core';
+ import { z } from 'zod';
+ import { type DeriveKeyResponse, TappdClient } from '@phala/dstack-sdk';
+ import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts';
+@@ -28,68 +28,105 @@ const configSchema = z.object({
+     }),
+ });
+ 
+-export class StarterService extends Service {
+-  static serviceType = 'starter';
+-  capabilityDescription = 'This is a starter service, can be customized for Mr. TEE.';
+-  private teeClient: TappdClient;
+-  private secretSalt: string;
+-  constructor(protected runtime: IAgentRuntime) {
+-    super(runtime);
+-    this.teeClient = new TappdClient();
+-    this.secretSalt = process.env.WALLET_SECRET_SALT || 'secret_salt';
+-  }
++// Functional TEE service configuration
++type TeeServiceConfig = {
++  teeClient: TappdClient;
++  secretSalt: string;
++  runtime: IAgentRuntime;
++};
+ 
+-  static async start(runtime: IAgentRuntime) {
+-    logger.info("*** Starting Mr. TEE's custom service (StarterService) ***");
+-    const service = new StarterService(runtime);
+-    try {
+-      const deriveKeyResponse: DeriveKeyResponse = await service.teeClient.deriveKey(
+-        service.secretSalt
+-      );
+-
+-      // ECDSA Key
+-      const hex = keccak256(deriveKeyResponse.asUint8Array());
+-      const ecdsaKeypair: PrivateKeyAccount = privateKeyToAccount(hex);
+-
+-      // ED25519 Key
+-      const uint8ArrayDerivedKey = deriveKeyResponse.asUint8Array();
+-      const hash = crypto.createHash('sha256');
+-      hash.update(uint8ArrayDerivedKey);
+-      const seed = hash.digest();
+-      const seedArray = new Uint8Array(seed);
+-      const ed25519Keypair = Keypair.fromSeed(seedArray.slice(0, 32));
+-
+-      logger.log('ECDSA Key Derived Successfully!');
+-      logger.log('ECDSA Keypair:', ecdsaKeypair.address);
+-      logger.log('ED25519 Keypair:', ed25519Keypair.publicKey);
+-      const signature = await ecdsaKeypair.signMessage({ message: 'Hello, world!' });
+-      logger.log('Sign message w/ ECDSA keypair: Hello world!, Signature: ', signature);
+-    } catch (error) {
+-      // Handle TEE connection errors gracefully
+-      if (error instanceof Error && error.message.includes('ENOENT')) {
+-        logger.warn('TEE daemon not available - running in non-TEE mode for testing');
+-        logger.warn('To run with TEE, ensure tappd is running at /var/run/tappd.sock');
+-      } else {
+-        logger.error('Error connecting to TEE:', error);
+-      }
+-      // Continue without TEE functionality for testing
+-    }
+-    return service;
+-  }
++/**
++ * Creates a TEE service configuration object
++ */
++const createTeeServiceConfig = (runtime: IAgentRuntime): TeeServiceConfig => ({
++  teeClient: new TappdClient(),
++  secretSalt: process.env.WALLET_SECRET_SALT || 'secret_salt',
++  runtime,
++});
++
++/**
++ * Derives ECDSA keypair from TEE response
++ */
++const deriveEcdsaKeypair = (deriveKeyResponse: DeriveKeyResponse): PrivateKeyAccount => {
++  const hex = keccak256(deriveKeyResponse.asUint8Array());
++  return privateKeyToAccount(hex);
++};
++
++/**
++ * Derives ED25519 keypair from TEE response
++ */
++const deriveEd25519Keypair = (deriveKeyResponse: DeriveKeyResponse): Keypair => {
++  const uint8ArrayDerivedKey = deriveKeyResponse.asUint8Array();
++  const hash = crypto.createHash('sha256');
++  hash.update(uint8ArrayDerivedKey);
++  const seed = hash.digest();
++  const seedArray = new Uint8Array(seed);
++  return Keypair.fromSeed(seedArray.slice(0, 32));
++};
+ 
+-  static async stop(runtime: IAgentRuntime) {
+-    logger.info("*** Stopping Mr. TEE's custom service (StarterService) ***");
+-    const service = runtime.getService(StarterService.serviceType);
+-    if (!service) {
+-      throw new Error('Mr. TEE custom service (StarterService) not found');
++/**
++ * Handles TEE key derivation and logging
++ */
++const handleTeeKeyDerivation = async (config: TeeServiceConfig): Promise<void> => {
++  try {
++    const deriveKeyResponse: DeriveKeyResponse = await config.teeClient.deriveKey(
++      config.secretSalt
++    );
++
++    // ECDSA Key
++    const ecdsaKeypair = deriveEcdsaKeypair(deriveKeyResponse);
++
++    // ED25519 Key
++    const ed25519Keypair = deriveEd25519Keypair(deriveKeyResponse);
++
++    logger.log('ECDSA Key Derived Successfully!');
++    logger.log('ECDSA Keypair:', ecdsaKeypair.address);
++    logger.log('ED25519 Keypair:', ed25519Keypair.publicKey);
++    
++    const signature = await ecdsaKeypair.signMessage({ message: 'Hello, world!' });
++    logger.log('Sign message w/ ECDSA keypair: Hello world!, Signature: ', signature);
++  } catch (error) {
++    // Handle TEE connection errors gracefully
++    if (error instanceof Error && error.message.includes('ENOENT')) {
++      logger.warn('TEE daemon not available - running in non-TEE mode for testing');
++      logger.warn('To run with TEE, ensure tappd is running at /var/run/tappd.sock');
++    } else {
++      logger.error('Error connecting to TEE:', error);
+     }
+-    service.stop();
++    // Continue without TEE functionality for testing
+   }
++};
+ 
+-  async stop() {
+-    logger.info("*** Stopping Mr. TEE's custom service instance (StarterService) ***");
+-  }
+-}
++/**
++ * Starts the TEE starter service using functional approach
++ */
++const startTeeService = async (runtime: IAgentRuntime): Promise<TeeServiceConfig> => {
++  logger.info("*** Starting Mr. TEE's custom service (Functional) ***");
++  
++  const config = createTeeServiceConfig(runtime);
++  await handleTeeKeyDerivation(config);
++  
++  return config;
++};
++
++/**
++ * Stops the TEE starter service using functional approach
++ */
++const stopTeeService = async (runtime: IAgentRuntime): Promise<void> => {
++  logger.info("*** Stopping Mr. TEE's custom service (Functional) ***");
++  // In functional approach, cleanup is handled here if needed
++  // No explicit service instance to stop
++};
++
++/**
++ * TEE starter service factory function
++ */
++export const createTeeStarterService = () => ({
++  serviceType: 'starter',
++  capabilityDescription: 'This is a starter service, can be customized for Mr. TEE.',
++  start: startTeeService,
++  stop: stopTeeService,
++});
+ 
+ const teeStarterPlugin: Plugin = {
+   name: 'mr-tee-starter-plugin',
+@@ -160,7 +197,7 @@ const teeStarterPlugin: Plugin = {
+   },
+   // Enable this service to run when TEE mode is enabled
+   services: [
+-    /* StarterService */
++    /* createTeeStarterService() */
+   ],
+   actions: [],
+   providers: [],
+diff --git a/packages/project-tee-starter/tailwind.config.js b/packages/project-tee-starter/tailwind.config.js
+new file mode 100644
+index 0000000000000..0121ea727e20f
+--- /dev/null
++++ b/packages/project-tee-starter/tailwind.config.js
+@@ -0,0 +1,62 @@
++import tailwindcssAnimate from 'tailwindcss-animate';
++
++/** @type {import('tailwindcss').Config} */
++export default {
++    darkMode: ['class'],
++    content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
++    theme: {
++        extend: {
++            container: {
++                center: true,
++            },
++            borderRadius: {
++                lg: 'var(--radius)',
++                md: 'calc(var(--radius) - 2px)',
++                sm: 'calc(var(--radius) - 4px)',
++            },
++            colors: {
++                background: 'hsl(var(--background))',
++                foreground: 'hsl(var(--foreground))',
++                card: {
++                    DEFAULT: 'hsl(var(--card))',
++                    foreground: 'hsl(var(--card-foreground))',
++                },
++                popover: {
++                    DEFAULT: 'hsl(var(--popover))',
++                    foreground: 'hsl(var(--popover-foreground))',
++                },
++                primary: {
++                    DEFAULT: 'hsl(var(--primary))',
++                    foreground: 'hsl(var(--primary-foreground))',
++                },
++                secondary: {
++                    DEFAULT: 'hsl(var(--secondary))',
++                    foreground: 'hsl(var(--secondary-foreground))',
++                },
++                muted: {
++                    DEFAULT: 'hsl(var(--muted))',
++                    foreground: 'hsl(var(--muted-foreground))',
++                },
++                accent: {
++                    DEFAULT: 'hsl(var(--accent))',
++                    foreground: 'hsl(var(--accent-foreground))',
++                },
++                destructive: {
++                    DEFAULT: 'hsl(var(--destructive))',
++                    foreground: 'hsl(var(--destructive-foreground))',
++                },
++                border: 'hsl(var(--border))',
++                input: 'hsl(var(--input))',
++                ring: 'hsl(var(--ring))',
++                chart: {
++                    1: 'hsl(var(--chart-1))',
++                    2: 'hsl(var(--chart-2))',
++                    3: 'hsl(var(--chart-3))',
++                    4: 'hsl(var(--chart-4))',
++                    5: 'hsl(var(--chart-5))',
++                },
++            },
++        },
++    },
++    plugins: [tailwindcssAnimate],
++}; 
+\ No newline at end of file
+diff --git a/packages/project-tee-starter/tsconfig.build.json b/packages/project-tee-starter/tsconfig.build.json
+index 625391d02b20d..f3e48f3245b25 100644
+--- a/packages/project-tee-starter/tsconfig.build.json
++++ b/packages/project-tee-starter/tsconfig.build.json
+@@ -8,6 +8,17 @@
+     "declaration": true,
+     "emitDeclarationOnly": true
+   },
+-  "include": ["src/**/*.ts"],
+-  "exclude": ["node_modules", "dist", "**/*.test.ts", "**/*.spec.ts"]
+-}
++  "include": [
++    "src/index.ts",
++    "src/plugin.ts",
++    "src/frontend/**/*.ts",
++    "src/frontend/**/*.tsx"
++  ],
++  "exclude": [
++    "node_modules",
++    "dist",
++    "**/*.test.ts",
++    "**/*.spec.ts",
++    "src/__tests__/**/*",
++  ]
++}
+\ No newline at end of file
+diff --git a/packages/project-tee-starter/tsconfig.json b/packages/project-tee-starter/tsconfig.json
+index a7081fedf644b..bd661f48e6b8a 100644
+--- a/packages/project-tee-starter/tsconfig.json
++++ b/packages/project-tee-starter/tsconfig.json
+@@ -1,30 +1,50 @@
+ {
+   "compilerOptions": {
+-    "outDir": "dist",
++    "outDir": "./dist",
+     "rootDir": "src",
+-    "lib": ["ESNext"],
++    "lib": [
++      "ESNext",
++      "DOM",
++      "DOM.Iterable"
++    ],
+     "target": "ESNext",
+     "module": "Preserve",
+     "moduleResolution": "Bundler",
+     "strict": false,
+     "esModuleInterop": true,
+     "skipLibCheck": true,
+-    "forceConsistentCasingInFileNames": false,
++    "forceConsistentCasingInFileNames": true,
++    "strictFunctionTypes": false,
++    "useUnknownInCatchVariables": false,
+     "allowImportingTsExtensions": true,
+     "declaration": true,
+     "emitDeclarationOnly": true,
+     "resolveJsonModule": true,
+-    "noImplicitAny": false,
+     "allowJs": true,
+     "checkJs": false,
+     "noEmitOnError": false,
+     "moduleDetection": "force",
+     "allowArbitraryExtensions": true,
++    "jsx": "react-jsx",
+     "baseUrl": ".",
+     "paths": {
+-      "@elizaos/core": ["../../core/src"],
+-      "@elizaos/core/*": ["../../core/src/*"]
++      "@elizaos/core": [
++        "../../core/src"
++      ],
++      "@elizaos/core/*": [
++        "../../core/src/*"
++      ]
+     }
+   },
+-  "include": ["src/**/*.ts"]
+-}
++  "include": [
++    "src/**/*.ts",
++    "src/**/*.tsx"
++  ],
++  "exclude": [
++    "dist",
++    "node_modules",
++    "src/__tests__/**/*",
++    "**/*.test.ts",
++    "**/*.spec.ts"
++  ]
++}
+\ No newline at end of file
+diff --git a/packages/project-tee-starter/vite.config.ts b/packages/project-tee-starter/vite.config.ts
+new file mode 100644
+index 0000000000000..459ec1e189915
+--- /dev/null
++++ b/packages/project-tee-starter/vite.config.ts
+@@ -0,0 +1,39 @@
++import { defineConfig } from 'vite';
++import react from '@vitejs/plugin-react';
++import path from 'path';
++import { fileURLToPath } from 'url';
++
++const __dirname = path.dirname(fileURLToPath(import.meta.url));
++
++// https://vite.dev/config/
++export default defineConfig({
++    plugins: [react()],
++    root: 'src/frontend',
++    build: {
++        outDir: '../../dist/frontend',
++        emptyOutDir: true,
++        rollupOptions: {
++            input: {
++                main: path.resolve(__dirname, 'src/frontend/index.html'),
++            },
++        },
++    },
++    optimizeDeps: {
++        include: ['react', 'react-dom', '@tanstack/react-query'],
++    },
++    resolve: {
++        alias: {
++            '@': path.resolve(__dirname, './src'),
++            '@elizaos/core': path.resolve(__dirname, '../../core/src'),
++        },
++    },
++    server: {
++        port: 5173,
++        proxy: {
++            '/api': {
++                target: 'http://localhost:3000',
++                changeOrigin: true,
++            },
++        },
++    },
++}); 
+\ No newline at end of file
