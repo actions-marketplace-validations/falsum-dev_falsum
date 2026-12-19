@@ -26,7 +26,7 @@ test('HEAD suite is green on 200, replay requires the original 403 and cleans th
 test('compatible fix restores deleted tests and removes HEAD-only tests in isolation', async (t) => {
   const repo = canary(t);
   repo.commit({
-    'status.js': 'export const status = () => 400 + 3;',
+    'status.js': "export const status = role => role === 'admin' ? 200 : 403;",
     'status.test.js': null,
     'new.test.js': 'throw new Error("should not be replayed");',
   });

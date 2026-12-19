@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { grammars } from '../../../scripts/grammars.ts';
+import { grammars } from '../../cli/src/grammars.ts';
 import { analyze } from '../src/index.ts';
 
 const languages = await grammars();
@@ -89,6 +89,7 @@ test('skip variants and dynamic Playwright guard', () => {
   ]);
 });
 test('identity vs contradiction and zeros, type imports, source greps', () => {
+  assert.deepEqual(rules({}, { [file]: '// 🚀 — пустой файл' }), ['FALSUM_ZERO_SUT_IMPORT']);
   for (const s of ['expect(true).toBe(true)', 'expect(x).toEqual(x)', 'assert.strictEqual(0,0)']) {
     assert.deepEqual(rules({}, { [file]: suite(s) }), ['FALSUM_TAUTOLOGY']);
   }
@@ -111,6 +112,17 @@ test('identity vs contradiction and zeros, type imports, source greps', () => {
           "import type {X} from './x'; import fs from 'node:fs'; test('x',()=>expect(fs.readFileSync('x')).toContain('x'))",
       },
     ),
+    ['FALSUM_ZERO_SUT_IMPORT'],
+  );
+});
+test('Node CLI launches execute the local module, reading its source does not', () => {
+  const setup =
+    "import { spawnSync } from 'node:child_process'; const path = fileURLToPath(new URL('./bin.ts', import.meta.url));\n";
+  const run =
+    setup + "test('🚀 — запуск',()=>assert.equal(spawnSync(process.execPath,[path]).status,0))";
+  assert.deepEqual(rules({}, { [file]: run }), []);
+  assert.deepEqual(
+    rules({}, { [file]: setup + "test('src',()=>expect(readFileSync(path)).toContain('hello'))" }),
     ['FALSUM_ZERO_SUT_IMPORT'],
   );
 });
@@ -227,12 +239,12 @@ test('early return, empty tables and unchanged helpers cannot hide lost checks',
     ),
   );
   const helper = { 'src/helpers.ts': 'export function verify(x:number){expect(x).toBe(1)}' };
-  const using = (body: string) =>
+  const withHelper = (body: string) =>
     "import {verify} from './helpers';" + suite('verify(run());' + body);
   assert.ok(
     rules(
-      { ...helper, [file]: using('expect(run()).toBe(42)') },
-      { ...helper, [file]: using('') },
+      { ...helper, [file]: withHelper('expect(run()).toBe(42)') },
+      { ...helper, [file]: withHelper('') },
     ).includes('FALSUM_ASSERTION_DELETED'),
   );
 });

@@ -1,0 +1,19 @@
+{
+  "name": "@falsum/cli",
+  "version": "0.1.0-alpha.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "falsum": "src/bin.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@falsum/core": "0.1.0-alpha.0",
+    "@falsum/replay": "0.1.0-alpha.0",
+    "@vscode/tree-sitter-wasm": "^0.3.1",
+    "web-tree-sitter": "~0.25.10",
+    "smol-toml": "^1.9.1"
+  }
+}

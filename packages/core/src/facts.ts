@@ -13,7 +13,7 @@ import {
   type Unit,
 } from './ast.ts';
 import { assertion, inside, silentCatch, type Assertion } from './assertions.ts';
-import { classify } from './diff.ts';
+import { classify, isSource } from './diff.ts';
 import type { Finding, RuleId } from './receipt.ts';
 
 export interface Case {
@@ -59,6 +59,43 @@ function runtimeImports(root: Node) {
 
 export function helperImports(root: Node, path: string): string[] {
   return [...runtimeImports(root).keys()].flatMap((spec) => resolveLocal(path, spec) ?? []);
+}
+
+function executesLocalModule(
+  root: Node,
+  path: string,
+  calls: Node[],
+  imports: ReturnType<typeof runtimeImports>,
+) {
+  const names = imports.get('node:child_process') ?? imports.get('child_process');
+  if (!names) return false;
+  for (const call of calls) {
+    const method = names.get(field(call, 'function')?.text ?? '');
+    if (!method || !['spawn', 'spawnSync', 'execFile', 'execFileSync'].includes(method)) continue;
+    const [executable, argv] = args(call);
+    if (!['process.execPath', 'node'].includes(literal(executable)) || argv?.type !== 'array')
+      continue;
+    let script = argv.firstNamedChild;
+    if (script?.type === 'identifier') {
+      const name = script.text;
+      const decl = descendants(root, 'variable_declarator').find(
+        (n) => n.startIndex < call.startIndex && field(n, 'name')?.text === name,
+      );
+      script = (decl && field(decl, 'value')) || null;
+    }
+    if (script?.type === 'call_expression' && field(script, 'function')?.text === 'fileURLToPath')
+      script = args(script)[0] ?? null;
+    if (
+      script?.type === 'new_expression' &&
+      field(script, 'constructor')?.text === 'URL' &&
+      args(script)[1]?.text === 'import.meta.url'
+    )
+      script = args(script)[0] ?? null;
+    if (script?.type !== 'string') continue;
+    const key = resolveLocal(path, literal(script));
+    if (key && isSource(literal(script)) && classify(key + '.ts') === 'prod') return true;
+  }
+  return false;
 }
 
 function functions(root: Node) {
@@ -267,7 +304,19 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
       const external = calls.some((c) =>
         ['page.goto', 'browser.url', 'Bun.serve'].includes(chain(c).join('.')),
       );
-      if (u.added && u.complete && !sut && !external && (cases.length || outer.checks.length)) {
+      const testFile = u.path
+        .split('/')
+        .at(-1)!
+        .split('.')
+        .some((s) => ['test', 'spec', 'servertest'].includes(s));
+      if (
+        u.added &&
+        u.complete &&
+        !sut &&
+        !external &&
+        (testFile || cases.length || outer.checks.length) &&
+        !executesLocalModule(root, u.path, calls, imports)
+      ) {
         findings.push(
           finding(u, root, 'FALSUM_ZERO_SUT_IMPORT', 'New test imports no project implementation'),
         );

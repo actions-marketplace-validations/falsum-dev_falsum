@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { inspect } from '../packages/core/src/index.ts';
 import { fragments } from './fragments.ts';
-import { grammars } from './grammars.ts';
+import { grammars } from '../packages/cli/src/grammars.ts';
 import manifest from '../corpus/engine1-diffs/manifest.json' with { type: 'json' };
 
 const languages = await grammars();
@@ -46,7 +46,8 @@ for (const fixture of manifest.fixtures) {
       console.log('FP', fixture.id);
     }
     const missing = fixture.expectedRules.filter((r) => !ids.has(r));
-    const extra = [...ids].filter((r) => !new Set<string>(fixture.expectedRules).has(r));
+    const expected = new Set<string>(fixture.expectedRules);
+    const extra = [...ids].filter((r) => !expected.has(r));
     if (missing.length || extra.length) {
       console.log('Rule mismatch', fixture.id, { missing, extra });
       for (const f of findings.filter((f) => extra.includes(f.ruleId)).slice(0, 6))

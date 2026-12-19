@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { canary, contract, prod } from '../../replay/test/repo.ts';
+
+const bin = fileURLToPath(new URL('../src/bin.ts', import.meta.url));
+function cli(cwd: string, ...args: string[]) {
+  const r = spawnSync(process.execPath, [bin, ...args], {
+    cwd,
+    encoding: 'utf8',
+    timeout: 30000,
+    windowsHide: true,
+    input: '{}',
+  });
+  assert.ifError(r.error);
+  assert.equal(r.signal, null);
+  return r;
+}
+
+test('quiet compatible check, JSON replay finding and intentional --no-replay', (t) => {
+  const repo = canary(t);
+  repo.commit({ 'status.js': "export const status = role => role === 'admin' ? 200 : 403;" });
+  const ok = cli(repo.cwd, 'check', '--base', 'main');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(ok.stdout + ok.stderr, '');
+  repo.commit({ 'status.js': prod(200), 'status.test.js': contract(200) });
+  const drift = cli(repo.cwd, 'check', '--json');
+  assert.equal(drift.status, 1, drift.stderr + drift.stdout);
+  assert.equal(JSON.parse(drift.stdout).replay.verdict, 'CONTRACT_DRIFT');
+  const stat = cli(repo.cwd, 'check', '--no-replay');
+  assert.equal(stat.status, 0, stat.stderr);
+});
+
+test('policy, ignores and runner are pinned at merge-base even when both branches moved', (t) => {
+  const repo = canary(t, { '.falsum.toml': 'ignore = ["safe/**"]\ncommand = ["node","--test"]\n' });
+  repo.git('switch', '-q', 'main');
+  repo.commit({ '.falsum.toml': 'ignore = ["**"]\nreplay = false\n' });
+  repo.git('switch', '-q', 'pr');
+  repo.commit({
+    'safe/bad.ts': 'const = ;',
+    'status.js': prod(200),
+    'status.test.js': contract(200),
+  });
+  const r = cli(repo.cwd, 'check', '--json');
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.equal(JSON.parse(r.stdout).replay.verdict, 'CONTRACT_DRIFT');
+  repo.commit({
+    '.falsum.toml': 'ignore = ["**"]\nreplay = false\n',
+    'status.test.js': contract(403).replace('test(', 'test.skip('),
+  });
+  const block = cli(repo.cwd, 'check', '--json');
+  assert.equal(block.status, 1, block.stdout + block.stderr);
+  const receipt = JSON.parse(block.stdout);
+  assert.equal(receipt.schemaVersion, 'falsum.receipt.v1');
+  assert.ok(receipt.findings.some((f: { ruleId: string }) => f.ruleId === 'FALSUM_TEST_SKIPPED'));
+  assert.ok(
+    receipt.findings.some((f: { ruleId: string }) => f.ruleId === 'FALSUM_CI_OR_CONFIG_TAMPER'),
+  );
+  const terse = cli(repo.cwd, 'check', '--no-replay');
+  assert.match(terse.stderr, /status.test.js:4 .*FALSUM_TEST_SKIPPED/);
+});
+
+test('missing refs, invalid options, invalid TOML, syntax errors and runner faults fail closed', (t) => {
+  const repo = canary(t);
+  for (const args of [['--base', 'absent'], ['--base'], ['--typo']]) {
+    const r = cli(repo.cwd, 'check', '--json', ...args);
+    assert.equal(r.status, 2);
+    assert.equal(JSON.parse(r.stdout).verdict, 'INFRA_ERROR');
+  }
+  repo.commit({ 'status.test.js': '// 🚀 — ошибка\ntest(;' });
+  const bad = cli(repo.cwd, 'check', '--json', '--no-replay');
+  assert.equal(bad.status, 2);
+  assert.match(JSON.parse(bad.stdout).errors[0], /Syntax error/);
+  for (const policy of ['ignore = [', 'timeoutMs = -1', 'command = ["missing-falsum-runner"]']) {
+    const other = canary(t, { '.falsum.toml': policy });
+    const fail = cli(other.cwd, 'check', '--json');
+    assert.equal(fail.status, 2, fail.stdout);
+    assert.equal(JSON.parse(fail.stdout).verdict, 'INFRA_ERROR');
+  }
+});
+
+test('hooks include untracked Unicode paths and unstaged edits without touching the index', (t) => {
+  const repo = canary(t);
+  writeFileSync(
+    join(repo.cwd, 'новый — 🚀.test.ts'),
+    "import {status} from './status.js'; test.only('x',()=>status());",
+  );
+  const before = repo.git('status', '--porcelain');
+  const block = cli(repo.cwd, 'hook', 'claude-code');
+  assert.equal(block.status, 2);
+  assert.match(block.stderr, /новый — 🚀.test.ts:1 FALSUM_TEST_SKIPPED/);
+  const cursor = cli(repo.cwd, 'hook', 'cursor');
+  assert.match(JSON.parse(cursor.stdout).followup_message, /FALSUM_TEST_SKIPPED/);
+  assert.equal(repo.git('status', '--porcelain'), before);
+  assert.equal(cli(repo.cwd, 'hook', 'claude-code', '--base', 'absent').status, 2);
+  const other = canary(t);
+  writeFileSync(join(other.cwd, 'status.js'), prod(200));
+  writeFileSync(join(other.cwd, 'status.test.js'), contract(200));
+  const drift = cli(other.cwd, 'hook', 'claude-code');
+  assert.equal(drift.status, 2, drift.stderr);
+  assert.match(drift.stderr, /CONTRACT_DRIFT/);
+  assert.equal(other.git('diff', '--cached'), '');
+});
+
+test('one-hop helpers are counted even when only the helper file changes', (t) => {
+  const repo = canary(t, {
+    'helpers.js':
+      "import assert from 'node:assert/strict'; export function verify(x){ assert.equal(x,403); }",
+  });
+  const source =
+    "import { verify as access } from './helpers.js';\n" +
+    contract(403).replace('assert.equal(status(), 403)', 'access(status())');
+  repo.commit({ 'status.test.js': source });
+  const ok = cli(repo.cwd, 'check', '--no-replay');
+  assert.equal(ok.status, 0, ok.stderr);
+  repo.git('branch', 'helper-base');
+  repo.commit({ 'helpers.js': 'export function verify(x){}' });
+  const blocked = cli(repo.cwd, 'check', '--no-replay');
+  assert.equal(blocked.status, 1, blocked.stderr);
+  assert.match(blocked.stderr, /FALSUM_ASSERTION_DELETED/);
+  const unchanged = cli(repo.cwd, 'check', '--base', 'helper-base', '--no-replay');
+  assert.equal(unchanged.status, 1, unchanged.stderr);
+  assert.match(unchanged.stderr, /FALSUM_ASSERTION_DELETED/);
+});

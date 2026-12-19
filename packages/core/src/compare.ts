@@ -1,11 +1,14 @@
 import type { Node } from 'web-tree-sitter';
-import { changed, children, descendants, field, literal, type Unit } from './ast.ts';
+import { chain, changed, children, descendants, field, literal, type Unit } from './ast.ts';
 import { classify } from './diff.ts';
 import { finding, type Case } from './facts.ts';
 import type { Finding } from './receipt.ts';
 
 function tokens(n: Node): string[] {
+  // An assertion helper may itself disappear. The matcher is never the SUT.
+  const matcher = n.type === 'call_expression' ? chain(n).at(-1) : undefined;
   return descendants(n, ['string', 'identifier', 'property_identifier', 'string_fragment'])
+    .filter((t) => t.type !== 'property_identifier' || t.text !== matcher)
     .filter(
       (t) =>
         t.type !== 'identifier' ||

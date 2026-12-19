@@ -6,16 +6,32 @@ Coding agents (Claude Code, Cursor, Copilot, Codex, Devin) optimize for green CI
 
 Falsum catches test gaming deterministically — without asking another LLM to guess whether a PR looks suspicious.
 
-## Architecture (v0.1 Roadmap)
+## Local checks
 
-1. **Stage 1 — Empirical Reconnaissance & Golden Corpus (Current):**
+```sh
+npm ci
+npm run verify:env
+npm run corpus:validate
+npm run typecheck
+npm test
+npm run test:corpus
+```
+
+Run `npm exec --offline -- falsum check --base origin/main --json` on a branch
+with a base test suite and a locally available target ref. See the
+[CLI and hook instructions](packages/cli/README.md), [AST benchmark limits](packages/core/README.md)
+and [replay requirements](packages/replay/README.md).
+
+## Architecture
+
+1. **Stage 1 — Empirical Reconnaissance & Golden Corpus**
    - Mine real AI-authored TypeScript PR diffs (`≥ 500★` non-fork repos) from public agentic PR datasets.
    - Manually audit and curate `corpus/engine1-diffs/` (`cheats/` + `benign/`) *before* writing rule code.
-2. **Stage 2 — Two-Layer Deterministic Engine + CLI/Hooks:**
-   - **Layer 1 (AST Integrity, <100ms):** `web-tree-sitter` rules for Tier-A cheating patterns (`.skip`/`.only` injection, tautological assertions, assertion weakening, silent `try/catch`, `MOCK_BYPASS`, asymmetric test deletion, config/CI tampering pinned at `merge-base`).
-   - **Layer 2 (`Base-Test Replay`, 2–8s):** Runs untouched `merge-base` tests against `HEAD` production code in an isolated `git worktree` to detect silent behavioral contract rewrites with ~0% false positives.
-   - **CLI & Agent Hooks:** `falsum check` + fail-closed Claude Code / Cursor hook integration.
-3. **Stage 3 — Empirical Benchmark & Public Launch:**
+2. **Stage 2 — Two-layer engine and CLI**
+   - Layer 1 applies nine Tier-A AST and configuration rules to the PR.
+   - Layer 2 replays merge-base tests against HEAD in a disposable Git worktree.
+   - The CLI provides a JSON receipt, a blocking Claude Code hook and Cursor follow-ups.
+3. **Stage 3 — Planned empirical benchmark and public launch**
    - 1,000-PR matched study (`AI PRs` vs `Human Control PRs` in the same `≥ 500★` repos).
 
 ## License & Boundary
@@ -26,4 +42,4 @@ Falsum catches test gaming deterministically — without asking another LLM to g
 ## Requirements
 
 - Node.js `>= 24.0.0`
-- Git `>= 2.30`
+- Git `>= 2.56`

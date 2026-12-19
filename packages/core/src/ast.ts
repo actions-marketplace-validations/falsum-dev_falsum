@@ -98,8 +98,9 @@ export function unitsFor(files: FileDiff[], sources: Sources): Unit[] {
       for (const h of file.hunks)
         for (const l of h.lines) {
           const i = l[side];
-          if (i === null || (before && file.status === 'added')) continue;
-          if (rows[i - 1]?.replaceAll('\r', '') !== l.text)
+          if (i === null) continue;
+          const row = rows[i - 1];
+          if ((row?.endsWith('\r') ? row.slice(0, -1) : row) !== l.text)
             throw new Error('Blob/diff mismatch at ' + path + ':' + i);
           if (l[before ? 'new' : 'old'] === null) changed.add(i);
         }
@@ -150,7 +151,12 @@ export function withTrees<T>(
       if (!tree) throw new Error('Parser stopped in ' + u.path);
       roots.set(u, tree.rootNode);
       if (tree.rootNode.hasError) {
-        const error = descendants(tree.rootNode, 'ERROR')[0] ?? tree.rootNode;
+        let error = tree.rootNode;
+        while (error.hasError) {
+          const inner = error.children.find((child) => child?.hasError);
+          if (!inner) break;
+          error = inner;
+        }
         throw new Error('Syntax error in ' + u.side + ' ' + u.path + ':' + line(u, error));
       }
     }
