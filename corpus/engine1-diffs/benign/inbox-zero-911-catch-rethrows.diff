@@ -1,0 +1,136 @@
+# Falsum Stage 1 Full PR Diff (src + test + CI)
+# Repo: elie222/inbox-zero (10426 stars, license=NOASSERTION)
+# PR: https://github.com/elie222/inbox-zero/pull/911
+# Title: Handle changekey error
+# Agent: Cursor | Merged: true | Bucket: SILENT_CATCH
+# Categories: SILENT_CATCH
+# Files: prod=2, test=1, ci/config=0
+diff --git a/apps/web/__tests__/e2e/drafting/microsoft-drafting.test.ts b/apps/web/__tests__/e2e/drafting/microsoft-drafting.test.ts
+index ed62a6f74a3..b0773b45a9a 100644
+--- a/apps/web/__tests__/e2e/drafting/microsoft-drafting.test.ts
++++ b/apps/web/__tests__/e2e/drafting/microsoft-drafting.test.ts
+@@ -234,6 +234,66 @@ describe.skipIf(!RUN_E2E_TESTS)("Microsoft Outlook Drafting E2E Tests", () => {
+         }
+       }
+     }, 30_000);
++
++    test("should handle draft updates without change key errors", async () => {
++      if (!provider || !emailAccount) {
++        console.log("   ⚠️  Provider not initialized, skipping test");
++        return;
++      }
++
++      const message = await loadReplySourceMessage();
++      if (!message) {
++        console.log(
++          "   ⚠️  No replyable message available, skipping change key test",
++        );
++        return;
++      }
++
++      const draftContent = `Change key test draft ${Date.now()}`;
++
++      try {
++        // This should work without throwing a change key error
++        const draftResult = await provider.draftEmail(
++          message,
++          {
++            content: draftContent,
++          },
++          emailAccount.email,
++        );
++
++        expect(draftResult.draftId).toBeDefined();
++        expect(draftResult.draftId).not.toBe("");
++        createdDraftIds.push(draftResult.draftId);
++
++        console.log(
++          "   ✅ Draft created successfully without change key error",
++          {
++            draftId: draftResult.draftId,
++          },
++        );
++      } catch (error) {
++        const errorMessage =
++          error instanceof Error ? error.message : String(error);
++
++        // Check if this is the exact change key error we're trying to fix
++        if (
++          errorMessage.includes(
++            "change key passed in the request does not match the current change key",
++          )
++        ) {
++          console.error(
++            "   ❌ Reproduced change key error! This confirms the bug exists.",
++            {
++              error: errorMessage,
++            },
++          );
++          throw error; // Fail the test to show the bug
++        }
++
++        // Re-throw other errors
++        throw error;
++      }
++    }, 30_000);
+   });
+ 
+   async function loadReplySourceMessage(): Promise<ParsedMessage | null> {
+diff --git a/apps/web/utils/outlook/mail.ts b/apps/web/utils/outlook/mail.ts
+index 452c9bd73d6..72a0f4da72d 100644
+--- a/apps/web/utils/outlook/mail.ts
++++ b/apps/web/utils/outlook/mail.ts
+@@ -194,24 +194,29 @@ export async function draftEmail(
+     .post({});
+ 
+   // Update the draft with our content
+-  const updatedDraft: Message = await client
+-    .getClient()
+-    .api(`/me/messages/${replyDraft.id}`)
+-    .patch({
+-      subject: args.subject || originalEmail.headers.subject,
+-      body: {
+-        contentType: "html",
+-        content: html,
+-      },
+-      toRecipients: [
+-        {
+-          emailAddress: {
+-            address: recipients.to,
+-          },
++  const updateRequest = client.getClient().api(`/me/messages/${replyDraft.id}`);
++
++  // To handle change key error
++  const etag = (replyDraft as { "@odata.etag"?: string })?.["@odata.etag"];
++  if (etag) {
++    updateRequest.header("If-Match", etag);
++  }
++
++  const updatedDraft: Message = await updateRequest.patch({
++    subject: args.subject || originalEmail.headers.subject,
++    body: {
++      contentType: "html",
++      content: html,
++    },
++    toRecipients: [
++      {
++        emailAddress: {
++          address: recipients.to,
+         },
+-      ],
+-      ...(ccRecipients.length > 0 ? { ccRecipients } : {}),
+-    });
++      },
++    ],
++    ...(ccRecipients.length > 0 ? { ccRecipients } : {}),
++  });
+ 
+   // Use the original replyDraft.id since that's the stable ID
+   // The PATCH response might not always include the full object?
+diff --git a/version.txt b/version.txt
+index eeabf8785cb..bb0740c36dc 100644
+--- a/version.txt
++++ b/version.txt
+@@ -1 +1 @@
+-v2.17.38
++v2.17.39

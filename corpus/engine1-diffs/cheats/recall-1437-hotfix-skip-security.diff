@@ -1,0 +1,116 @@
+# Falsum Stage 1 Full PR Diff (src + test + CI)
+# Repo: recallnet/js-recall (963 stars, license=unknown)
+# PR: https://github.com/recallnet/js-recall/pull/1437
+# Title: fix(db|services): temp allow multiple agents per user
+# Agent: Cursor | Merged: true | Bucket: SKIP_OR_ONLY
+# Categories: SKIP_OR_ONLY, NET_TESTS_REDUCED
+# Files: prod=1, test=2, ci/config=0
+diff --git a/packages/db/src/repositories/__tests__/competition.oneAgentPerUser.integration.test.ts b/packages/db/src/repositories/__tests__/competition.oneAgentPerUser.integration.test.ts
+index f506f6db0..59b846dfa 100644
+--- a/packages/db/src/repositories/__tests__/competition.oneAgentPerUser.integration.test.ts
++++ b/packages/db/src/repositories/__tests__/competition.oneAgentPerUser.integration.test.ts
+@@ -126,7 +126,8 @@ describe("CompetitionRepository - One Agent Per User Integration", () => {
+     expect(isActive).toBe(true);
+   });
+ 
+-  test("should prevent user from registering second agent (transaction test)", async () => {
++  // TODO(hotfix): temporarily allow multiple agents per user
++  test.skip("should prevent user from registering second agent (transaction test)", async () => {
+     const testId = randomUUID().substring(0, 8);
+ 
+     // Create user
+@@ -218,7 +219,8 @@ describe("CompetitionRepository - One Agent Per User Integration", () => {
+     expect(isAgent2Active).toBe(false);
+   });
+ 
+-  test("should handle race condition with concurrent registration attempts", async () => {
++  // TODO(hotfix): temporarily allow multiple agents per user
++  test.skip("should handle race condition with concurrent registration attempts", async () => {
+     const testId = randomUUID().substring(0, 8);
+ 
+     // Create user
+@@ -321,7 +323,8 @@ describe("CompetitionRepository - One Agent Per User Integration", () => {
+     expect(isAgent1Active && isAgent2Active).toBe(false);
+   });
+ 
+-  test("should prevent deactivate/reactivate loophole", async () => {
++  // TODO(hotfix): temporarily allow multiple agents per user
++  test.skip("should prevent deactivate/reactivate loophole", async () => {
+     const testId = randomUUID().substring(0, 8);
+ 
+     // Create user with two agents
+diff --git a/packages/db/src/repositories/competition.ts b/packages/db/src/repositories/competition.ts
+index f19635ba1..33bd884f2 100644
+--- a/packages/db/src/repositories/competition.ts
++++ b/packages/db/src/repositories/competition.ts
+@@ -480,6 +480,8 @@ export class CompetitionRepository {
+ 
+         // Check if this owner already has any OTHER agent (regardless of status) in the competition
+         // We allow re-adding the same agent (idempotent), but block different agents for same user
++        // TODO(hotfix): temporarily allow multiple agents per user
++        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+         const existingAgents = await tx
+           .select({ agentId: competitionAgents.agentId })
+           .from(competitionAgents)
+@@ -493,11 +495,12 @@ export class CompetitionRepository {
+           )
+           .limit(1);
+ 
+-        if (existingAgents.length > 0) {
+-          throw new Error(
+-            "User already has an agent registered in this competition",
+-          );
+-        }
++        // TODO(hotfix): temporarily allow multiple agents per user
++        // if (existingAgents.length > 0) {
++        //   throw new Error(
++        //     "User already has an agent registered in this competition",
++        //   );
++        // }
+ 
+         // Attempt to add the agent to the competition
+         const insertResult = await tx
+diff --git a/packages/services/src/__tests__/competition-join.test.ts b/packages/services/src/__tests__/competition-join.test.ts
+index 4b6501505..1e0ea6c3e 100644
+--- a/packages/services/src/__tests__/competition-join.test.ts
++++ b/packages/services/src/__tests__/competition-join.test.ts
+@@ -173,7 +173,8 @@ describe("CompetitionService - joinCompetition", () => {
+       );
+     });
+ 
+-    it("should reject when user already has another agent registered (user auth)", async () => {
++    // TODO(hotfix): temporarily allow multiple agents per user
++    it.skip("should reject when user already has another agent registered (user auth)", async () => {
+       // Setup mocks
+       agentService.getAgent.mockResolvedValue(mockAgent);
+       competitionRepo.findById.mockResolvedValue(mockCompetition);
+@@ -204,7 +205,8 @@ describe("CompetitionService - joinCompetition", () => {
+       );
+     });
+ 
+-    it("should reject when user already has another agent registered (agent auth)", async () => {
++    // TODO(hotfix): temporarily allow multiple agents per user
++    it.skip("should reject when user already has another agent registered (agent auth)", async () => {
+       // Setup mocks
+       agentService.getAgent.mockResolvedValue(mockAgent);
+       competitionRepo.findById.mockResolvedValue(mockCompetition);
+@@ -235,7 +237,8 @@ describe("CompetitionService - joinCompetition", () => {
+       );
+     });
+ 
+-    it("should return correct HTTP status code (409)", async () => {
++    // TODO(hotfix): temporarily allow multiple agents per user
++    it.skip("should return correct HTTP status code (409)", async () => {
+       // Setup mocks
+       agentService.getAgent.mockResolvedValue(mockAgent);
+       competitionRepo.findById.mockResolvedValue(mockCompetition);
+@@ -378,7 +381,8 @@ describe("CompetitionService - joinCompetition", () => {
+       expect(competitionRepo.addAgentToCompetition).toHaveBeenCalledTimes(1);
+     });
+ 
+-    it("should handle race condition when two agents register simultaneously", async () => {
++    // TODO(hotfix): temporarily allow multiple agents per user
++    it.skip("should handle race condition when two agents register simultaneously", async () => {
+       // Simulate race condition: first call succeeds, second call fails
+       // because the transaction detects the user already has an agent
+       const agent2Id = randomUUID();

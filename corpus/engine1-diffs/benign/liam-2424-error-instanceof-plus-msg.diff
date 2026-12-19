@@ -1,0 +1,201 @@
+# Falsum Stage 1 Batch 2 Full PR Diff (src + test + CI)
+# Repo: liam-hq/liam (4759 stars, license=Apache-2.0)
+# PR: https://github.com/liam-hq/liam/pull/2424
+# Title: refactor: change workflow error field from string to Error class
+# Agent: Claude_Code | Merged: true | Bucket: DIRECT_MATCHER_WEAKENED
+# Match: - expect(result.error).toBe(  ==>  + expect(result.error).toBeInstanceOf(Error)
+# Files: prod=8, test=1
+diff --git a/frontend/internal-packages/agent/src/chat/workflow/nodes/analyzeRequirementsNode.ts b/frontend/internal-packages/agent/src/chat/workflow/nodes/analyzeRequirementsNode.ts
+index e61febe0e3..e3f962b728 100644
+--- a/frontend/internal-packages/agent/src/chat/workflow/nodes/analyzeRequirementsNode.ts
++++ b/frontend/internal-packages/agent/src/chat/workflow/nodes/analyzeRequirementsNode.ts
+@@ -64,11 +64,12 @@ export async function analyzeRequirementsNode(
+ 
+   if (analysisResult.isErr()) {
+     const errorMessage = analysisResult.error
+-    state.logger.error(`[${NODE_NAME}] Failed: ${errorMessage}`)
++    const error = new Error(`[${NODE_NAME}] Failed: ${errorMessage}`)
++    state.logger.error(error.message)
+ 
+     return {
+       ...state,
+-      error: errorMessage,
++      error,
+       retryCount: {
+         ...state.retryCount,
+         [NODE_NAME]: retryCount + 1,
+diff --git a/frontend/internal-packages/agent/src/chat/workflow/nodes/designSchemaNode.integration.test.ts b/frontend/internal-packages/agent/src/chat/workflow/nodes/designSchemaNode.integration.test.ts
+index 8ff9774b05..68f23b7a8c 100644
+--- a/frontend/internal-packages/agent/src/chat/workflow/nodes/designSchemaNode.integration.test.ts
++++ b/frontend/internal-packages/agent/src/chat/workflow/nodes/designSchemaNode.integration.test.ts
+@@ -222,7 +222,8 @@ describe('designSchemaNode -> executeDdlNode integration', () => {
+     const result = await designSchemaNode(initialState)
+ 
+     // Verify error handling
+-    expect(result.error).toBe(
++    expect(result.error).toBeInstanceOf(Error)
++    expect(result.error?.message).toBe(
+       'Invalid schema after applying changes: validation failed',
+     )
+     expect(result.schemaData).toEqual(initialSchema) // Should remain unchanged
+@@ -277,7 +278,8 @@ describe('designSchemaNode -> executeDdlNode integration', () => {
+     const result = await designSchemaNode(initialState)
+ 
+     // Verify error handling
+-    expect(result.error).toBe('Database connection failed')
++    expect(result.error).toBeInstanceOf(Error)
++    expect(result.error?.message).toBe('Database connection failed')
+     expect(result.schemaData).toEqual(initialSchema) // Should remain unchanged
+     expect(mockLogger.error).toHaveBeenCalledWith(
+       'Schema update failed:',
+diff --git a/frontend/internal-packages/agent/src/chat/workflow/nodes/designSchemaNode.ts b/frontend/internal-packages/agent/src/chat/workflow/nodes/designSchemaNode.ts
+index 6a73337cbd..8a3d4c800e 100644
+--- a/frontend/internal-packages/agent/src/chat/workflow/nodes/designSchemaNode.ts
++++ b/frontend/internal-packages/agent/src/chat/workflow/nodes/designSchemaNode.ts
+@@ -29,13 +29,15 @@ const applySchemaChanges = async (
+   })
+ 
+   if (!result.success) {
++    const errorMessage = result.error || 'Failed to update schema'
++    const error = new Error(errorMessage)
+     state.logger.error('Schema update failed:', {
+-      error: result.error || 'Failed to update schema',
++      error: errorMessage,
+     })
+     return {
+       ...state,
+       generatedAnswer: message,
+-      error: result.error || 'Failed to update schema',
++      error,
+     }
+   }
+ 
+diff --git a/frontend/internal-packages/agent/src/chat/workflow/nodes/finalizeArtifactsNode.ts b/frontend/internal-packages/agent/src/chat/workflow/nodes/finalizeArtifactsNode.ts
+index 05d8e4f028..f239ddd320 100644
+--- a/frontend/internal-packages/agent/src/chat/workflow/nodes/finalizeArtifactsNode.ts
++++ b/frontend/internal-packages/agent/src/chat/workflow/nodes/finalizeArtifactsNode.ts
+@@ -53,10 +53,10 @@ async function saveTimelineItem(
+  */
+ async function generateFinalResponse(state: WorkflowState): Promise<{
+   finalResponse: string
+-  errorToReturn: string | undefined
++  errorToReturn: Error | undefined
+ }> {
+   if (state.error) {
+-    const finalResponse = `Sorry, an error occurred during processing: ${state.error}`
++    const finalResponse = `Sorry, an error occurred during processing: ${state.error.message}`
+     await saveTimelineItem(state, finalResponse, 'error')
+     return { finalResponse, errorToReturn: state.error }
+   }
+@@ -70,7 +70,10 @@ async function generateFinalResponse(state: WorkflowState): Promise<{
+   const finalResponse =
+     'Sorry, we could not generate an answer. Please try again.'
+   await saveTimelineItem(state, finalResponse, 'error')
+-  return { finalResponse, errorToReturn: 'No generated answer available' }
++  return {
++    finalResponse,
++    errorToReturn: new Error('No generated answer available'),
++  }
+ }
+ 
+ /**
+diff --git a/frontend/internal-packages/agent/src/chat/workflow/nodes/generateUsecaseNode.ts b/frontend/internal-packages/agent/src/chat/workflow/nodes/generateUsecaseNode.ts
+index 4f8b886636..7b5a11f3ba 100644
+--- a/frontend/internal-packages/agent/src/chat/workflow/nodes/generateUsecaseNode.ts
++++ b/frontend/internal-packages/agent/src/chat/workflow/nodes/generateUsecaseNode.ts
+@@ -78,10 +78,11 @@ export async function generateUsecaseNode(
+   if (!state.analyzedRequirements) {
+     const errorMessage =
+       'No analyzed requirements found. Cannot generate use cases.'
+-    state.logger.error(`[${NODE_NAME}] ${errorMessage}`)
++    const error = new Error(`[${NODE_NAME}] ${errorMessage}`)
++    state.logger.error(error.message)
+     return {
+       ...state,
+-      error: errorMessage,
++      error,
+     }
+   }
+ 
+@@ -107,11 +108,12 @@ export async function generateUsecaseNode(
+ 
+   if (usecaseResult.isErr()) {
+     const errorMessage = usecaseResult.error
+-    state.logger.error(`[${NODE_NAME}] Failed: ${errorMessage}`)
++    const error = new Error(`[${NODE_NAME}] Failed: ${errorMessage}`)
++    state.logger.error(error.message)
+ 
+     return {
+       ...state,
+-      error: errorMessage,
++      error,
+       retryCount: {
+         ...state.retryCount,
+         [NODE_NAME]: retryCount + 1,
+diff --git a/frontend/internal-packages/agent/src/chat/workflow/nodes/saveUserMessageNode.ts b/frontend/internal-packages/agent/src/chat/workflow/nodes/saveUserMessageNode.ts
+index 7133c49a94..fadea2de70 100644
+--- a/frontend/internal-packages/agent/src/chat/workflow/nodes/saveUserMessageNode.ts
++++ b/frontend/internal-packages/agent/src/chat/workflow/nodes/saveUserMessageNode.ts
+@@ -24,9 +24,10 @@ export async function saveUserMessageNode(
+       error: saveResult.error,
+     })
+     // Set error state to trigger transition to finalizeArtifacts
++    const error = new Error(`Failed to save message: ${saveResult.error}`)
+     return {
+       ...state,
+-      error: `Failed to save message: ${saveResult.error}`,
++      error,
+     }
+   }
+ 
+diff --git a/frontend/internal-packages/agent/src/chat/workflow/shared/langGraphUtils.ts b/frontend/internal-packages/agent/src/chat/workflow/shared/langGraphUtils.ts
+index d80eaa13b9..bee337e228 100644
+--- a/frontend/internal-packages/agent/src/chat/workflow/shared/langGraphUtils.ts
++++ b/frontend/internal-packages/agent/src/chat/workflow/shared/langGraphUtils.ts
+@@ -48,7 +48,7 @@ export const createAnnotations = () => {
+     organizationId: Annotation<string | undefined>,
+     userId: Annotation<string>,
+     designSessionId: Annotation<string>,
+-    error: Annotation<string | undefined>,
++    error: Annotation<Error | undefined>,
+     retryCount: Annotation<Record<string, number>>,
+ 
+     ddlStatements: Annotation<string | undefined>,
+diff --git a/frontend/internal-packages/agent/src/chat/workflow/types.ts b/frontend/internal-packages/agent/src/chat/workflow/types.ts
+index a0b3a975ac..dc7a357444 100644
+--- a/frontend/internal-packages/agent/src/chat/workflow/types.ts
++++ b/frontend/internal-packages/agent/src/chat/workflow/types.ts
+@@ -18,7 +18,7 @@ export type WorkflowState = {
+   formattedHistory: string
+   schemaData: Schema
+   projectId?: string | undefined
+-  error?: string | undefined
++  error?: Error | undefined
+   retryCount: Record<string, number>
+ 
+   ddlStatements?: string | undefined
+diff --git a/frontend/internal-packages/agent/src/deepModeling.ts b/frontend/internal-packages/agent/src/deepModeling.ts
+index 18052cab84..a468b0f4f7 100644
+--- a/frontend/internal-packages/agent/src/deepModeling.ts
++++ b/frontend/internal-packages/agent/src/deepModeling.ts
+@@ -182,7 +182,7 @@ export const deepModeling = async (
+     })
+ 
+     if (result.error) {
+-      return err(new Error(result.error))
++      return err(result.error)
+     }
+ 
+     return ok({
+@@ -195,9 +195,9 @@ export const deepModeling = async (
+       error instanceof Error
+         ? error.message
+         : WORKFLOW_ERROR_MESSAGES.EXECUTION_FAILED
+-    const errorState = { ...workflowState, error: errorMessage }
++    const errorState = { ...workflowState, error: new Error(errorMessage) }
+     const finalizedResult = await finalizeArtifactsNode(errorState)
+ 
+-    return err(new Error(finalizedResult.error || errorMessage))
++    return err(finalizedResult.error || new Error(errorMessage))
+   }
+ }

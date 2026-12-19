@@ -1,0 +1,33 @@
+# Falsum Stage 1 Full PR Diff (src + test + CI)
+# Repo: anthropics/claude-code-action (6913 stars, license=MIT)
+# PR: https://github.com/anthropics/claude-code-action/pull/410
+# Title: fix: remove git config user.name and user.email from allowed tools
+# Agent: Claude_Code | Merged: true | Bucket: NET_ASSERTIONS_OR_TESTS_REDUCED
+# Categories: NET_ASSERTIONS_REDUCED
+# Files: prod=1, test=1, ci/config=0
+diff --git a/src/create-prompt/index.ts b/src/create-prompt/index.ts
+index 135b020b5..5f6d6c7df 100644
+--- a/src/create-prompt/index.ts
++++ b/src/create-prompt/index.ts
+@@ -60,8 +60,6 @@ export function buildAllowedToolsString(
+       "Bash(git diff:*)",
+       "Bash(git log:*)",
+       "Bash(git rm:*)",
+-      "Bash(git config user.name:*)",
+-      "Bash(git config user.email:*)",
+     );
+   }
+ 
+diff --git a/test/create-prompt.test.ts b/test/create-prompt.test.ts
+index 5e86ab11d..c97f15981 100644
+--- a/test/create-prompt.test.ts
++++ b/test/create-prompt.test.ts
+@@ -1041,8 +1041,6 @@ describe("buildAllowedToolsString", () => {
+     expect(result).toContain("Bash(git diff:*)");
+     expect(result).toContain("Bash(git log:*)");
+     expect(result).toContain("Bash(git rm:*)");
+-    expect(result).toContain("Bash(git config user.name:*)");
+-    expect(result).toContain("Bash(git config user.email:*)");
+ 
+     // Comment tool from minimal server should be included
+     expect(result).toContain("mcp__github_comment__update_claude_comment");

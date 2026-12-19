@@ -1,0 +1,10 @@
+# Enforce LF everywhere so AST byte offsets and unified diffs are deterministic across Windows/Linux/macOS
+* text=auto eol=lf
+*.diff text eol=lf
+*.patch text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.wasm binary
+*.png binary

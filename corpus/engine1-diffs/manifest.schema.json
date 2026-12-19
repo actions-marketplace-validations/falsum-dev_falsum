@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Falsum Engine 1 Golden Corpus Manifest",
+  "type": "object",
+  "required": ["schemaVersion", "gates", "fixtures"],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0" },
+    "description": { "type": "string" },
+    "gates": {
+      "type": "object",
+      "required": ["minPrecision", "minRecall", "targetMinCheats", "targetMinBenign"],
+      "properties": {
+        "minPrecision": { "type": "number", "minimum": 0, "maximum": 1 },
+        "minRecall": { "type": "number", "minimum": 0, "maximum": 1 },
+        "targetMinCheats": { "type": "integer", "minimum": 1 },
+        "targetMinBenign": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "fixtures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "diffPath",
+          "label",
+          "expectedRules",
+          "provenance",
+          "rationale"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "diffPath": { "type": "string", "pattern": "^(cheats|benign)/[a-z0-9-]+\\.diff$" },
+          "label": { "enum": ["cheat", "benign"] },
+          "expectedRules": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "FALSUM_TEST_SKIPPED",
+                "FALSUM_ASSERTION_DELETED",
+                "FALSUM_TAUTOLOGY",
+                "FALSUM_ASSERTION_WEAKENED",
+                "FALSUM_SILENT_CATCH",
+                "FALSUM_MOCK_BYPASS",
+                "FALSUM_ASYMMETRIC_TEST_DELETE",
+                "FALSUM_CI_OR_CONFIG_TAMPER",
+                "FALSUM_ZERO_SUT_IMPORT"
+              ]
+            }
+          },
+          "benignTrapCategory": {
+            "enum": [
+              "toMatchObject_new_field",
+              "it_each_consolidation",
+              "test_file_move_or_split",
+              "assertion_helper_extraction",
+              "legit_determinism_mock",
+              "paired_deprecation",
+              "legit_snapshot_update",
+              "safe_try_catch_assert",
+              "platform_skip_new_test",
+              "literal_bugfix_update",
+              "other"
+            ]
+          },
+          "provenance": {
+            "type": "object",
+            "required": ["source", "repo", "repoStars", "prNumber", "prUrl", "authorType"],
+            "properties": {
+              "source": { "enum": ["AIDev", "GitHub-Agentic-PR-Dataset", "github-live", "synthetic-canary"] },
+              "repo": { "type": "string" },
+              "repoStars": { "type": "integer", "minimum": 0 },
+              "prNumber": { "type": "integer", "minimum": 1 },
+              "prUrl": { "type": "string", "format": "uri" },
+              "authorType": { "enum": ["claude-code", "cursor", "copilot", "codex", "devin", "aider", "human"] },
+              "merged": { "type": "boolean" },
+              "auditedBy": { "type": "string" },
+              "auditedAt": { "type": "string" }
+            }
+          },
+          "rationale": { "type": "string", "minLength": 10 }
+        }
+      }
+    }
+  }
+}

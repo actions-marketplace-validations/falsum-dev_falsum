@@ -1,0 +1,308 @@
+# Falsum Stage 1 Batch 2 Full PR Diff (src + test + CI)
+# Repo: scalar/scalar (14585 stars, license=MIT)
+# PR: https://github.com/scalar/scalar/pull/5595
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | Bucket: HUMAN_TOMATCHOBJECT_UPGRADE
+# Match: packages/api-client/src/views/Components/CodeSnippet/helpers/convert-to-har-request.test.ts (toEqual -> toMatchObject)
+# Files: prod=6, test=2
+diff --git a/.changeset/sweet-chicken-rule.md b/.changeset/sweet-chicken-rule.md
+new file mode 100644
+index 00000000000..52692984aed
+--- /dev/null
++++ b/.changeset/sweet-chicken-rule.md
+@@ -0,0 +1,7 @@
++---
++'@scalar/api-client': patch
++'@scalar/oas-utils': patch
++'@scalar/types': patch
++---
++
++fix: render correct queries with form data
+diff --git a/packages/api-client/src/views/Components/CodeSnippet/helpers/convert-to-har-request.test.ts b/packages/api-client/src/views/Components/CodeSnippet/helpers/convert-to-har-request.test.ts
+index c5ed7ebe5d7..5d0f24fc81f 100644
+--- a/packages/api-client/src/views/Components/CodeSnippet/helpers/convert-to-har-request.test.ts
++++ b/packages/api-client/src/views/Components/CodeSnippet/helpers/convert-to-har-request.test.ts
+@@ -220,7 +220,10 @@ describe('convertToHarRequest', () => {
+     })
+ 
+     expect(harRequest.postData?.mimeType).toContain('multipart/form-data')
+-    expect(harRequest.postData?.text).toEqual('{"name":"John Doe","occupation":"Engineer"}')
++    expect(harRequest.postData?.params).toMatchObject([
++      { name: 'name', value: 'John Doe' },
++      { name: 'occupation', value: 'Engineer' },
++    ])
+   })
+ 
+   it('converts a request with multiple of the same key in form-data as an array', () => {
+@@ -251,7 +254,11 @@ describe('convertToHarRequest', () => {
+     })
+ 
+     expect(harRequest.postData?.mimeType).toContain('multipart/form-data')
+-    expect(harRequest.postData?.text).toEqual('{"name":["John Doe","Jane Doe","Jimmy Doe"]}')
++    expect(harRequest.postData?.params).toMatchObject([
++      { name: 'name', value: 'John Doe' },
++      { name: 'name', value: 'Jane Doe' },
++      { name: 'name', value: 'Jimmy Doe' },
++    ])
+   })
+ 
+   it('converts a request with form-data body with a file', () => {
+@@ -274,8 +281,8 @@ describe('convertToHarRequest', () => {
+           value: [
+             {
+               key: 'file',
+-              value: 'test.txt',
+-              file: new Blob(['test content'], { type: 'text/plain' }),
++              value: 'ignore this',
++              file: new File(['test content'], 'test.txt', { type: 'text/plain' }),
+               enabled: true,
+             },
+           ],
+@@ -285,9 +292,14 @@ describe('convertToHarRequest', () => {
+     })
+ 
+     expect(harRequest.postData?.mimeType).toContain('multipart/form-data')
+-    expect(harRequest.postData?.text).equal(
+-      '{"file":{"type":"file","text":"BINARY","name":"file","size":12,"mimeType":"text/plain"}}',
+-    )
++    expect(harRequest.postData?.params).toMatchObject([
++      {
++        name: 'file',
++        fileName: 'test.txt',
++        contentType: 'text/plain',
++        value: 'BINARY',
++      },
++    ])
+   })
+ 
+   it('converts a request with URL-encoded body', () => {
+@@ -318,7 +330,10 @@ describe('convertToHarRequest', () => {
+ 
+     expect(harRequest.postData).toEqual({
+       mimeType: 'application/x-www-form-urlencoded',
+-      text: 'name=John+Doe&age=30',
++      params: [
++        { name: 'name', value: 'John Doe' },
++        { name: 'age', value: '30' },
++      ],
+     })
+   })
+ 
+diff --git a/packages/api-client/src/views/Components/CodeSnippet/helpers/convert-to-har-request.ts b/packages/api-client/src/views/Components/CodeSnippet/helpers/convert-to-har-request.ts
+index 2468aeffefd..848f30b70c2 100644
+--- a/packages/api-client/src/views/Components/CodeSnippet/helpers/convert-to-har-request.ts
++++ b/packages/api-client/src/views/Components/CodeSnippet/helpers/convert-to-har-request.ts
+@@ -1,6 +1,6 @@
+ import type { Operation, RequestExample } from '@scalar/oas-utils/entities/spec'
+ import { mergeUrls } from '@scalar/oas-utils/helpers'
+-import type { HarRequest } from '@scalar/snippetz'
++import type { HarRequest, FormDataParam } from '@scalar/snippetz'
+ 
+ type Props = {
+   baseUrl: string | undefined
+@@ -75,7 +75,7 @@ export const convertToHarRequest = ({
+ 
+       // For form-data, convert to object while handling File objects
+       if (body.activeBody === 'formData' && body.formData) {
+-        const formDataObject: Record<string, any> = {}
++        const params: FormDataParam[] = []
+ 
+         body.formData.value.forEach(({ key, value, file, enabled }) => {
+           if (!enabled) {
+@@ -83,29 +83,17 @@ export const convertToHarRequest = ({
+           }
+ 
+           if (file) {
+-            formDataObject[key] = {
+-              type: 'file',
+-              text: 'BINARY',
++            params.push({
+               name: key || 'blob',
+-              size: file.size,
++              value: 'BINARY',
+               fileName: file.name,
+-              mimeType: file.type || 'application/octet-stream',
+-            }
+-          }
+-          // Handle multiple values for the same key
+-          else {
+-            // If key already exists, make an array and append
+-            if (formDataObject[key]) {
+-              if (!Array.isArray(formDataObject[key])) {
+-                formDataObject[key] = [formDataObject[key]]
+-              }
+-
+-              formDataObject[key].push(value)
+-            }
+-            // Otherwise just set the key
+-            else {
+-              formDataObject[key] = value
+-            }
++              contentType: file.type || 'application/octet-stream',
++            })
++          } else {
++            params.push({
++              name: key,
++              value,
++            })
+           }
+         })
+ 
+@@ -113,12 +101,12 @@ export const convertToHarRequest = ({
+         if (body.formData?.encoding === 'urlencoded') {
+           harRequest.postData = {
+             mimeType: contentType,
+-            text: new URLSearchParams(formDataObject).toString(),
++            params,
+           }
+         } else {
+           harRequest.postData = {
+             mimeType: contentType,
+-            text: JSON.stringify(formDataObject),
++            params,
+           }
+         }
+       } else if (body.activeBody === 'raw' && body.raw) {
+diff --git a/packages/oas-utils/src/entities/spec/request-example.test.ts b/packages/oas-utils/src/entities/spec/request-example.test.ts
+index afc346489bf..b412faabb41 100644
+--- a/packages/oas-utils/src/entities/spec/request-example.test.ts
++++ b/packages/oas-utils/src/entities/spec/request-example.test.ts
+@@ -372,8 +372,8 @@ describe('convertExampleToXScalar', () => {
+             { key: 'field1', value: 'value1', enabled: true },
+             {
+               key: 'file1',
+-              value: 'test.txt',
+-              file: new Blob(['test content'], { type: 'text/plain' }),
++              value: 'ignore this',
++              file: new File(['test content'], 'test.txt', { type: 'text/plain' }),
+               enabled: true,
+             },
+           ],
+@@ -594,10 +594,9 @@ describe('createExampleFromRequest', () => {
+         formData: {
+           encoding: 'form-data',
+           value: [
+-            { key: 'image', value: '', enabled: true },
+-            { key: 'additionalImages[0]', value: '', enabled: true },
+-            { key: 'metadata[caption]', value: '', enabled: true },
+-            { key: 'metadata[tags][0]', value: '', enabled: true },
++            { key: 'image', value: 'BINARY', file: expect.any(File), enabled: true },
++            { key: 'additionalImages', value: 'BINARY', file: expect.any(File), enabled: true },
++            { key: 'metadata', value: '{"caption":"","tags":[""]}', enabled: true },
+           ],
+         },
+       },
+diff --git a/packages/oas-utils/src/entities/spec/request-examples.ts b/packages/oas-utils/src/entities/spec/request-examples.ts
+index d5591b6ba8b..b66d72d81b8 100644
+--- a/packages/oas-utils/src/entities/spec/request-examples.ts
++++ b/packages/oas-utils/src/entities/spec/request-examples.ts
+@@ -484,11 +484,21 @@ export function createExampleFromRequest(request: Request, name: string, server?
+       body.activeBody = 'formData'
+       body.formData = {
+         encoding: contentType === 'application/x-www-form-urlencoded' ? 'urlencoded' : 'form-data',
+-        value: (requestBody?.params || []).map((param) => ({
+-          key: param.name,
+-          value: param.value || '',
+-          enabled: true,
+-        })),
++        value: (requestBody?.params || []).map((param) => {
++          if (param.value instanceof File) {
++            return {
++              key: param.name,
++              value: 'BINARY',
++              file: param.value,
++              enabled: true,
++            }
++          }
++          return {
++            key: param.name,
++            value: param.value || '',
++            enabled: true,
++          }
++        }),
+       }
+     }
+ 
+diff --git a/packages/oas-utils/src/spec-getters/get-example-from-schema.ts b/packages/oas-utils/src/spec-getters/get-example-from-schema.ts
+index 72365640b79..4fc1cd601ce 100644
+--- a/packages/oas-utils/src/spec-getters/get-example-from-schema.ts
++++ b/packages/oas-utils/src/spec-getters/get-example-from-schema.ts
+@@ -38,8 +38,11 @@ const genericExampleValues: Record<string, string> = {
+ /**
+  * We can use the `format` to generate some random values.
+  */
+-function guessFromFormat(schema: Record<string, any>, fallback: string = '') {
+-  return genericExampleValues[schema.format] ?? fallback
++function guessFromFormat(schema: Record<string, any>, makeUpRandomData: boolean = false, fallback: string = '') {
++  if (schema.format === 'binary') {
++    return new File([''], 'filename')
++  }
++  return makeUpRandomData ? (genericExampleValues[schema.format] ?? fallback) : ''
+ }
+ 
+ /** Map of all the results */
+@@ -305,7 +308,7 @@ export const getExampleFromSchema = (
+   }
+ 
+   const exampleValues: Record<any, any> = {
+-    string: makeUpRandomData ? guessFromFormat(schema, options?.emptyString) : '',
++    string: guessFromFormat(schema, makeUpRandomData, options?.emptyString),
+     boolean: true,
+     integer: schema.min ?? 1,
+     number: schema.min ?? 1,
+diff --git a/packages/oas-utils/src/spec-getters/get-request-body-from-operation.ts b/packages/oas-utils/src/spec-getters/get-request-body-from-operation.ts
+index 677ce2378e2..e1feeaf1077 100644
+--- a/packages/oas-utils/src/spec-getters/get-request-body-from-operation.ts
++++ b/packages/oas-utils/src/spec-getters/get-request-body-from-operation.ts
+@@ -14,19 +14,25 @@ type AnyObject = Record<string, any>
+  */
+ function getParamsFromObject(
+   obj: AnyObject,
+-  prefix = '',
++  nested = false,
++  field?: string,
+ ): {
+   name: string
+   value: any
+ }[] {
+   return Object.entries(obj).flatMap(([key, value]) => {
+-    const newKey = prefix ? `${prefix}[${key}]` : key
++    const name = field ?? key
+ 
+-    if (typeof value === 'object' && value !== null) {
+-      return getParamsFromObject(value, newKey)
++    if (Array.isArray(value) && !nested) {
++      return getParamsFromObject(value, true, key)
+     }
+ 
+-    return [{ name: newKey, value }]
++    if (typeof value === 'object' && !(value instanceof File) && value !== null) {
++      // Nested object inside formData field: no way to represent it, so just serialize to JSON string
++      value = JSON.stringify(value)
++    }
++
++    return [{ name, value }]
+   })
+ }
+ // Define preferred standard mime types (order indicates preference)
+@@ -51,7 +57,7 @@ export function getRequestBodyFromOperation(
+   text?: string | undefined
+   params?: {
+     name: string
+-    value?: string
++    value?: string | File
+   }[]
+ } | null {
+   const originalContent = operation.information?.requestBody?.content
+diff --git a/packages/types/src/snippetz/snippetz.ts b/packages/types/src/snippetz/snippetz.ts
+index e8e87160138..bc1059e0fd2 100644
+--- a/packages/types/src/snippetz/snippetz.ts
++++ b/packages/types/src/snippetz/snippetz.ts
+@@ -1,6 +1,6 @@
+ import type { Request as HarRequest } from 'har-format'
+ 
+-export type { Request as HarRequest } from 'har-format'
++export type { Request as HarRequest, Param as FormDataParam } from 'har-format'
+ 
+ /**
+  * List of available clients

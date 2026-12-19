@@ -1,0 +1,371 @@
+# Falsum Stage 1 Recon Export
+# Repo: getsentry/sentry-javascript (8620 stars, TypeScript, license=MIT)
+# PR: https://github.com/getsentry/sentry-javascript/pull/17737
+# Title: (title not hydrated from AIDev pull_request)
+# AuthorType: ai-agent | Merged: true | Rejected: false
+# TriageScore: 39 | Flags: MOCK_ADDED, NET_ASSERTIONS_REDUCED
+# TestCounts: +2/-2 tests, +19/-20 expects
+diff --git a/packages/nextjs/test/config/util.test.ts b/packages/nextjs/test/config/util.test.ts
+# status: modified
+--- a/packages/nextjs/test/config/util.test.ts
++++ b/packages/nextjs/test/config/util.test.ts
+@@ -1,169 +1,98 @@
+-import * as fs from 'fs';
+-import { afterEach, describe, expect, it, vi } from 'vitest';
++import { describe, expect, it } from 'vitest';
+ import * as util from '../../src/config/util';
+ 
+-// Mock fs to control what getNextjsVersion reads
+-vi.mock('fs');
+-
+ describe('util', () => {
+   describe('supportsProductionCompileHook', () => {
+-    afterEach(() => {
+-      vi.restoreAllMocks();
+-    });
+-
+     describe('supported versions', () => {
+       it('returns true for Next.js 15.4.1', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: '15.4.1' }));
+-
+-        const result = util.supportsProductionCompileHook();
++        const result = util.supportsProductionCompileHook('15.4.1');
+         expect(result).toBe(true);
+       });
+ 
+       it('returns true for Next.js 15.4.2', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: '15.4.2' }));
+-
+-        expect(util.supportsProductionCompileHook()).toBe(true);
++        expect(util.supportsProductionCompileHook('15.4.2')).toBe(true);
+       });
+ 
+       it('returns true for Next.js 15.5.0', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: '15.5.0' }));
+-
+-        expect(util.supportsProductionCompileHook()).toBe(true);
++        expect(util.supportsProductionCompileHook('15.5.0')).toBe(true);
+       });
+ 
+       it('returns true for Next.js 16.0.0', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: '16.0.0' }));
+-
+-        expect(util.supportsProductionCompileHook()).toBe(true);
++        expect(util.supportsProductionCompileHook('16.0.0')).toBe(true);
+       });
+ 
+       it('returns true for Next.js 17.0.0', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: '17.0.0' }));
+-
+-        expect(util.supportsProductionCompileHook()).toBe(true);
++        expect(util.supportsProductionCompileHook('17.0.0')).toBe(true);
+       });
+ 
+       it('returns true for supported canary versions', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: '15.4.1-canary.42' }));
+-
+-        expect(util.supportsProductionCompileHook()).toBe(true);
++        expect(util.supportsProductionCompileHook('15.4.1-canary.42')).toBe(true);
+       });
+ 
+       it('returns true for supported rc versions', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: '15.4.1-rc.1' }));
+-
+-        expect(util.supportsProductionCompileHook()).toBe(true);
++        expect(util.supportsProductionCompileHook('15.4.1-rc.1')).toBe(true);
+       });
+     });
+ 
+     describe('unsupported versions', () => {
+       it('returns false for Next.js 15.4.0', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: '15.4.0' }));
+-
+-        expect(util.supportsProductionCompileHook()).toBe(false);
++        expect(util.supportsProductionCompileHook('15.4.0')).toBe(false);
+       });
+ 
+       it('returns false for Next.js 15.3.9', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: '15.3.9' }));
+-
+-        expect(util.supportsProductionCompileHook()).toBe(false);
++        expect(util.supportsProductionCompileHook('15.3.9')).toBe(false);
+       });
+ 
+       it('returns false for Next.js 15.0.0', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: '15.0.0' }));
+-
+-        expect(util.supportsProductionCompileHook()).toBe(false);
++        expect(util.supportsProductionCompileHook('15.0.0')).toBe(false);
+       });
+ 
+       it('returns false for Next.js 14.2.0', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: '14.2.0' }));
+-
+-        expect(util.supportsProductionCompileHook()).toBe(false);
++        expect(util.supportsProductionCompileHook('14.2.0')).toBe(false);
+       });
+ 
+       it('returns false for unsupported canary versions', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: '15.4.0-canary.42' }));
+-
+-        expect(util.supportsProductionCompileHook()).toBe(false);
++        expect(util.supportsProductionCompileHook('15.4.0-canary.42')).toBe(false);
+       });
+     });
+ 
+     describe('edge cases', () => {
+       it('returns false for invalid version strings', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: 'invalid.version' }));
+-
+-        expect(util.supportsProductionCompileHook()).toBe(false);
++        expect(util.supportsProductionCompileHook('invalid.version')).toBe(false);
+       });
+ 
+       it('handles versions with build metadata', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: '15.4.1+build.123' }));
+-
+-        expect(util.supportsProductionCompileHook()).toBe(true);
++        expect(util.supportsProductionCompileHook('15.4.1+build.123')).toBe(true);
+       });
+ 
+       it('handles versions with pre-release identifiers', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: '15.4.1-alpha.1' }));
+-
+-        expect(util.supportsProductionCompileHook()).toBe(true);
++        expect(util.supportsProductionCompileHook('15.4.1-alpha.1')).toBe(true);
+       });
+ 
+       it('returns false for versions missing patch number', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: '15.4' }));
+-
+-        expect(util.supportsProductionCompileHook()).toBe(false);
++        expect(util.supportsProductionCompileHook('15.4')).toBe(false);
+       });
+ 
+       it('returns false for versions missing minor number', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: '15' }));
+-
+-        expect(util.supportsProductionCompileHook()).toBe(false);
++        expect(util.supportsProductionCompileHook('15')).toBe(false);
+       });
+     });
+ 
+     describe('version boundary tests', () => {
+       it('returns false for 15.4.0 (just below threshold)', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: '15.4.0' }));
+-
+-        expect(util.supportsProductionCompileHook()).toBe(false);
++        expect(util.supportsProductionCompileHook('15.4.0')).toBe(false);
+       });
+ 
+       it('returns true for 15.4.1 (exact threshold)', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: '15.4.1' }));
+-
+-        expect(util.supportsProductionCompileHook()).toBe(true);
++        expect(util.supportsProductionCompileHook('15.4.1')).toBe(true);
+       });
+ 
+       it('returns true for 15.4.2 (just above threshold)', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        mockReadFileSync.mockReturnValue(JSON.stringify({ version: '15.4.2' }));
+-
+-        expect(util.supportsProductionCompileHook()).toBe(true);
++        expect(util.supportsProductionCompileHook('15.4.2')).toBe(true);
+       });
+ 
+       it('returns false for 15.3.999 (high patch but wrong minor)', () => {
+-        const mockReadFileSync = fs.readFileSync as any;
+-        m
+
+diff --git a/packages/nextjs/test/config/withSentryConfig.test.ts b/packages/nextjs/test/config/withSentryConfig.test.ts
+# status: modified
+--- a/packages/nextjs/test/config/withSentryConfig.test.ts
++++ b/packages/nextjs/test/config/withSentryConfig.test.ts
+@@ -183,14 +183,14 @@ describe('withSentryConfig', () => {
+       expect(finalConfigWithoutTurbopack.webpack).toBe(originalWebpackFunction);
+ 
+       process.env.TURBOPACK = '1';
+-      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.3.0');
++      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.4.1');
+       const finalConfigWithTurbopack = materializeFinalNextConfig(configWithWebpack, undefined, sentryOptions);
+       expect(finalConfigWithTurbopack.webpack).toBe(originalWebpackFunction);
+     });
+ 
+     it('preserves original webpack config when Turbopack is enabled (ignores disableSentryWebpackConfig flag)', () => {
+       process.env.TURBOPACK = '1';
+-      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.3.0');
++      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.4.1');
+ 
+       const originalWebpackFunction = vi.fn();
+       const configWithWebpack = {
+@@ -216,7 +216,7 @@ describe('withSentryConfig', () => {
+ 
+     it('preserves original webpack config when Turbopack is enabled and disableSentryWebpackConfig is true', () => {
+       process.env.TURBOPACK = '1';
+-      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.3.0');
++      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.4.1');
+ 
+       const sentryOptions = {
+         disableSentryWebpackConfig: true,
+@@ -235,7 +235,7 @@ describe('withSentryConfig', () => {
+ 
+     it('preserves undefined webpack when Turbopack is enabled, disableSentryWebpackConfig is true, and no original webpack config exists', () => {
+       process.env.TURBOPACK = '1';
+-      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.3.0');
++      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.4.1');
+ 
+       const sentryOptions = {
+         disableSentryWebpackConfig: true,
+@@ -253,7 +253,7 @@ describe('withSentryConfig', () => {
+ 
+     it('includes turbopack config when Turbopack is supported and enabled', () => {
+       process.env.TURBOPACK = '1';
+-      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.3.0');
++      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.4.1');
+ 
+       const finalConfig = materializeFinalNextConfig(exportedNextConfig);
+ 
+@@ -279,7 +279,7 @@ describe('withSentryConfig', () => {
+ 
+     it('enables productionBrowserSourceMaps for supported turbopack builds when sourcemaps are not disabled', () => {
+       process.env.TURBOPACK = '1';
+-      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.3.0');
++      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.4.1');
+ 
+       const finalConfig = materializeFinalNextConfig(exportedNextConfig);
+ 
+@@ -288,7 +288,7 @@ describe('withSentryConfig', () => {
+ 
+     it('does not enable productionBrowserSourceMaps when sourcemaps are disabled', () => {
+       process.env.TURBOPACK = '1';
+-      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.3.0');
++      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.4.1');
+ 
+       const cleanConfig = { ...exportedNextConfig };
+       delete cleanConfig.productionBrowserSourceMaps;
+@@ -329,7 +329,7 @@ describe('withSentryConfig', () => {
+ 
+     it('preserves user-configured productionBrowserSourceMaps setting', () => {
+       process.env.TURBOPACK = '1';
+-      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.3.0');
++      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.4.1');
+ 
+       const configWithSourceMaps = {
+         ...exportedNextConfig,
+@@ -343,7 +343,7 @@ describe('withSentryConfig', () => {
+ 
+     it('preserves user-configured productionBrowserSourceMaps: true setting', () => {
+       process.env.TURBOPACK = '1';
+-      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.3.0');
++      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.4.1');
+ 
+       const configWithSourceMaps = {
+         ...exportedNextConfig,
+@@ -363,7 +363,7 @@ describe('withSentryConfig', () => {
+ 
+     it('automatically enables deleteSourcemapsAfterUpload for turbopack builds when not explicitly set', () => {
+       process.env.TURBOPACK = '1';
+-      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.3.0');
++      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.4.1');
+ 
+       // Use a clean config without productionBrowserSourceMaps to ensure it gets auto-enabled
+       const cleanConfig = { ...exportedNextConfig };
+@@ -382,7 +382,7 @@ describe('withSentryConfig', () => {
+ 
+     it('preserves explicitly configured deleteSourcemapsAfterUpload setting', () => {
+       process.env.TURBOPACK = '1';
+-      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.3.0');
++      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.4.1');
+ 
+       const sentryOptions = {
+         sourcemaps: {
+@@ -397,7 +397,7 @@ describe('withSentryConfig', () => {
+ 
+     it('does not modify deleteSourcemapsAfterUpload when sourcemaps are disabled', () => {
+       process.env.TURBOPACK = '1';
+-      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.3.0');
++      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.4.1');
+ 
+       const sentryOptions = {
+         sourcemaps: {
+@@ -412,7 +412,7 @@ describe('withSentryConfig', () => {
+ 
+     it('does not enable deleteSourcemapsAfterUpload when user pre-configured productionBrowserSourceMaps: true', () => {
+       process.env.TURBOPACK = '1';
+-      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.3.0');
++      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.4.1');
+ 
+       const configWithSourceMapsPreEnabled = {
+         ...exportedNextConfig,
+@@ -431,7 +431,7 @@ describe('withSentryConfig', () => {
+ 
+     it('does not enable sourcemaps or deletion when user explicitly sets productionBrowserSourceMaps: false', () => {
+       process.env.TURBOPACK = '1';
+-      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.3.0');
++      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.4.1');
+ 
+       const configWithSourceMapsDisabled = {
+         ...exportedNextConfig,
+@@ -451,7 +451,7 @@ describe('withSentryConfig', () => {
+ 
+     it('logs correct message when enabling sourcemaps for turbopack', () => {
+       process.env.TURBOPACK = '1';
+-      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.3.0');
++      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.4.1');
+       const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+ 
+       const cleanConfig = { ...exportedNextConfig };
+@@ -472,7 +472,7 @@ describe('withSentryConfig', () => {
+ 
+     it('warns about automatic sourcemap deletion for turbopack builds', () => {
+       process.env.TURBOPACK = '1';
+-      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.3.0');
++      vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.4.1');
+       const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+ 
+       // Use a clean config without productionBrowserSourceMaps to trigger automatic enablement
+@@ -494,22 +494,25 @@ describe('withSentryConfig', () => {
+     });
+ 
+     describe('version compatibility', () => {
+-      it('enables sourcemaps for Next.js 15.3.0', () => {
++      it('enables sourcemaps for Next.js 15.4.1', () => {
+         process.env.TURBOPACK = '1';
+-        vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.3.0');
++        vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.4.1');
+ 
+         const finalConfig = materializeFinalNextConfig(exportedNextConfig);
+ 
+         expect(finalConfig.productionBrowserSourceMaps).toBe(true);
+       });
+ 
+-      it('enables sourcemaps for Next.js 15.4.0', () => {
++      it('does not enable sourcemaps for Next.js 15.4.0', () => {
+         process.env.TURBOPACK = '1';
+         vi.spyOn(util, 'getNextjsVersion').mockReturnValue('15.4.0');
+ 
+-        const finalConfig = materializeFinalNextConfig(exportedNextConfig);
++        const cleanConfig = { ...exportedNextConfig };
++        delete cleanConfig.productionBrowserSourceMaps;
+ 
+-        expect(finalConfig.productionBrowserSourceMaps).toBe(true);
++        const finalConfi

@@ -1,0 +1,15 @@
+{
+  "name": "@falsum/stage1-recon",
+  "private": true,
+  "version": "0.1.0-alpha.0",
+  "description": "Stage 1 empirical reconnaissance pipeline for real AI-authored TypeScript PR diffs",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "dependencies": {
+    "hyparquet": "^1.35.2",
+    "hyparquet-compressors": "^1.1.5"
+  }
+}

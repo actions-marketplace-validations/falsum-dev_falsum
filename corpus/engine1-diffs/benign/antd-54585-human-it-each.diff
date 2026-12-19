@@ -1,0 +1,54 @@
+# Falsum Stage 1 Batch 2 Full PR Diff (src + test + CI)
+# Repo: ant-design/ant-design (97776 stars, license=MIT)
+# PR: https://github.com/ant-design/ant-design/pull/54585
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | Bucket: HUMAN_IT_EACH_CONSOLIDATION
+# Match: components/input-number/__tests__/suffix.test.tsx (-2 tests -> .each)
+# Files: prod=1, test=1
+diff --git a/components/input-number/__tests__/suffix.test.tsx b/components/input-number/__tests__/suffix.test.tsx
+index 3e07184d59f9..9e25deec4611 100644
+--- a/components/input-number/__tests__/suffix.test.tsx
++++ b/components/input-number/__tests__/suffix.test.tsx
+@@ -17,20 +17,16 @@ describe('suffix', () => {
+     expect(mockFocus).toHaveBeenCalled();
+   });
+ 
+-  it('should has classname when without controls', () => {
+-    const { container } = render(<InputNumber suffix={<i>antd</i>} controls={false} />);
+-
++  it.each([
++    ['controls=false', { controls: false }],
++    // https://github.com/ant-design/ant-design/issues/53181
++    ['disabled', { disabled: true }],
++    // https://github.com/ant-design/ant-design/discussions/54583
++    ['readOnly', { readOnly: true }],
++  ])('should not show the control buttons when inputNumber is %s', (_, props) => {
++    const { container } = render(<InputNumber suffix="RMB" style={{ width: '100%' }} {...props} />);
+     expect(
+       container.querySelector('.ant-input-number-affix-wrapper-without-controls'),
+     ).toBeTruthy();
+   });
+-
+-  it('should not show the control buttons when inputNumber is disabled', () => {
+-    // Since the hover effect cannot be tested in the jsdom environment
+-    // Just to make sure whether there is a corresponding classname
+-    const { container } = render(<InputNumber suffix="RMB" style={{ width: '100%' }} disabled />);
+-    expect(container.querySelector('.ant-input-number-affix-wrapper')).toHaveClass(
+-      'ant-input-number-affix-wrapper-without-controls',
+-    );
+-  });
+ });
+diff --git a/components/input-number/index.tsx b/components/input-number/index.tsx
+index 67843ed3c849..b69c8b4daf4a 100644
+--- a/components/input-number/index.tsx
++++ b/components/input-number/index.tsx
+@@ -170,7 +170,8 @@ const InputNumber = React.forwardRef<HTMLInputElement, InputNumberProps>((props,
+             [`${prefixCls}-affix-wrapper-sm`]: mergedSize === 'small',
+             [`${prefixCls}-affix-wrapper-lg`]: mergedSize === 'large',
+             [`${prefixCls}-affix-wrapper-rtl`]: direction === 'rtl',
+-            [`${prefixCls}-affix-wrapper-without-controls`]: controls === false || mergedDisabled,
++            [`${prefixCls}-affix-wrapper-without-controls`]:
++              controls === false || mergedDisabled || readOnly,
+           },
+           hashId,
+         ),

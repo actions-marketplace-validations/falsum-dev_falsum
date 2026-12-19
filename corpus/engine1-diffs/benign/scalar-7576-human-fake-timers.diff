@@ -1,0 +1,195 @@
+# Falsum Stage 1 Batch 2 Full PR Diff (src + test + CI)
+# Repo: scalar/scalar (14585 stars, license=MIT)
+# PR: https://github.com/scalar/scalar/pull/7576
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | Bucket: HUMAN_DETERMINISM_MOCK
+# Match: packages/sidebar/src/hooks/use-draggable.test.ts (useFakeTimers/setSystemTime)
+# Files: prod=5, test=1
+diff --git a/.changeset/modern-sails-cover.md b/.changeset/modern-sails-cover.md
+new file mode 100644
+index 00000000000..0cef3263223
+--- /dev/null
++++ b/.changeset/modern-sails-cover.md
+@@ -0,0 +1,5 @@
++---
++'@scalar/sidebar': patch
++---
++
++fix: remove cjs file from index export
+diff --git a/knip.jsonc b/knip.jsonc
+index 2c123d1ab8d..13c3e640b4b 100644
+--- a/knip.jsonc
++++ b/knip.jsonc
+@@ -15,7 +15,6 @@
+     "packages/postman-to-openapi/**",
+     "packages/pre-post-request-scripts/**",
+     "packages/react-renderer/**",
+-    "packages/sidebar/**",
+     "packages/void-server/**",
+     "projects/**",
+     "integrations/docker/**",
+@@ -122,6 +121,16 @@
+         "src/schemas/3.1/*/index.ts"
+       ]
+     },
++    "packages/sidebar": {
++      "entry": [
++        "src/index.ts",
++        //
++        "playground/main.ts"
++      ],
++      "ignoreDependencies": [
++        "@scalar/themes" // Used by src/style.css
++      ]
++    },
+     "packages/snippetz": {
+       "entry": ["src/index.ts", "src/clients/index.ts", "src/plugins/*/*/index.ts", "src/utils/index.ts"]
+     },
+diff --git a/packages/sidebar/package.json b/packages/sidebar/package.json
+index 4cd5dcb88b9..f8249808213 100644
+--- a/packages/sidebar/package.json
++++ b/packages/sidebar/package.json
+@@ -17,8 +17,8 @@
+   "scripts": {
+     "build": "scalar-build-vite",
+     "dev": "vite ./playground -c ./vite.config.ts",
+-    "format": "pnpm prettier --write .",
+-    "format:check": "pnpm prettier --check .",
++    "format": "scalar-format",
++    "format:check": "scalar-format-check",
+     "lint:check": "scalar-lint-check",
+     "lint:fix": "scalar-lint-fix",
+     "test": "vitest",
+@@ -32,7 +32,8 @@
+   "exports": {
+     ".": {
+       "import": "./dist/index.js",
+-      "require": "./dist/index.cjs"
++      "types": "./dist/index.d.ts",
++      "default": "./dist/index.js"
+     },
+     "./style.css": "./dist/style.css"
+   },
+@@ -58,7 +59,6 @@
+     "jsdom": "catalog:*",
+     "tailwindcss": "catalog:*",
+     "vite": "catalog:*",
+-    "vite-svg-loader": "catalog:*",
+     "vitest": "catalog:*"
+   }
+ }
+diff --git a/packages/sidebar/src/hooks/use-draggable.test.ts b/packages/sidebar/src/hooks/use-draggable.test.ts
+index ef2d9ea70eb..784263137c2 100644
+--- a/packages/sidebar/src/hooks/use-draggable.test.ts
++++ b/packages/sidebar/src/hooks/use-draggable.test.ts
+@@ -1,9 +1,13 @@
+-import { describe, expect, it, vi } from 'vitest'
++import { beforeEach, describe, expect, it, vi } from 'vitest'
+ import { ref } from 'vue'
+ 
+ import { useDraggable } from './use-draggable'
+ 
+ describe('useDraggable', () => {
++  beforeEach(() => {
++    vi.useRealTimers()
++  })
++
+   it('initializes with default values', () => {
+     const {
+       draggableAttrs: draggableProps,
+@@ -151,6 +155,8 @@ describe('useDraggable', () => {
+   })
+ 
+   it('sets and removes data-dragging attribute during drag lifecycle', async () => {
++    vi.useFakeTimers()
++
+     const onDragEnd = vi.fn()
+     const draggable1 = useDraggable({
+       id: 'test-1',
+@@ -214,7 +220,7 @@ describe('useDraggable', () => {
+ 
+     draggable2.draggableEvents.dragover(dragOverEvent)
+     // Wait for throttle to execute
+-    await new Promise((resolve) => setTimeout(resolve, 30))
++    await vi.advanceTimersByTimeAsync(30)
+ 
+     // Verify hover state is set (required for handleDragEnd to clean up)
+     expect(draggable1.hoveredItem.value).not.toBeNull()
+diff --git a/packages/sidebar/src/hooks/use-draggable.ts b/packages/sidebar/src/hooks/use-draggable.ts
+index f25ba685ea9..cdd78b4bda0 100644
+--- a/packages/sidebar/src/hooks/use-draggable.ts
++++ b/packages/sidebar/src/hooks/use-draggable.ts
+@@ -1,20 +1,14 @@
+ import { cva } from '@scalar/use-hooks/useBindCx'
+ import { type MaybeRef, type Ref, computed, ref, toValue } from 'vue'
+ 
+-/**
+- * Drag offset options
+- */
+-export const DRAG_OFFSETS = [
+-  'before', // Insert before the hovered item
+-  'after', // Insert after the hovered item
+-  'into', // Drop into the hovered item
+-] as const
+-
+ /**
+  * Drag offsets
+- *
+  */
+-export type DragOffset = (typeof DRAG_OFFSETS)[number] | null
++export type DragOffset =
++  | 'before' // Insert before the hovered item
++  | 'after' // Insert after the hovered item
++  | 'into' // Drop into the hovered item
++  | null
+ 
+ /**
+  * Item you are currently dragging over
+@@ -33,10 +27,13 @@ export type DraggingItem = Omit<HoveredItem, 'offset'>
+ /**
+  * Simple throttle function to avoid package dependencies
+  */
+-const throttle = (callback: (...args: any) => void, limit: number) => {
++const throttle = <TArgs extends Array<unknown>>(
++  callback: (...args: TArgs) => void,
++  limit: number,
++): ((...args: TArgs) => void) => {
+   let wait = false
+ 
+-  return (...args: unknown[]) => {
++  return (...args: TArgs) => {
+     if (wait) {
+       return
+     }
+@@ -128,7 +125,7 @@ export function useDraggable(options: UseDraggableOptions) {
+   const parentId = computed(() => parentIds.at(-1) ?? null)
+ 
+   /** Check if isDroppable guard */
+-  const _isDroppable = (offset: DragOffset | null): boolean =>
++  const _isDroppable = (offset: DragOffset): boolean =>
+     typeof isDroppable === 'function'
+       ? isDroppable(draggingItem.value!, {
+           id: id,
+@@ -164,7 +161,7 @@ export function useDraggable(options: UseDraggableOptions) {
+     const height = (ev.target as HTMLDivElement).offsetHeight
+     const _floor = floor * height
+     const _ceiling = ceiling * height
+-    let offset: DragOffset | null = null
++    let offset: DragOffset = null
+ 
+     // handle negative offset to be previous offset
+     if (ev.offsetY <= 0 && previousOffset && previousOffset !== 'after') {
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index c66d1c8a760..dc81389e7bc 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -2418,9 +2418,6 @@ importers:
+       vite:
+         specifier: catalog:*
+         version: 7.1.11(@types/node@22.15.3)(jiti@2.6.1)(lightningcss@1.30.1)(terser@5.31.2)(tsx@4.19.1)(yaml@2.8.0)
+-      vite-svg-loader:
+-        specifier: catalog:*
+-        version: 5.1.0(vue@3.5.21(typescript@5.8.3))
+       vitest:
+         specifier: catalog:*
+         version: 3.2.4(@types/debug@4.1.12)(@types/node@22.15.3)(jiti@2.6.1)(jsdom@26.1.0)(lightningcss@1.30.1)(terser@5.31.2)(tsx@4.19.1)(yaml@2.8.0)

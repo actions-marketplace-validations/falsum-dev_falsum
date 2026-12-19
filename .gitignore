@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Build & TypeScript outputs
+dist/
+*.tsbuildinfo
+
+# Logs & OS junk
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Temporary worktrees & local Falsum runtime artifacts
+.falsum-worktree*/
+.falsum/cache/
+
+# Raw bulk downloads / caches from Stage 1 research (keep curated corpus/ in git!)
+research/stage1-recon/cache/
+research/stage1-recon/output/raw-diffs/
+research/stage1-recon/output/full-diffs/
+research/stage1-recon/output/batch2-diffs/
+research/stage1-recon/output/candidates.json
+research/stage1-recon/output/review_queue.md
+research/stage1-recon/output/surgical_audit_queue.md
+research/stage1-recon/output/batch2_audit_queue.md
+research/stage1-recon/output/prevalence_report.md
+research/stage1-recon/output/*.jsonl
+research/stage1-recon/output/*.parquet
+!research/stage1-recon/output/.gitkeep

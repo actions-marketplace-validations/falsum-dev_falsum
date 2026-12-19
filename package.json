@@ -1,0 +1,27 @@
+{
+  "name": "falsum-monorepo",
+  "private": true,
+  "version": "0.1.0-alpha.0",
+  "description": "Falsum — Deterministic test-integrity & anti-reward-hacking verifier for AI-authored code",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "research/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit -p packages/core/tsconfig.json && tsc --noEmit -p research/stage1-recon/tsconfig.json",
+    "verify:env": "node scripts/verify-env.ts",
+    "corpus:validate": "node scripts/validate-corpus.ts",
+    "recon:probe": "node research/stage1-recon/src/probe-schemas.ts",
+    "recon:collect": "node research/stage1-recon/src/collect-ts-diffs.ts",
+    "recon:audit": "node research/stage1-recon/src/analyze-and-hydrate.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.8.3"
+  }
+}

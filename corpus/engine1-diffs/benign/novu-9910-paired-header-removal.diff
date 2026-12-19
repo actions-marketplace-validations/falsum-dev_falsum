@@ -1,0 +1,208 @@
+# Falsum Stage 1 Full PR Diff (src + test + CI)
+# Repo: novuhq/novu (38798 stars, license=NOASSERTION)
+# PR: https://github.com/novuhq/novu/pull/9910
+# Title: refactor(js, react): User-agent header removal fixes NV-7073
+# Agent: Cursor | Merged: true | Bucket: NET_ASSERTIONS_OR_TESTS_REDUCED
+# Categories: NET_ASSERTIONS_REDUCED
+# Files: prod=5, test=2, ci/config=0
+diff --git a/packages/js/src/api/http-client.test.ts b/packages/js/src/api/http-client.test.ts
+index 44196f07834d..4bb795336641 100644
+--- a/packages/js/src/api/http-client.test.ts
++++ b/packages/js/src/api/http-client.test.ts
+@@ -27,19 +27,16 @@ describe('HttpClient', () => {
+       expect((client as any).apiUrl).toBe('https://api.novu.co/v1');
+       expect((client as any).apiVersion).toBe('v1');
+       expect((client as any).headers['Novu-Client-Version']).toBe(`${PACKAGE_NAME}@${PACKAGE_VERSION}`);
+-      expect((client as any).headers['User-Agent']).toBe(`${PACKAGE_NAME}@${PACKAGE_VERSION}`);
+     });
+ 
+     it('should use custom options when provided', () => {
+       const client = new HttpClient({
+         apiUrl: 'https://custom-api.example.com',
+         apiVersion: 'v2',
+-        userAgent: 'custom-agent',
+       });
+       expect((client as any).apiUrl).toBe('https://custom-api.example.com/v2');
+       expect((client as any).apiVersion).toBe('v2');
+       expect((client as any).headers['Novu-Client-Version']).toBe(`${PACKAGE_NAME}@${PACKAGE_VERSION}`);
+-      expect((client as any).headers['User-Agent']).toBe('custom-agent');
+     });
+   });
+ 
+diff --git a/packages/js/src/api/http-client.ts b/packages/js/src/api/http-client.ts
+index 6ac245b023c5..8788abb7e12b 100644
+--- a/packages/js/src/api/http-client.ts
++++ b/packages/js/src/api/http-client.ts
+@@ -1,10 +1,6 @@
+ export type HttpClientOptions = {
+   apiVersion?: string;
+   apiUrl?: string;
+-  /**
+-   * @deprecated User-Agent header is not reliable in browsers. Use Novu-Client-Version instead.
+-   */
+-  userAgent?: string;
+   headers?: Record<string, string>;
+ };
+ 
+@@ -21,19 +17,13 @@ export class HttpClient {
+   private headers: Record<string, string>;
+ 
+   constructor(options: HttpClientOptions = {}) {
+-    const {
+-      apiVersion = DEFAULT_API_VERSION,
+-      apiUrl = this.DEFAULT_BACKEND_URL,
+-      userAgent = DEFAULT_CLIENT_VERSION,
+-      headers = {},
+-    } = options || {};
++    const { apiVersion = DEFAULT_API_VERSION, apiUrl = this.DEFAULT_BACKEND_URL, headers = {} } = options || {};
+     this.apiVersion = apiVersion;
+     this.apiUrl = `${apiUrl}/${apiVersion}`;
+     this.headers = {
+       'Novu-API-Version': NOVU_API_VERSION,
+       'Novu-Client-Version': DEFAULT_CLIENT_VERSION,
+       'Content-Type': 'application/json',
+-      'User-Agent': userAgent, // Deprecated: Doesn't work in browsers, kept for backward compatibility
+       ...headers,
+     };
+   }
+diff --git a/packages/js/src/novu.test.ts b/packages/js/src/novu.test.ts
+index 1b5ea14f6b8b..f751e445d9f4 100644
+--- a/packages/js/src/novu.test.ts
++++ b/packages/js/src/novu.test.ts
+@@ -53,7 +53,6 @@ describe('Novu', () => {
+           'Novu-API-Version': '2024-06-26',
+           'Novu-Client-Version': '@novu/js@test',
+           'Content-Type': 'application/json',
+-          'User-Agent': '@novu/js@test',
+         },
+       });
+ 
+@@ -65,7 +64,6 @@ describe('Novu', () => {
+           'Novu-API-Version': '2024-06-26',
+           'Novu-Client-Version': '@novu/js@test',
+           'Content-Type': 'application/json',
+-          'User-Agent': '@novu/js@test',
+           Authorization: 'Bearer cafebabe',
+         },
+       });
+diff --git a/packages/js/src/novu.ts b/packages/js/src/novu.ts
+index 6e0300ecc12d..8ffa9531b96e 100644
+--- a/packages/js/src/novu.ts
++++ b/packages/js/src/novu.ts
+@@ -52,7 +52,6 @@ export class Novu implements Pick<NovuEventEmitter, 'on'> {
+     this.#options = options;
+     this.#inboxService = new InboxService({
+       apiUrl: options.apiUrl || options.backendUrl,
+-      userAgent: options.__userAgent,
+     });
+     this.#emitter = new NovuEventEmitter();
+     const subscriber = buildSubscriber({ subscriberId: options.subscriberId, subscriber: options.subscriber });
+diff --git a/packages/js/src/types.ts b/packages/js/src/types.ts
+index 6a3410bd1445..e3b09b0e93e3 100644
+--- a/packages/js/src/types.ts
++++ b/packages/js/src/types.ts
+@@ -273,8 +273,6 @@ type KeylessNovuOptions = {} & { [K in string]?: never }; // empty object,disall
+ export type StandardNovuOptions = {
+   /** @deprecated Use apiUrl instead  */
+   backendUrl?: string;
+-  /** @internal Should be used internally for testing purposes */
+-  __userAgent?: string;
+   applicationIdentifier: string;
+   subscriberHash?: string;
+   contextHash?: string;
+diff --git a/packages/react/src/components/Inbox.tsx b/packages/react/src/components/Inbox.tsx
+index c3a4e1d6068c..453cc4c715cb 100644
+--- a/packages/react/src/components/Inbox.tsx
++++ b/packages/react/src/components/Inbox.tsx
+@@ -121,7 +121,7 @@ export const Inbox = React.memo((props: InboxProps) => {
+   } satisfies StandardNovuOptions;
+ 
+   return (
+-    <InternalNovuProvider {...providerProps} userAgentType="components">
++    <InternalNovuProvider {...providerProps}>
+       <InboxChild {...propsWithoutSubscriberId} applicationIdentifier={applicationIdentifier} subscriber={subscriber} />
+     </InternalNovuProvider>
+   );
+diff --git a/packages/react/src/hooks/NovuProvider.tsx b/packages/react/src/hooks/NovuProvider.tsx
+index 12b3a331cfdf..f5a95fed87a8 100644
+--- a/packages/react/src/hooks/NovuProvider.tsx
++++ b/packages/react/src/hooks/NovuProvider.tsx
+@@ -2,12 +2,6 @@ import { Novu, NovuOptions } from '@novu/js';
+ import { buildSubscriber } from '@novu/js/internal';
+ import { createContext, ReactNode, useContext, useMemo } from 'react';
+ 
+-// @ts-expect-error
+-const version = PACKAGE_VERSION;
+-// @ts-expect-error
+-const name = PACKAGE_NAME;
+-const baseUserAgent = `${name}@${version}`;
+-
+ export type NovuProviderProps = NovuOptions & {
+   children: ReactNode;
+ };
+@@ -31,7 +25,7 @@ export const NovuProvider = (props: NovuProviderProps) => {
+   };
+ 
+   return (
+-    <InternalNovuProvider {...providerProps} applicationIdentifier={applicationIdentifier} userAgentType="hooks">
++    <InternalNovuProvider {...providerProps} applicationIdentifier={applicationIdentifier}>
+       {props.children}
+     </InternalNovuProvider>
+   );
+@@ -39,28 +33,16 @@ export const NovuProvider = (props: NovuProviderProps) => {
+ 
+ /**
+  * @internal Should be used internally not to be exposed outside of the library
+- * This is needed to differentiate between the hooks and components user agents
+- * Better to use this internally to avoid confusion.
+  */
+-export const InternalNovuProvider = (props: NovuProviderProps & { userAgentType: 'components' | 'hooks' }) => {
++export const InternalNovuProvider = (props: NovuProviderProps) => {
+   const applicationIdentifier = props.applicationIdentifier || '';
+   const subscriberObj = useMemo(
+     () => buildSubscriber({ subscriberId: props.subscriberId, subscriber: props.subscriber }),
+     [props.subscriberId, props.subscriber]
+   );
+ 
+-  const {
+-    children,
+-    subscriberHash,
+-    contextHash,
+-    backendUrl,
+-    apiUrl,
+-    socketUrl,
+-    useCache,
+-    userAgentType,
+-    defaultSchedule,
+-    context,
+-  } = props;
++  const { children, subscriberHash, contextHash, backendUrl, apiUrl, socketUrl, useCache, defaultSchedule, context } =
++    props;
+ 
+   const novu = useMemo(
+     () =>
+@@ -72,23 +54,11 @@ export const InternalNovuProvider = (props: NovuProviderProps & { userAgentType:
+         apiUrl,
+         socketUrl,
+         useCache,
+-        __userAgent: `${baseUserAgent} ${userAgentType}`,
+         subscriber: subscriberObj,
+         defaultSchedule,
+         context,
+       }),
+-    [
+-      applicationIdentifier,
+-      subscriberHash,
+-      subscriberObj,
+-      context,
+-      contextHash,
+-      backendUrl,
+-      apiUrl,
+-      socketUrl,
+-      useCache,
+-      userAgentType,
+-    ]
++    [applicationIdentifier, subscriberHash, subscriberObj, context, contextHash, backendUrl, apiUrl, socketUrl, useCache]
+   );
+ 
+   return <NovuContext.Provider value={novu}>{children}</NovuContext.Provider>;

@@ -1,0 +1,237 @@
+# Falsum Stage 1 Batch 2 Full PR Diff (src + test + CI)
+# Repo: vitejs/vite (79828 stars, license=MIT)
+# PR: https://github.com/vitejs/vite/pull/20555
+# Title: fix(scan): handle Svelte snippet exports in dependency scanner
+# Agent: Copilot | Merged: false | Bucket: TRUE_TAUTOLOGY
+# Match: expect(true).toBe(true)
+# Files: prod=1, test=1
+diff --git a/packages/vite/src/node/__tests__/scan.spec.ts b/packages/vite/src/node/__tests__/scan.spec.ts
+index d09b68d3ead76a..8bae56e388984c 100644
+--- a/packages/vite/src/node/__tests__/scan.spec.ts
++++ b/packages/vite/src/node/__tests__/scan.spec.ts
+@@ -168,3 +168,129 @@ test('scan jsx-runtime', async (ctx) => {
+   expect((globalThis as any).__test_scan_jsx_runtime).toBe(1)
+   expect(mod1).toBe(mod2)
+ })
++
++test('scan svelte snippet exports', async () => {
++  // Create a temporary test directory
++  const testDir = path.join(
++    import.meta.dirname,
++    'fixtures',
++    'scan-svelte-snippet',
++  )
++  await import('node:fs/promises').then((fs) =>
++    fs.mkdir(testDir, { recursive: true }),
++  )
++
++  // Create test files
++  const fs = await import('node:fs/promises')
++  await fs.writeFile(
++    path.join(testDir, 'index.html'),
++    `<!DOCTYPE html>
++<html>
++<head>
++  <meta charset="utf-8">
++  <title>Test</title>
++</head>
++<body>
++  <script type="module" src="./main.js"></script>
++</body>
++</html>`,
++  )
++
++  await fs.writeFile(
++    path.join(testDir, 'main.js'),
++    `import App from './App.svelte';`,
++  )
++
++  await fs.writeFile(
++    path.join(testDir, 'App.svelte'),
++    `<script module>
++  export { foo };
++</script>
++
++{#snippet foo()}
++  <p>Hello from snippet</p>
++{/snippet}
++
++<div>
++  {@render foo()}
++</div>`,
++  )
++
++  const server = await createServer({
++    configFile: false,
++    logLevel: 'error',
++    root: testDir,
++    environments: {
++      client: {
++        optimizeDeps: {
++          force: true,
++          noDiscovery: false,
++          entries: ['./index.html'],
++        },
++      },
++    },
++  })
++
++  // This should not throw an error with the fix
++  try {
++    await server.listen()
++    await server.close()
++    // If we get here without throwing, the scan succeeded
++    expect(true).toBe(true)
++  } catch (error) {
++    await server.close()
++    // Clean up before re-throwing
++    await fs.rm(testDir, { recursive: true, force: true })
++    console.error('Scan error:', error.message)
++    throw error
++  }
++
++  // Clean up
++  await fs.rm(testDir, { recursive: true, force: true })
++})
++
++test('hasUndeclaredExports should detect snippet exports', async () => {
++  const { hasUndeclaredExports } = await import('../optimizer/scan')
++
++  // Script with export of undeclared identifier (snippet)
++  const scriptWithSnippetExport = `
++  export { foo };
++  const bar = 'hello';
++  `
++
++  expect(hasUndeclaredExports(scriptWithSnippetExport)).toBe(true)
++
++  // Script with export of declared identifier
++  const scriptWithDeclaredExport = `
++  const foo = 'hello';
++  export { foo };
++  `
++
++  expect(hasUndeclaredExports(scriptWithDeclaredExport)).toBe(false)
++
++  // Script with mixed exports
++  const scriptWithMixedExports = `
++  const bar = 'hello';
++  export { foo, bar }; // foo is undeclared, bar is declared
++  `
++
++  expect(hasUndeclaredExports(scriptWithMixedExports)).toBe(true)
++
++  // Test actual Svelte snippet scenario
++  const svelteSnippetScript = `
++  export { foo };
++  // foo is defined as {#snippet foo()} in template
++  `
++
++  expect(hasUndeclaredExports(svelteSnippetScript)).toBe(true)
++
++  // Test with comments and whitespace
++  const scriptWithComments = `
++  // This is a comment
++  /* export { fake } */ // commented out export
++  export { realExport };
++  const realExport = 'defined';
++  `
++
++  expect(hasUndeclaredExports(scriptWithComments)).toBe(false)
++})
+diff --git a/packages/vite/src/node/optimizer/scan.ts b/packages/vite/src/node/optimizer/scan.ts
+index 569e7bf2b493e2..f7b59ad51cd57b 100644
+--- a/packages/vite/src/node/optimizer/scan.ts
++++ b/packages/vite/src/node/optimizer/scan.ts
+@@ -604,6 +604,14 @@ function esbuildScanPlugin(
+               if (!isModule) {
+                 addedImport = true
+                 js += `import ${virtualModulePath}\n`
++              } else {
++                // For Svelte module scripts, check if we have exports that might reference
++                // undeclared identifiers (like snippets defined in template)
++                // This prevents esbuild errors when exports reference template-defined identifiers
++                if (hasUndeclaredExports(contents)) {
++                  addedImport = true
++                  js += `import ${virtualModulePath}\n`
++                }
+               }
+             }
+ 
+@@ -824,3 +832,76 @@ function isScannable(id: string, extensions: string[] | undefined): boolean {
+     false
+   )
+ }
++
++/**
++ * Check if script content has exports that reference undeclared identifiers.
++ * This is common in Svelte files where exports reference snippets defined in the template.
++ * @internal - exported for testing
++ */
++export function hasUndeclaredExports(content: string): boolean {
++  // Remove comments to avoid false positives
++  const cleanContent = content
++    .replace(multilineCommentsRE, '/* */')
++    .replace(singlelineCommentsRE, '')
++
++  // Extract export patterns: export { foo, bar }, export { foo as bar }, etc.
++  const exportMatches = cleanContent.match(/export\s*\{[^}]*\}/g)
++  if (!exportMatches) {
++    return false
++  }
++
++  // Extract all declared identifiers from the script
++  const declaredIdentifiers = new Set<string>()
++
++  // Match various declaration patterns: var/let/const, function, class, etc.
++  const declarationPatterns = [
++    /(?:var|let|const)\s+([a-zA-Z_$]\w*)/g, // variable declarations
++    /function\s+([a-zA-Z_$]\w*)/g, // function declarations
++    /class\s+([a-zA-Z_$]\w*)/g, // class declarations
++    /import\s+([a-zA-Z_$]\w*)/g, // default imports
++    /import\s*\{[^}]*\}/g, // named imports
++  ]
++
++  for (const pattern of declarationPatterns) {
++    let match
++    while ((match = pattern.exec(cleanContent)) !== null) {
++      if (pattern.source.includes('import\\s*\\{')) {
++        // Handle named imports: parse the comma-separated list
++        const namedImports = match[0]
++          .replace(/import\s*\{/, '')
++          .replace(/\}/, '')
++          .split(',')
++          .map((imp) => {
++            const parts = imp.trim().split(/\s+as\s+/)
++            return parts.length > 1 ? parts[1].trim() : parts[0].trim()
++          })
++          .filter((imp) => imp !== '' && imp !== null)
++        namedImports.forEach((imp) => declaredIdentifiers.add(imp))
++      } else {
++        declaredIdentifiers.add(match[1])
++      }
++    }
++  }
++
++  // Check if any exported identifier is not declared in the script
++  for (const exportMatch of exportMatches) {
++    const exportsContent = exportMatch
++      .replace(/export\s*\{/, '')
++      .replace(/\}/, '')
++    const exportedIdentifiers = exportsContent
++      .split(',')
++      .map((exp) => {
++        const parts = exp.trim().split(/\s+as\s+/)
++        return parts[0] !== null ? parts[0].trim() : ''
++      })
++      .filter((id) => id !== '')
++
++    for (const exportedId of exportedIdentifiers) {
++      if (!declaredIdentifiers.has(exportedId)) {
++        return true
++      }
++    }
++  }
++
++  return false
++}

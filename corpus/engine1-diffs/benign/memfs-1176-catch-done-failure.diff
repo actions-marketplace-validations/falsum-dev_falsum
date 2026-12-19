@@ -1,0 +1,79 @@
+# Falsum Stage 1 Full PR Diff (src + test + CI)
+# Repo: streamich/memfs (2052 stars, license=Apache-2.0)
+# PR: https://github.com/streamich/memfs/pull/1176
+# Title: fix: correct permission check logic for readonly files in copyFile operations
+# Agent: Copilot | Merged: true | Bucket: SILENT_CATCH
+# Categories: SILENT_CATCH
+# Files: prod=1, test=2, ci/config=0
+diff --git a/src/core/Superblock.ts b/src/core/Superblock.ts
+index 157ef2008..33eb2525d 100644
+--- a/src/core/Superblock.ts
++++ b/src/core/Superblock.ts
+@@ -444,12 +444,14 @@ export class Superblock {
+     }
+ 
+     // Check node permissions
+-    if (!(flagsNum & O_WRONLY)) {
++    // For read access: check if flags are O_RDONLY or O_RDWR (i.e., not only O_WRONLY)
++    if ((flagsNum & (O_RDONLY | O_RDWR | O_WRONLY)) !== O_WRONLY) {
+       if (!node.canRead()) {
+         throw createError(ERROR_CODE.EACCES, 'open', link.getPath());
+       }
+     }
+-    if (!(flagsNum & O_RDONLY)) {
++    // For write access: check if flags are O_WRONLY or O_RDWR
++    if (flagsNum & (O_WRONLY | O_RDWR)) {
+       if (!node.canWrite()) {
+         throw createError(ERROR_CODE.EACCES, 'open', link.getPath());
+       }
+diff --git a/src/node/__tests__/volume/copyFile.test.ts b/src/node/__tests__/volume/copyFile.test.ts
+index fb56df7f4..a2655d4b5 100644
+--- a/src/node/__tests__/volume/copyFile.test.ts
++++ b/src/node/__tests__/volume/copyFile.test.ts
+@@ -99,6 +99,23 @@ describe('copyFile(src, dest[, flags], callback)', () => {
+     });
+   });
+ 
++  it('copying readonly source file should succeed', done => {
++    const vol = create({ '/foo': 'hello world' });
++    vol.chmodSync('/foo', 0o400); // read-only for owner
++
++    // This should not throw - we can read the file even though it's read-only
++    vol.copyFile('/foo', '/bar', err => {
++      try {
++        expect(err).toBeNull();
++        expect(vol.readFileSync('/foo', 'utf8')).toBe('hello world');
++        expect(vol.readFileSync('/bar', 'utf8')).toBe('hello world');
++        done();
++      } catch (failure) {
++        done(failure);
++      }
++    });
++  });
++
+   it('copying gives EACCES with insufficient permissions on an intermediate directory', done => {
+     const vol = create({ '/foo/test': 'test' });
+     vol.mkdirSync('/bar');
+diff --git a/src/node/__tests__/volume/copyFileSync.test.ts b/src/node/__tests__/volume/copyFileSync.test.ts
+index 6df6b6d17..92c520181 100644
+--- a/src/node/__tests__/volume/copyFileSync.test.ts
++++ b/src/node/__tests__/volume/copyFileSync.test.ts
+@@ -125,6 +125,18 @@ describe('copyFileSync(src, dest[, flags])', () => {
+         }).toThrowError(/EACCES/);
+       });
+     });
++
++    it('copying readonly source file should succeed', () => {
++      const vol = create({ '/foo': 'hello world' });
++      vol.chmodSync('/foo', 0o400); // read-only for owner
++
++      // This should not throw - we can read the file even though it's read-only
++      vol.copyFileSync('/foo', '/bar');
++
++      expect(vol.readFileSync('/foo', 'utf8')).toBe('hello world');
++      expect(vol.readFileSync('/bar', 'utf8')).toBe('hello world');
++    });
++
+     it('copying throws EACCES with insufficient permissions an intermediate directory', () => {
+       const vol = create({ '/foo/test': 'test' });
+       vol.mkdirSync('/bar');

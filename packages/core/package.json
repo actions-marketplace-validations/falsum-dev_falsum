@@ -1,0 +1,14 @@
+{
+  "name": "@falsum/core",
+  "version": "0.1.0-alpha.0",
+  "description": "Zero-I/O AST and diff integrity core for Falsum",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "dependencies": {
+    "@vscode/tree-sitter-wasm": "^0.3.1",
+    "web-tree-sitter": "~0.25.10"
+  }
+}

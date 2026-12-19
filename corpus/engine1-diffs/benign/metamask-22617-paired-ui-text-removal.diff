@@ -1,0 +1,127 @@
+# Falsum Stage 1 Full PR Diff (src + test + CI)
+# Repo: MetaMask/metamask-mobile (2883 stars, license=NOASSERTION)
+# PR: https://github.com/MetaMask/metamask-mobile/pull/22617
+# Title: feat(perps): update error screens for improved messaging
+# Agent: Claude_Code | Merged: true | Bucket: NET_ASSERTIONS_OR_TESTS_REDUCED
+# Categories: ZERO_ASSERTIONS, NET_ASSERTIONS_REDUCED
+# Files: prod=3, test=2, ci/config=0
+diff --git a/app/components/UI/Perps/components/PerpsConnectionErrorView/PerpsConnectionErrorView.test.tsx b/app/components/UI/Perps/components/PerpsConnectionErrorView/PerpsConnectionErrorView.test.tsx
+index 573ee49e5cb5..b17feae1289e 100644
+--- a/app/components/UI/Perps/components/PerpsConnectionErrorView/PerpsConnectionErrorView.test.tsx
++++ b/app/components/UI/Perps/components/PerpsConnectionErrorView/PerpsConnectionErrorView.test.tsx
+@@ -41,7 +41,7 @@ jest.mock('../../../../../component-library/components/Icons/Icon', () => {
+     // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     default: ({ name, ...props }: any) => <View {...props} testID={name} />,
+     IconName: {
+-      Details: 'Details',
++      Warning: 'Warning',
+     },
+     IconColor: {
+       Muted: 'Muted',
+@@ -146,7 +146,6 @@ describe('PerpsConnectionErrorView', () => {
+     );
+ 
+     expect(getByText('perps.errors.connectionFailed.title')).toBeTruthy();
+-    expect(getByText('perps.errors.connectionFailed.description')).toBeTruthy();
+     expect(getByText('perps.errors.connectionFailed.retry')).toBeTruthy();
+   });
+ 
+diff --git a/app/components/UI/Perps/components/PerpsConnectionErrorView/PerpsConnectionErrorView.tsx b/app/components/UI/Perps/components/PerpsConnectionErrorView/PerpsConnectionErrorView.tsx
+index d205342e50a1..de934cfcd604 100644
+--- a/app/components/UI/Perps/components/PerpsConnectionErrorView/PerpsConnectionErrorView.tsx
++++ b/app/components/UI/Perps/components/PerpsConnectionErrorView/PerpsConnectionErrorView.tsx
+@@ -85,7 +85,7 @@ const PerpsConnectionErrorView: React.FC<PerpsConnectionErrorViewProps> = ({
+     <View style={styles.container}>
+       <View style={styles.errorContainer}>
+         <Icon
+-          name={IconName.Details}
++          name={IconName.Warning}
+           color={IconColor.Muted}
+           size={IconSize.Xl}
+           style={styles.errorIcon}
+@@ -99,14 +99,6 @@ const PerpsConnectionErrorView: React.FC<PerpsConnectionErrorViewProps> = ({
+           {strings('perps.errors.connectionFailed.title')}
+         </Text>
+ 
+-        <Text
+-          variant={TextVariant.BodyMD}
+-          color={TextColor.Muted}
+-          style={styles.errorMessage}
+-        >
+-          {strings('perps.errors.connectionFailed.description')}
+-        </Text>
+-
+         {/* Only show debug details in development */}
+         {shouldShowDebugDetails && (
+           <Text
+diff --git a/app/components/UI/Perps/components/PerpsErrorState/PerpsErrorState.test.tsx b/app/components/UI/Perps/components/PerpsErrorState/PerpsErrorState.test.tsx
+index 34a1a5d6d173..b42c5979d1be 100644
+--- a/app/components/UI/Perps/components/PerpsErrorState/PerpsErrorState.test.tsx
++++ b/app/components/UI/Perps/components/PerpsErrorState/PerpsErrorState.test.tsx
+@@ -17,9 +17,6 @@ describe('PerpsErrorState', () => {
+       expect(
+         getByText(strings('perps.errors.connectionFailed.title')),
+       ).toBeTruthy();
+-      expect(
+-        getByText(strings('perps.errors.connectionFailed.description')),
+-      ).toBeTruthy();
+ 
+       const retryButton = getByText(
+         strings('perps.errors.connectionFailed.retry'),
+diff --git a/app/components/UI/Perps/components/PerpsErrorState/PerpsErrorState.tsx b/app/components/UI/Perps/components/PerpsErrorState/PerpsErrorState.tsx
+index 1c250a3de0c2..c3ff5d620bef 100644
+--- a/app/components/UI/Perps/components/PerpsErrorState/PerpsErrorState.tsx
++++ b/app/components/UI/Perps/components/PerpsErrorState/PerpsErrorState.tsx
+@@ -45,9 +45,9 @@ const PerpsErrorState: React.FC<PerpsErrorStateProps> = ({
+     switch (errorType) {
+       case PerpsErrorType.CONNECTION_FAILED:
+         return {
+-          icon: IconName.Wifi,
++          icon: IconName.Warning,
+           title: strings('perps.errors.connectionFailed.title'),
+-          description: strings('perps.errors.connectionFailed.description'),
++          description: undefined,
+           primaryAction: {
+             label: strings('perps.errors.connectionFailed.retry'),
+             onPress: onRetry,
+@@ -97,13 +97,15 @@ const PerpsErrorState: React.FC<PerpsErrorStateProps> = ({
+         >
+           {errorContent.title}
+         </Text>
+-        <Text
+-          variant={TextVariant.BodyMD}
+-          color={TextColor.Muted}
+-          style={styles.description}
+-        >
+-          {errorContent.description}
+-        </Text>
++        {errorContent.description && (
++          <Text
++            variant={TextVariant.BodyMD}
++            color={TextColor.Muted}
++            style={styles.description}
++          >
++            {errorContent.description}
++          </Text>
++        )}
+         {errorContent.primaryAction?.onPress && (
+           <Button
+             variant={ButtonVariants.Primary}
+diff --git a/locales/languages/en.json b/locales/languages/en.json
+index 1c461e858a2d..966583d3d25f 100644
+--- a/locales/languages/en.json
++++ b/locales/languages/en.json
+@@ -1332,10 +1332,10 @@
+       "orderLeverageReductionFailed": "You cannot reduce your leverage",
+       "connectionTimeout": "Connection timed out. Please check your network and try again.",
+       "connectionFailed": {
+-        "title": "Perps is temporarily offline",
++        "title": "Couldn't connect to perps",
+         "description": "We're working to get it back online soon.",
+-        "retry": "Retry",
+-        "go_back": "Go Back"
++        "retry": "Try again",
++        "go_back": "Go back"
+       },
+       "networkError": {
+         "title": "Network Error",
