@@ -26,6 +26,7 @@ research/stage1-recon/cache/
 research/stage1-recon/output/raw-diffs/
 research/stage1-recon/output/full-diffs/
 research/stage1-recon/output/batch2-diffs/
+research/stage1-recon/output/holdout-v1-candidates/
 research/stage1-recon/output/candidates.json
 research/stage1-recon/output/review_queue.md
 research/stage1-recon/output/surgical_audit_queue.md
