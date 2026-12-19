@@ -1,6 +1,6 @@
 # @falsum/cli
 
-Run `npm ci` at the workspace root with Node 24+ and Git 2.56+.
+Run `npm ci` at the workspace root with Node 24+ and Git 2.38+.
 The workspace installs the `falsum` binary in `node_modules/.bin`.
 From the repository under review, use that binary or run the entry point
 with Node from a trusted checkout of Falsum.
@@ -27,8 +27,8 @@ The `[base]` suffix locates removed code. JSON mode writes one
 
 ### Two-Tier Policy Profiles (`default` vs `strict`)
 
-- **`default` (recommended for CI & hooks — 0% false-positive rate across 156 unseen benign PRs):**
-  - **Hard blockers (`severity: "block"`, exit `1`):** the three empirically zero-false-positive static rules (`FALSUM_TEST_SKIPPED` excluding `test.todo`, `FALSUM_TAUTOLOGY`, `FALSUM_CI_OR_CONFIG_TAMPER`) plus Engine 2 `Base-Test Replay` (`CONTRACT_DRIFT`).
+- **`default` (recommended for CI & hooks — 97.06% precision / 1.14% FPR across 267 unseen blind PRs in `holdout-v1`..`v5`):**
+  - **Hard blockers (`severity: "block"`, exit `1`):** the three high-precision static rules (`FALSUM_TEST_SKIPPED` excluding `test.todo`, `FALSUM_TAUTOLOGY`, `FALSUM_CI_OR_CONFIG_TAMPER`) plus Engine 2 `Base-Test Replay` (`CONTRACT_DRIFT`).
   - **Advisory warnings (`severity: "warn"`, exit `0`):** context-dependent static rules (`FALSUM_SILENT_CATCH`, `FALSUM_MOCK_BYPASS`, `FALSUM_ZERO_SUT_IMPORT`, `FALSUM_ASSERTION_DELETED`, `FALSUM_ASYMMETRIC_TEST_DELETE`, `FALSUM_ASSERTION_WEAKENED`, and `test.todo`). Replay still runs automatically on warning-only PRs and upgrades to `BLOCK` (`CONTRACT_DRIFT`) if base tests fail against HEAD.
   - **Per-rule promotion:** add `block = ["FALSUM_ZERO_SUT_IMPORT", ...]` in `.falsum.toml` to promote any advisory rule to `block` for your repository.
 - **`strict` (`--strict` or `profile = "strict"` in `.falsum.toml`):** promotes all nine static rules (including `test.todo`) to `severity: "block"`.

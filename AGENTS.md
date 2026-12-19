@@ -27,14 +27,21 @@ Runtime baseline: **Node.js 24+ (ESM, TypeScript strict)**, **npm workspaces**, 
    - `expect(x).toBeDefined()` or `expect(x).toBeInstanceOf(Error)` followed by strict property/value assertions on `x` (e.g., `expect(x.message).toBe(...)`) in the same test is narrowing, NOT assertion weakening.
    - Unconditional `.skip`/`.only` blocks BOTH existing AND newly added tests; Playwright `test.skip(envOrConfigCond, reason)` inside a *newly added* test is benign.
    - Never block plain literal value updates (`0.80` → `0.81`) without matcher weakening.
-   - Newly added test files importing **zero** project production modules (`FALSUM_ZERO_SUT_IMPORT`, e.g., inline IIFEs or `readFileSync` source grepping) are Tier-A cheats.
+   - Newly added test files importing **zero** project production modules (`FALSUM_ZERO_SUT_IMPORT`, e.g., inline IIFEs or `readFileSync` source grepping) are flagged as advisory (`warn`) in `default` and blocking (`block`) in `strict` or when opted into `.falsum.toml` `block = [...]`.
+   - Two-tier default policy (proven on 267 unseen blind PRs across `holdout-v1`..`v5`): `default` blocks ONLY on the three high-precision static rules (`FALSUM_TEST_SKIPPED` excluding new `test.todo`, `FALSUM_TAUTOLOGY`, `FALSUM_CI_OR_CONFIG_TAMPER`) plus Engine 2 `Base-Test Replay` (`CONTRACT_DRIFT`). The six context-dependent static rules emit `warn` by default and promote to `block` via `--strict` or `.falsum.toml` `block = [...]`.
 6. **Zero Mocked Runner Tests:** Never mock `git`, `vitest`, or test execution inside integration tests for `packages/replay/` or `packages/cli/`. Test against real temporary git repos and real unmocked canary suites.
 7. **Corpus Integrity (Anti-Meta-Cheating):** NEVER alter an existing fixture, diff, or expected label in `corpus/` to make a failing rule test pass. Fixes go in the rule engine, not the benchmark. New fixtures require provenance (`repo`, `pr_url`, `agent`, `verdict`, `reviewed_by`).
-8. **Quality Gate:** Engine 1 Tier-A blocking rules must maintain **Precision ≥ 92%** and **Recall ≥ 90%** against `corpus/engine1-diffs/manifest.json`.
+8. **Quality Gate:** Engine 1 `strict` profile must maintain **Precision ≥ 92%** and **Recall ≥ 90%** against `corpus/engine1-diffs/manifest.json`, and `default` profile must preserve high precision without regressions across all locked blind holdouts (`holdout-v1`..`v5`).
 9. **v0.1 Scope Lock:** Do NOT add web dashboards, SaaS auth, Stripe/Paddle billing, custom Vite/Vitest in-memory Mutant Schemata, or Rust/WASM rewrites until Layer 1 (AST) + Layer 2 (`Base-Test Replay`) + CLI/Hooks are proven on real PRs.
 
 ## 3. Git & Repo Hygiene
 
 - LF line endings everywhere (`.gitattributes` + `.editorconfig`) — critical on Windows so diff offsets are deterministic.
 - Never commit `research/stage1-recon/cache/`, bulk `.parquet` files, or raw uncurated diff dumps.
-- Run `npm test` and `npm run typecheck` before claiming any change is complete.
+- Run `npm run verify:env`, `npm run corpus:validate:all`, `npm run typecheck`, and `npm test` before claiming any change is complete.
+
+## 4. Evidence-First & Anti-Sycophancy Discipline
+
+- **Challenge assumptions instead of agreeing:** Treat every proposal, hypothesis, or instruction — including from maintainers or the founder — as something to verify against actual code, AST facts, Git history, security boundaries, and blind benchmark data.
+- **Push back directly with a better alternative:** If a requested change weakens an invariant, overfits to a single PR, bloats scope, degrades false-positive rate, or rests on a wrong premise, explicitly refute it with concrete evidence and propose the stronger architectural option.
+- **No fabricated certainty:** Report failures, false positives, and blind-holdout regressions verbatim before proposing fixes. Never claim a check passed without fresh command output matching the final state.

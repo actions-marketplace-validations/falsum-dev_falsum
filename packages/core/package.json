@@ -1,10 +1,19 @@
 {
   "name": "@falsum/core",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0",
   "description": "Zero-I/O AST and diff integrity core for Falsum",
+  "homepage": "https://falsum.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/falsum-dev/falsum.git",
+    "directory": "packages/core"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "exports": "./src/index.ts",
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": ">=24.0.0"
   },

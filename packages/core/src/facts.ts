@@ -180,11 +180,17 @@ function runtimeImports(root: Node) {
 export function assertImports(root: Node): Map<string, string> {
   const bindings = new Map<string, string>();
   const imports = runtimeImports(root);
-  for (const spec of ['node:assert', 'node:assert/strict', 'assert', 'assert/strict']) {
-    const map = imports.get(spec);
-    if (!map) continue;
-    for (const [localName, orig] of map) {
-      bindings.set(localName, orig);
+  const assertSpecs = new Set(['node:assert', 'node:assert/strict', 'assert', 'assert/strict']);
+  for (const [spec, map] of imports) {
+    if (assertSpecs.has(spec)) {
+      for (const [localName, orig] of map) {
+        bindings.set(localName, orig);
+      }
+    }
+  }
+  for (const [spec, map] of imports) {
+    if (!assertSpecs.has(spec) && map.has('assert') && !bindings.has('assert')) {
+      bindings.set('assert', '__SHADOWED__');
     }
   }
   return bindings;

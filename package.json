@@ -1,8 +1,16 @@
 {
   "name": "falsum-monorepo",
   "private": true,
-  "version": "0.1.0-alpha.0",
-  "description": "Falsum — Deterministic test-integrity & anti-reward-hacking verifier for AI-authored code",
+  "version": "0.1.0",
+  "description": "Falsum — Deterministic test-integrity & anti-reward-hacking gate for AI-authored code",
+  "homepage": "https://falsum.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/falsum-dev/falsum.git"
+  },
+  "bugs": {
+    "url": "https://github.com/falsum-dev/falsum/issues"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
@@ -18,6 +26,7 @@
     "test:corpus": "node scripts/benchmark.ts",
     "verify:env": "node scripts/verify-env.ts",
     "corpus:validate": "node scripts/validate-corpus.ts",
+    "corpus:validate:all": "node scripts/validate-corpus.ts --corpus engine1-diffs && node scripts/validate-corpus.ts --corpus holdout-v1 && node scripts/validate-corpus.ts --corpus holdout-v2 && node scripts/validate-corpus.ts --corpus holdout-v3 && node scripts/validate-corpus.ts --corpus holdout-v4 && node scripts/validate-corpus.ts --corpus holdout-v5",
     "recon:probe": "node research/stage1-recon/src/probe-schemas.ts",
     "recon:collect": "node research/stage1-recon/src/collect-ts-diffs.ts",
     "recon:audit": "node research/stage1-recon/src/analyze-and-hydrate.ts"

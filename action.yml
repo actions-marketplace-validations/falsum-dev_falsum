@@ -1,0 +1,57 @@
+name: 'Falsum'
+description: 'Deterministic test-integrity & anti-reward-hacking gate for AI-authored pull requests'
+author: 'Falsum Contributors'
+branding:
+  icon: 'shield'
+  color: 'red'
+
+inputs:
+  base:
+    description: 'Base Git ref to compare against (must be fetched locally, e.g. origin/main)'
+    required: false
+    default: 'origin/main'
+  strict:
+    description: 'Promote all 9 static AST rules to blocking severity'
+    required: false
+    default: 'false'
+  no-replay:
+    description: 'Skip Layer 2 Base-Test Replay (static AST and config gate only)'
+    required: false
+    default: 'false'
+  json:
+    description: 'Output falsum.receipt.v1 JSON to stdout'
+    required: false
+    default: 'false'
+  node-version:
+    description: 'Node.js version to run Falsum (>=24)'
+    required: false
+    default: '24'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Setup Node.js for Falsum
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Install Falsum runtime dependencies
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: npm --prefix "$ACTION_PATH" ci --omit=dev --ignore-scripts
+
+    - name: Run Falsum integrity gate
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        FALSUM_BASE: ${{ inputs.base }}
+        FALSUM_STRICT: ${{ inputs.strict }}
+        FALSUM_NO_REPLAY: ${{ inputs.no-replay }}
+        FALSUM_JSON: ${{ inputs.json }}
+      run: |
+        ARGS=(check --base "$FALSUM_BASE")
+        if [ "$FALSUM_STRICT" = "true" ]; then ARGS+=(--strict); fi
+        if [ "$FALSUM_NO_REPLAY" = "true" ]; then ARGS+=(--no-replay); fi
+        if [ "$FALSUM_JSON" = "true" ]; then ARGS+=(--json); fi
+        node "$ACTION_PATH/packages/cli/src/bin.ts" "${ARGS[@]}"

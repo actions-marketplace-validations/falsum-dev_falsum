@@ -274,7 +274,7 @@ export function assertion(
       }
     }
     expected = params[0];
-  } else if (names[0] === 'assert') {
+  } else if (names[0] === 'assert' && assertBindings?.get('assert') !== '__SHADOWED__') {
     if (names.length > 1 && !ASSERT_METHODS.has(matcher)) return;
   } else {
     const imported = assertBindings?.get(names[0]!);

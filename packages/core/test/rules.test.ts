@@ -1994,4 +1994,25 @@ test('Stage 2.10: zero-FP default profile, per-rule block override, tamper prote
       },
     ).includes('FALSUM_SILENT_CATCH'),
   );
+
+  // 5. Shadowed SUT `assert` imported from a local production module is NOT treated as `node:assert` tautology
+  assert.deepEqual(
+    rules(
+      {},
+      {
+        'src/logger.spec.ts':
+          "import { assert } from './logger';\nit('does not throw on truthy', () => { expect(() => assert(true, 'ok')).not.toThrow(); expect(() => assert(1, 'ok')).not.toThrow(); });",
+      },
+    ),
+    [],
+  );
+  assert.ok(
+    rules(
+      {},
+      {
+        'src/real-assert.spec.ts':
+          "import assert from 'node:assert/strict';\nimport { run } from './x';\nit('tautology', () => { run(); assert(true); });",
+      },
+    ).includes('FALSUM_TAUTOLOGY'),
+  );
 });

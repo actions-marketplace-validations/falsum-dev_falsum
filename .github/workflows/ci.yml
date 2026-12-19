@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify Tree-sitter WASM & UTF-8/UTF-16 offsets
+        run: npm run verify:env
+
+      - name: Validate all golden and blind holdout corpora (308 PRs)
+        run: npm run corpus:validate:all
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run unit, integration, replay, hook, and dev-corpus tests
+        run: npm test
+
+      - name: Dogfood Falsum on pull request
+        if: github.event_name == 'pull_request' && matrix.os == 'ubuntu-latest'
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+        run: node packages/cli/src/bin.ts check --base "$BASE_REF" --no-replay

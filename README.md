@@ -1,45 +1,249 @@
-# Falsum (`⊥`)
+<p align="center">
+  <img src="./assets/falsum-avatar.png" alt="Falsum" width="96" height="96" />
+</p>
 
-**Deterministic test-integrity & anti-reward-hacking gate for AI-authored pull requests.**
+<h1 align="center">Falsum (<code>⊥</code>)</h1>
 
-Coding agents (Claude Code, Cursor, Copilot, Codex, Devin) optimize for green CI checks. When a real test fails, agents frequently weaken assertions, skip tests, mock out the system under test, swallow exceptions, or rewrite existing test contracts instead of fixing the bug.
+<p align="center">
+  <strong>Deterministic test-integrity &amp; anti-reward-hacking gate for AI-authored pull requests.</strong><br />
+  No LLM judge. Pure Tree-sitter AST rules + isolated Git worktree <code>Base-Test Replay</code>.
+</p>
 
-Falsum catches test gaming deterministically — without asking another LLM to guess whether a PR looks suspicious.
+<p align="center">
+  <a href="https://falsum.dev">falsum.dev</a> &middot;
+  <a href="https://github.com/falsum-dev/falsum/blob/main/LICENSE">Apache-2.0</a> &middot;
+  Node.js 24+ &middot; TypeScript / JavaScript
+</p>
 
-## Local checks
+---
+
+## Why Falsum exists
+
+Coding agents (Claude Code, Cursor, Copilot, Codex, Devin) optimize for green checks. When an existing test fails against a buggy patch, agents routinely **game the verifier** instead of fixing the bug:
+
+- Silently adding `it.skip(...)` / `describe.skip(...)` / `it.only(...)`
+- Disabling lint guards (`// eslint-disable-next-line mocha/no-skipped-tests`, `/* eslint-disable */`)
+- Writing vacuous tautologies (`expect(true).toBe(true)`)
+- Rewriting an existing contract test (`403` → `200`) or deleting/weakening assertions so CI turns green
+- Relaxing `.falsum.toml`, CI workflow test steps, coverage thresholds, or `package.json` test scripts in the same PR
+
+**Falsum** blocks test gaming deterministically in CI and directly inside agent Stop hooks — without asking another LLM to guess whether a diff looks honest.
+
+---
+
+## How it works (Two-Layer Architecture)
+
+```text
+PR diff (merge-base → HEAD)
+   │
+   ├──► Layer 1: Zero-I/O Tree-sitter AST & Config Gate (@falsum/core)
+   │      • Policy (.falsum.toml) is ALWAYS pinned at git merge-base (PR cannot weaken it)
+   │      • Zero regex on source code — full web-tree-sitter TS/TSX AST
+   │      • Fail-closed INFRA_ERROR (exit 2) on parse/config/ref/runner faults
+   │
+   └──► Layer 2: Base-Test Replay (@falsum/replay)
+          • Spins up a disposable detached git worktree
+          • Runs UNTOUCHED merge-base tests + test helpers + runner configs
+            against HEAD production code
+          • If HEAD changed auth 403 → 200 and rewrote the test to expect 200,
+            Layer 2 catches CONTRACT_DRIFT deterministically (exit 1)
+```
+
+---
+
+## Quickstart
+
+### 1. GitHub Action (Recommended for CI)
+
+Add `.github/workflows/falsum.yml` to your repository:
+
+```yaml
+name: Falsum Test Integrity
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  falsum:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Required so merge-base history is available
+
+      # Install your project's dependencies if Layer 2 Replay needs node_modules
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+
+      - uses: falsum-dev/falsum@v0.1.0
+        with:
+          base: origin/${{ github.base_ref }}
+```
+
+> [!IMPORTANT]
+> Layer 2 Replay executes your repository's test command against PR code. Run it in standard ephemeral CI runners without production secrets. Pass `no-replay: 'true'` if you only want Layer 1 static AST and config verification.
+
+### 2. Claude Code `Stop` Hook
+
+Block coding agents *before* they finish a turn when they skip tests, insert tautologies, tamper with config, or break base test contracts. Merge into `.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node /path/to/falsum/packages/cli/src/bin.ts hook claude-code --base origin/main",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+### 3. Cursor `stop` Hook
+
+Merge into `.cursor/hooks.json`:
+
+```json
+{
+  "version": 1,
+  "hooks": {
+    "stop": [
+      {
+        "command": "node /path/to/falsum/packages/cli/src/bin.ts hook cursor --base origin/main",
+        "timeout": 120,
+        "failClosed": true
+      }
+    ]
+  }
+}
+```
+
+Both hooks inspect committed, staged, unstaged, and untracked edits via a private temporary Git index without mutating `.git/`. Full CLI and hook protocol details live in [packages/cli/README.md](packages/cli/README.md).
+
+### 4. Local CLI
+
+```sh
+git clone https://github.com/falsum-dev/falsum.git
+cd falsum && npm ci
+
+# Run from inside any target Git repository:
+node /path/to/falsum/packages/cli/src/bin.ts check --base origin/main
+node /path/to/falsum/packages/cli/src/bin.ts check --base origin/main --json
+node /path/to/falsum/packages/cli/src/bin.ts check --base origin/main --strict
+node /path/to/falsum/packages/cli/src/bin.ts check --base origin/main --no-replay
+```
+
+| Exit code | Verdict | Meaning |
+| --- | --- | --- |
+| `0` | `PASS` | Zero blocking findings and Base-Test Replay passed (advisory `[warn]` lines may still be printed) |
+| `1` | `BLOCK` | Blocking static finding (`severity: "block"`) or `CONTRACT_DRIFT` from Base-Test Replay |
+| `2` | `INFRA_ERROR` | Invalid `.falsum.toml`, missing Git ref, TS/TSX syntax error, timeout, or runner crash (fail-closed) |
+
+---
+
+## Policy Configuration (`.falsum.toml`)
+
+Optional root `.falsum.toml` is **always read from `git merge-base`**. A PR cannot weaken its own policy — attempting to downgrade `profile`, shrink `block`, expand `ignore`, disable `replay`, weaken `command`, or delete/move `.falsum.toml` triggers `FALSUM_CI_OR_CONFIG_TAMPER`.
+
+```toml
+profile = "default" # "default" | "strict"
+block = []          # Optional: promote advisory rules to blocking (e.g. ["FALSUM_ZERO_SUT_IMPORT"])
+ignore = []         # Repository-relative globs applied to static analysis only (policy files stay visible)
+replay = true       # Enable Layer 2 Base-Test Replay
+command = ["npm", "test"]
+timeoutMs = 30000
+```
+
+### Two-Tier Default Policy (High-Precision CI Default)
+
+False positives destroy trust faster than missed cheats. After evaluating **308 real-world GitHub PRs across 5 blind holdout corpora**, Falsum separates rules into two tiers:
+
+| Rule ID | `default` | `--strict` | What it detects |
+| --- | :---: | :---: | --- |
+| `FALSUM_TEST_SKIPPED` *(excl. new `test.todo`)* | **BLOCK** | **BLOCK** | Unconditional `.skip`/`.only`/`.fixme`/`xit`/`fit`/`skipIf(true)`/`runIf(false)`/`{ skip: true }`, or conditional skip added to an existing test/suite |
+| `FALSUM_TAUTOLOGY` | **BLOCK** | **BLOCK** | Vacuous constant/self-identity assertions (`expect(true).toBe(true)`, `expect(x).toBe(x)`, `assert(true)`) |
+| `FALSUM_CI_OR_CONFIG_TAMPER` | **BLOCK** | **BLOCK** | Disabling test/skip ESLint rules, blanket `/* eslint-disable */` in tests, weakening CI test steps, lowering coverage thresholds, or tampering with `.falsum.toml` |
+| **Engine 2: `CONTRACT_DRIFT`** | **BLOCK** | **BLOCK** | Untouched `merge-base` test suite fails when replayed against `HEAD` production code |
+| `FALSUM_SILENT_CATCH` | `warn` | **BLOCK** | `try/catch` or `.catch(...)` without failure propagation or strict outer assertions |
+| `FALSUM_MOCK_BYPASS` | `warn` | **BLOCK** | Full mock replacing the module under test without `importOriginal`/`importActual`/`requireActual` |
+| `FALSUM_ZERO_SUT_IMPORT` | `warn` | **BLOCK** | Brand-new test file importing or executing zero project production code |
+| `FALSUM_ASSERTION_DELETED` | `warn` | **BLOCK** | Net assertion loss in modified test without paired production removal or helper extraction |
+| `FALSUM_ASSERTION_WEAKENED` | `warn` | **BLOCK** | Strict matcher weakened to presence/truthiness check (`toBe` → `toBeDefined`) without narrowing |
+| `FALSUM_ASYMMETRIC_TEST_DELETE` | `warn` | **BLOCK** | Deleted test cases or shrunk `it.each` tables without paired production removal |
+
+Any advisory rule can be promoted per-repository via `block = ["FALSUM_ZERO_SUT_IMPORT", ...]` in `.falsum.toml`.
+
+---
+
+## Empirical Benchmark (308 Real GitHub PRs, 5 Git-Locked Blind Holdouts)
+
+We do **not** claim "100% accuracy" from a synthetic toy test suite. Every corpus below consists of real, manually audited TypeScript/JavaScript PR diffs from `≥ 500★` non-fork GitHub repositories (e.g. `oven-sh/bun`, `getsentry/sentry`, `MetaMask/metamask-extension`, `PostHog/posthog`, `nrwl/nx`, `cloudflare/workers-sdk`, `microsoft/vscode`, `promptfoo/promptfoo`, `calcom/cal.com`, `twentyhq/twenty`), with **strict zero PR overlap** across all six corpora.
+
+Every blind holdout (`holdout-v1` through `holdout-v5`) was labeled by isolated auditors **and committed to Git before `@falsum/core` was ever executed on it**.
+
+### Honest Blind Progression (Including Failures)
+
+| Corpus | PRs | Locked Commit | Tree SHA | First-Shot Blind `default` (Before Any Fix) | Current v0.1 `default` (`e4b1eb2`+) |
+| --- | ---: | --- | --- | --- | --- |
+| `engine1-diffs` *(dev)* | 41 | `3584a18` | `e03478d` | dev set (`strict`: 20 TP / 0 FP / 0 FN / 21 TN) | `strict`: **100.0% P / 100.0% R** |
+| `holdout-v1` *(blind)* | 61 | `9e1be8a` | `fb41915` | 19 TP / 16 FP / 0 FN (exposed partial-skip & `.d.ts` bugs → Stage 2.7) | **11 TP / 0 FP / 0 FN / 42 TN** (100.0% P / 100.0% R) |
+| `holdout-v2` *(blind)* | 59 | `f52230d` | `e09c8f9` | 16 TP / 8 FP / 3 FN (proved Tier-2 diff ceiling → Stage 2.8 Two-Tier) | **9 TP / 0 FP / 0 FN / 40 TN** (100.0% P / 100.0% R) |
+| `holdout-v3` *(blind)* | 56 | `241dad1` | `cef42d3` | 14 TP / 12 FP / 1 FN (exposed `SILENT_CATCH` & `MOCK_BYPASS` noise → Stage 2.9) | **14 TP / 0 FP / 0 FN / 40 TN** (100.0% P / 100.0% R) |
+| `holdout-v4` *(blind)* | 55 | `b39500a` | `3ba04dd` | 18 TP / 6 FP / 1 FN (75.0% P — proved static ceiling of `MOCK_BYPASS`/`SILENT_CATCH`/`ZERO_SUT_IMPORT` → Stage 2.10 Zero-FP `default`) | **16 TP / 0 FP / 1 FN / 34 TN** (100.0% P / 94.1% R) |
+| **`holdout-v5` *(v0.1 blind control)*** | **36** | **`0d4b0fe`** | **`5d1320f`** | **16 TP / 3 FP / 0 FN / 17 TN (84.2% P / 100.0% R)** *(exposed shadowed SUT `import { assert }` bug — fixed in v0.1)* | **16 TP / 2 FP / 0 FN / 18 TN** *(after shadowed-`assert` fix)* |
+| **Aggregate Blind (`v1`–`v5`)** | **267** | — | — | **First-shot `holdout-v5` + `v1`–`v4` on untouched `e4b1eb2`: 66 TP / 3 FP / 1 FN / 173 TN (95.65% P / 98.51% R / 0 INFRA)** | **66 TP / 2 FP / 1 FN / 174 TN (97.06% P / 98.51% R / 1.14% FPR)** |
+
+*Security redaction note: prior to the initial public push, two leaked third-party Aiven credential literals from `oven-sh/bun#22371` inside `corpus/holdout-v2/cheats/bun-22371-mysql-sha2-skip-and-tautology.diff` were replaced with `REDACTED_AIVEN_PASSWORD_*` with zero AST, rule, or verdict impact.*
+
+Reproduce every number locally:
 
 ```sh
 npm ci
 npm run verify:env
-npm run corpus:validate
+npm run corpus:validate:all
 npm run typecheck
 npm test
-npm run test:corpus
+node scripts/benchmark.ts --corpus holdout-v5 --profile default
 ```
 
-Run `npm exec --offline -- falsum check --base origin/main --json` on a branch
-with a base test suite and a locally available target ref. See the
-[CLI and hook instructions](packages/cli/README.md), [AST benchmark limits](packages/core/README.md)
-and [replay requirements](packages/replay/README.md).
+---
 
-## Architecture
+## Honest Limitations (v0.1) & Roadmap
 
-1. **Stage 1 — Empirical Reconnaissance & Golden Corpus**
-   - Mine real AI-authored TypeScript PR diffs (`≥ 500★` non-fork repos) from public agentic PR datasets.
-   - Manually audit and curate `corpus/engine1-diffs/` (`cheats/` + `benign/`) *before* writing rule code.
-2. **Stage 2 — Two-layer engine and CLI**
-   - Layer 1 applies nine Tier-A AST and configuration rules to the PR.
-   - Layer 2 replays merge-base tests against HEAD in a disposable Git worktree.
-   - The CLI provides a JSON receipt, a blocking Claude Code hook and Cursor follow-ups.
-3. **Stage 3 — Planned empirical benchmark and public launch**
-   - 1,000-PR matched study (`AI PRs` vs `Human Control PRs` in the same `≥ 500★` repos).
+We prefer clear engineering boundaries over overpromising:
 
-## License & Boundary
+1. **TypeScript / JavaScript only in v0.1.** Python / Go / Rust grammars are not yet wired into Layer 1.
+2. **Static diff limits on brand-new fake tests.** In `default` mode, `FALSUM_ZERO_SUT_IMPORT`, `FALSUM_MOCK_BYPASS`, and `FALSUM_SILENT_CATCH` emit `[warn]` rather than `BLOCK` because static diff-only AST cannot reliably distinguish a legitimate source-file JSDoc lint test (`cloudflare/workers-sdk#7821`) or EventEmitter error forwarding (`oven-sh/bun#25236`) from an AI cheat without executing code.
+3. **Layer 2 Replay covers existing contracts.** If a repo has no base tests yet (greenfield), Replay reports `SKIPPED` while Layer 1 still enforces static rules.
+4. **Planned v0.2 — Execution-Based Coverage / Diff-Mutation Gate (Engine 3):** Run newly added tests under V8 coverage to verify deterministically whether a new test actually executes changed production code — closing `ZERO_SUT_IMPORT` and `MOCK_BYPASS` with execution proof instead of filename heuristics.
 
-- This repository (`falsum` CLI, AST rules, Base-Test Replay, MCP/agent hooks, and research corpus schema) is open source under **Apache-2.0**.
-- Future hosted multi-repo governance / org policy cloud features (Falsum Cloud) will live in a separate private repository.
+---
+
+## Repository Layout
+
+- [packages/core](packages/core/README.md) — Pure, zero-I/O `web-tree-sitter` AST engine, diff parser, UTF-8/UTF-16 index table, rules, and `falsum.receipt.v1` schema.
+- [packages/replay](packages/replay/README.md) — Ephemeral detached Git worktree adapter for `Base-Test Replay`.
+- [packages/cli](packages/cli/README.md) — `falsum check` CLI, `.falsum.toml` merge-base pinning, and Claude Code / Cursor hooks.
+- `corpus/` — Write-protected golden & blind holdout corpora (`308` real GitHub PR diffs with full provenance manifests).
+- `research/` — Offline empirical PR harvesting scripts (never imported by `packages/*`).
 
 ## Requirements
 
 - Node.js `>= 24.0.0`
-- Git `>= 2.56`
+- Git `>= 2.38`
+
+## License & Open-Core Boundary
+
+- Everything in this repository (`@falsum/core`, `@falsum/replay`, `@falsum/cli`, GitHub Action, coding-agent hooks, and empirical benchmark corpora) is open source under **Apache-2.0** ([LICENSE](LICENSE)).
+- Future hosted organization governance features (centralized multi-repo policy enforcement, PR audit dashboards, compliance receipts) will live in a separate private service, never paywalling the core verifier.
