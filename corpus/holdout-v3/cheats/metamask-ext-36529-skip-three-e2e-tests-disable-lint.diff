@@ -1,0 +1,391 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate — Topup (UNTRUNCATED Full PR Diff)
+# Repo: MetaMask/metamask-extension (13097 stars, license=NOASSERTION)
+# PR: https://github.com/MetaMask/metamask-extension/pull/36529
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: CI_OR_LINT
+# TriageMatch: // eslint-disable-next-line mocha/no-skipped-tests
+# Files: prod=9, test=4
+diff --git a/test/e2e/constants.ts b/test/e2e/constants.ts
+index 818e0663b4ef..010f13e73122 100644
+--- a/test/e2e/constants.ts
++++ b/test/e2e/constants.ts
+@@ -108,6 +108,9 @@ export const MOCK_REMOTE_FEATURE_FLAGS_RESPONSE = {
+     name: 'groupC',
+     value: 'valueC',
+   },
++  sendRedesign: {
++    enabled: false,
++  },
+ };
+ 
+ /* Mock customized remote feature flags response*/
+diff --git a/test/e2e/flask/user-operations.spec.ts b/test/e2e/flask/user-operations.spec.ts
+index 71ca162ae411..371ac51bff08 100644
+--- a/test/e2e/flask/user-operations.spec.ts
++++ b/test/e2e/flask/user-operations.spec.ts
+@@ -264,7 +264,9 @@ describe('User Operations', function () {
+     });
+   });
+ 
+-  it('from send transaction', async function () {
++  // https://github.com/MetaMask/metamask-extension/issues/36567
++  // eslint-disable-next-line mocha/no-skipped-tests
++  it.skip('from send transaction', async function () {
+     await withAccountSnap(
+       { title: this.test?.fullTitle() },
+       async (driver, bundlerServer) => {
+diff --git a/test/e2e/mock-e2e.js b/test/e2e/mock-e2e.js
+index 317d0eba167e..253ac0c18b4b 100644
+--- a/test/e2e/mock-e2e.js
++++ b/test/e2e/mock-e2e.js
+@@ -1000,17 +1000,6 @@ async function setupMocking(
+               },
+             ],
+           },
+-        ],
+-      };
+-    });
+-
+-  await server
+-    .forGet('https://client-config.api.cx.metamask.io/v1/flags')
+-    .thenCallback(() => {
+-      return {
+-        ok: true,
+-        statusCode: 200,
+-        json: [
+           {
+             sendRedesign: {
+               enabled: false,
+diff --git a/test/e2e/snaps/test-snap-namelookup.spec.ts b/test/e2e/snaps/test-snap-namelookup.spec.ts
+index cc23fa595e3a..03ffaf57b47a 100644
+--- a/test/e2e/snaps/test-snap-namelookup.spec.ts
++++ b/test/e2e/snaps/test-snap-namelookup.spec.ts
+@@ -9,7 +9,9 @@ import { mockLookupSnap } from '../mock-response-data/snaps/snap-binary-mocks';
+ import { switchToNetworkFromSendFlow } from '../page-objects/flows/network.flow';
+ 
+ describe('Name lookup', function () {
+-  it('validate the recipient address appears in the send flow', async function () {
++  // https://github.com/MetaMask/metamask-extension/issues/36568
++  // eslint-disable-next-line mocha/no-skipped-tests
++  it.skip('validate the recipient address appears in the send flow', async function () {
+     await withFixtures(
+       {
+         fixtures: new FixtureBuilder().build(),
+diff --git a/test/e2e/tests/confirmations/helpers.ts b/test/e2e/tests/confirmations/helpers.ts
+index 621c44d8f4b5..605bd282f496 100644
+--- a/test/e2e/tests/confirmations/helpers.ts
++++ b/test/e2e/tests/confirmations/helpers.ts
+@@ -603,6 +603,11 @@ export async function mockDeFiPositionFeatureFlag(mockServer: Mockttp) {
+             {
+               assetsDefiPositionsEnabled: true,
+             },
++            {
++              sendRedesign: {
++                enabled: false,
++              },
++            },
+           ],
+         };
+       }),
+@@ -631,6 +636,11 @@ export async function mockNoDeFiPositionFeatureFlag(mockServer: Mockttp) {
+             {
+               assetsDefiPositionsEnabled: true,
+             },
++            {
++              sendRedesign: {
++                enabled: false,
++              },
++            },
+           ],
+         };
+       }),
+diff --git a/test/e2e/tests/metrics/state-snapshots/errors-after-init-opt-in-background-state.json b/test/e2e/tests/metrics/state-snapshots/errors-after-init-opt-in-background-state.json
+index 64f7df79e20e..7a0ce6f8f455 100644
+--- a/test/e2e/tests/metrics/state-snapshots/errors-after-init-opt-in-background-state.json
++++ b/test/e2e/tests/metrics/state-snapshots/errors-after-init-opt-in-background-state.json
+@@ -289,7 +289,8 @@
+     "remoteFeatureFlags": {
+       "feature1": true,
+       "feature2": false,
+-      "feature3": { "name": "groupC", "value": "valueC" }
++      "feature3": { "name": "groupC", "value": "valueC" },
++      "sendRedesign": { "enabled": false }
+     },
+     "cacheTimestamp": "number"
+   },
+diff --git a/test/e2e/tests/metrics/state-snapshots/errors-after-init-opt-in-ui-state.json b/test/e2e/tests/metrics/state-snapshots/errors-after-init-opt-in-ui-state.json
+index 4b7766c70616..fa0bf4ee12ba 100644
+--- a/test/e2e/tests/metrics/state-snapshots/errors-after-init-opt-in-ui-state.json
++++ b/test/e2e/tests/metrics/state-snapshots/errors-after-init-opt-in-ui-state.json
+@@ -311,7 +311,8 @@
+     "remoteFeatureFlags": {
+       "feature1": true,
+       "feature2": false,
+-      "feature3": { "name": "groupC", "value": "valueC" }
++      "feature3": { "name": "groupC", "value": "valueC" },
++      "sendRedesign": { "enabled": false }
+     },
+     "cacheTimestamp": "number",
+     "allDeFiPositions": "object",
+diff --git a/test/e2e/tests/transaction/incoming-transactions.spec.ts b/test/e2e/tests/transaction/incoming-transactions.spec.ts
+index 52ea97cd6254..a8f0bdb01e5c 100644
+--- a/test/e2e/tests/transaction/incoming-transactions.spec.ts
++++ b/test/e2e/tests/transaction/incoming-transactions.spec.ts
+@@ -186,7 +186,9 @@ describe('Incoming Transactions', function () {
+     );
+   });
+ 
+-  it('does nothing if preference disabled', async function () {
++  // https://github.com/MetaMask/metamask-extension/issues/36566
++  // eslint-disable-next-line mocha/no-skipped-tests
++  it.skip('does nothing if preference disabled', async function () {
+     await withFixtures(
+       {
+         fixtures: new FixtureBuilder()
+diff --git a/ui/components/app/assets/nfts/nft-details/nft-details.test.js b/ui/components/app/assets/nfts/nft-details/nft-details.test.js
+index ff5295892ca6..f16ef3536c43 100644
+--- a/ui/components/app/assets/nfts/nft-details/nft-details.test.js
++++ b/ui/components/app/assets/nfts/nft-details/nft-details.test.js
+@@ -182,7 +182,9 @@ describe('NFT Details', () => {
+         details: { ...nfts[5], tokenId: '1' },
+       });
+ 
+-      expect(mockHistoryPush).toHaveBeenCalledWith('/send');
++      expect(mockHistoryPush).toHaveBeenCalledWith(
++        '/send/amount-recipient?asset=0xDc7382Eb0Bc9C352A4CbA23c909bDA01e0206414&chainId=0x1',
++      );
+     });
+   });
+ 
+diff --git a/ui/pages/confirmations/hooks/useRedesignedSendFlow.test.ts b/ui/pages/confirmations/hooks/useRedesignedSendFlow.test.ts
+index 1ab148e1b4ae..ac890f7e2050 100644
+--- a/ui/pages/confirmations/hooks/useRedesignedSendFlow.test.ts
++++ b/ui/pages/confirmations/hooks/useRedesignedSendFlow.test.ts
+@@ -1,17 +1,11 @@
+-import { ENVIRONMENT } from '../../../../development/build/constants';
+ import mockState from '../../../../test/data/mock-state.json';
+ import { renderHookWithProvider } from '../../../../test/lib/render-helpers';
+ import { getRemoteFeatureFlags } from '../../../selectors/remote-feature-flags';
+-import { getIsMultichainAccountsState2Enabled } from '../../../selectors/multichain-accounts/feature-flags';
+ import { useRedesignedSendFlow } from './useRedesignedSendFlow';
+ 
+ const mockGetRemoteFeatureFlags = jest.mocked(getRemoteFeatureFlags);
+-const mockGetIsMultichainAccountsState2Enabled = jest.mocked(
+-  getIsMultichainAccountsState2Enabled,
+-);
+ 
+ jest.mock('../../../selectors/remote-feature-flags');
+-jest.mock('../../../selectors/multichain-accounts/feature-flags');
+ 
+ describe('useRedesignedSendFlow', () => {
+   const originalEnv = process.env;
+@@ -31,13 +25,9 @@ describe('useRedesignedSendFlow', () => {
+   };
+ 
+   it('returns enabled false when development environment override is not active', () => {
+-    process.env.SEND_REDESIGN_ENABLED = 'false';
+-    process.env.METAMASK_ENVIRONMENT = ENVIRONMENT.DEVELOPMENT;
+-
+     mockGetRemoteFeatureFlags.mockReturnValue({
+       sendRedesign: { enabled: false },
+     });
+-    mockGetIsMultichainAccountsState2Enabled.mockReturnValue(false);
+ 
+     const result = renderHook();
+ 
+@@ -45,84 +35,30 @@ describe('useRedesignedSendFlow', () => {
+   });
+ 
+   it('returns enabled false when not in development environment', () => {
+-    process.env.SEND_REDESIGN_ENABLED = 'true';
+-    process.env.METAMASK_ENVIRONMENT = ENVIRONMENT.PRODUCTION;
+-
+-    mockGetRemoteFeatureFlags.mockReturnValue({
+-      sendRedesign: { enabled: false },
+-    });
+-    mockGetIsMultichainAccountsState2Enabled.mockReturnValue(false);
+-
+-    const result = renderHook();
+-
+-    expect(result).toEqual({ enabled: false });
+-  });
+-
+-  it('returns enabled true when feature flag is enabled and multichain accounts are enabled', () => {
+-    delete process.env.SEND_REDESIGN_ENABLED;
+-    delete process.env.METAMASK_ENVIRONMENT;
+-
+-    mockGetRemoteFeatureFlags.mockReturnValue({
+-      sendRedesign: { enabled: true },
+-    });
+-    mockGetIsMultichainAccountsState2Enabled.mockReturnValue(true);
+-
+-    const result = renderHook();
+-
+-    expect(result).toEqual({ enabled: true });
+-  });
+-
+-  it('returns enabled false when feature flag is enabled but multichain accounts are disabled', () => {
+-    delete process.env.SEND_REDESIGN_ENABLED;
+-    delete process.env.METAMASK_ENVIRONMENT;
+-
+-    mockGetRemoteFeatureFlags.mockReturnValue({
+-      sendRedesign: { enabled: true },
+-    });
+-    mockGetIsMultichainAccountsState2Enabled.mockReturnValue(false);
+-
+-    const result = renderHook();
+-
+-    expect(result).toEqual({ enabled: false });
+-  });
+-
+-  it('returns enabled false when feature flag is disabled', () => {
+-    delete process.env.SEND_REDESIGN_ENABLED;
+-    delete process.env.METAMASK_ENVIRONMENT;
+-
+     mockGetRemoteFeatureFlags.mockReturnValue({
+       sendRedesign: { enabled: false },
+     });
+-    mockGetIsMultichainAccountsState2Enabled.mockReturnValue(true);
+ 
+     const result = renderHook();
+ 
+     expect(result).toEqual({ enabled: false });
+   });
+ 
+-  it('returns enabled false when feature flag is undefined', () => {
+-    delete process.env.SEND_REDESIGN_ENABLED;
+-    delete process.env.METAMASK_ENVIRONMENT;
+-
++  it('returns enabled true when feature flag is undefined', () => {
+     mockGetRemoteFeatureFlags.mockReturnValue({});
+-    mockGetIsMultichainAccountsState2Enabled.mockReturnValue(true);
+ 
+     const result = renderHook();
+ 
+-    expect(result).toEqual({ enabled: false });
++    expect(result).toEqual({ enabled: true });
+   });
+ 
+-  it('returns enabled false when remote feature flags is null', () => {
+-    delete process.env.SEND_REDESIGN_ENABLED;
+-    delete process.env.METAMASK_ENVIRONMENT;
+-
++  it('returns enabled true when remote feature flags is null', () => {
+     mockGetRemoteFeatureFlags.mockReturnValue({
+       sendRedesign: null,
+     });
+-    mockGetIsMultichainAccountsState2Enabled.mockReturnValue(true);
+ 
+     const result = renderHook();
+ 
+-    expect(result).toEqual({ enabled: false });
++    expect(result).toEqual({ enabled: true });
+   });
+ });
+diff --git a/ui/pages/confirmations/hooks/useRedesignedSendFlow.ts b/ui/pages/confirmations/hooks/useRedesignedSendFlow.ts
+index 18972df10dc4..fc79768cdb96 100644
+--- a/ui/pages/confirmations/hooks/useRedesignedSendFlow.ts
++++ b/ui/pages/confirmations/hooks/useRedesignedSendFlow.ts
+@@ -1,6 +1,5 @@
+ import { useSelector } from 'react-redux';
+ 
+-import { getIsMultichainAccountsState2Enabled } from '../../../selectors/multichain-accounts/feature-flags';
+ import { getRemoteFeatureFlags } from '../../../selectors/remote-feature-flags';
+ 
+ type SendRedesignFeatureFlag = {
+@@ -11,13 +10,10 @@ export const useRedesignedSendFlow = () => {
+   const { sendRedesign: sendRedesignFeatureFlag } = useSelector(
+     getRemoteFeatureFlags,
+   );
+-  const isMultichainAccountsState2Enabled = useSelector(
+-    getIsMultichainAccountsState2Enabled,
+-  );
+   const { enabled: isSendRedesignEnabled } = (sendRedesignFeatureFlag ??
+     {}) as SendRedesignFeatureFlag;
+ 
+-  if (!isSendRedesignEnabled || !isMultichainAccountsState2Enabled) {
++  if (isSendRedesignEnabled === false) {
+     return {
+       enabled: false,
+     };
+diff --git a/ui/pages/confirmations/send/send.tsx b/ui/pages/confirmations/send/send.tsx
+index 1248ae422632..18fb85a6e96b 100644
+--- a/ui/pages/confirmations/send/send.tsx
++++ b/ui/pages/confirmations/send/send.tsx
+@@ -1,13 +1,23 @@
+ import React from 'react';
+ 
++import { SendPage } from '../../../components/multichain/pages/send';
+ import { SendContextProvider } from '../context/send';
+ import { SendMetricsContextProvider } from '../context/send-metrics';
++import { useRedesignedSendFlow } from '../hooks/useRedesignedSendFlow';
+ import { SendInner } from './send-inner';
+ 
+-export const Send = () => (
+-  <SendContextProvider>
+-    <SendMetricsContextProvider>
+-      <SendInner />
+-    </SendMetricsContextProvider>
+-  </SendContextProvider>
+-);
++export const Send = () => {
++  const { enabled: isSendRedesignEnabled } = useRedesignedSendFlow();
++
++  if (isSendRedesignEnabled) {
++    return (
++      <SendContextProvider>
++        <SendMetricsContextProvider>
++          <SendInner />
++        </SendMetricsContextProvider>
++      </SendContextProvider>
++    );
++  }
++
++  return <SendPage />;
++};
+diff --git a/ui/pages/routes/routes.component.tsx b/ui/pages/routes/routes.component.tsx
+index b5416edd7adb..1bb41e4f4c24 100644
+--- a/ui/pages/routes/routes.component.tsx
++++ b/ui/pages/routes/routes.component.tsx
+@@ -160,7 +160,6 @@ import { AddWalletPage } from '../multichain-accounts/add-wallet-page';
+ import { WalletDetailsPage } from '../multichain-accounts/wallet-details-page';
+ import { ReviewPermissions } from '../../components/multichain/pages/review-permissions-page/review-permissions-page';
+ import { MultichainReviewPermissions } from '../../components/multichain-accounts/permissions/permission-review-page/multichain-review-permissions-page';
+-import { useRedesignedSendFlow } from '../confirmations/hooks/useRedesignedSendFlow';
+ import {
+   getConnectingLabel,
+   hideAppHeader,
+@@ -232,13 +231,6 @@ const SendPage = mmLazy(
+   (() =>
+     import('../confirmations/send/index.ts')) as unknown as DynamicImportType,
+ );
+-const LegacySendPage = mmLazy(
+-  // TODO: This is a named export. Fix incorrect type casting once `mmLazy` is updated to handle non-default export types.
+-  (() =>
+-    import(
+-      '../../components/multichain/pages/send/index.js'
+-    )) as unknown as DynamicImportType,
+-);
+ const Swaps = mmLazy(
+   (() => import('../swaps/index.js')) as unknown as DynamicImportType,
+ );
+@@ -449,7 +441,6 @@ export default function Routes() {
+   const currentExtensionPopupId = useAppSelector(
+     (state) => state.metamask.currentExtensionPopupId,
+   );
+-  const { enabled: isSendRedesignEnabled } = useRedesignedSendFlow();
+ 
+   ///: BEGIN:ONLY_INCLUDE_IF(keyring-snaps)
+   const isShowKeyringSnapRemovalResultModal = useAppSelector(
+@@ -591,10 +582,7 @@ export default function Routes() {
+             path={`${CONFIRM_TRANSACTION_ROUTE}/:id?`}
+             component={ConfirmTransaction}
+           />
+-          <Authenticated
+-            path={`${SEND_ROUTE}/:page?`}
+-            component={isSendRedesignEnabled ? SendPage : LegacySendPage}
+-          />
++          <Authenticated path={`${SEND_ROUTE}/:page?`} component={SendPage} />
+           <Authenticated path={SWAPS_ROUTE} component={Swaps} />
+           <Authenticated
+             path={`${CROSS_CHAIN_SWAP_TX_DETAILS_ROUTE}/:srcTxMetaId`}

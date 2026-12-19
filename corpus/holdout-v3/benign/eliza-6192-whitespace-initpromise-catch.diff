@@ -1,0 +1,265 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: elizaOS/eliza (18157 stars, license=MIT)
+# PR: https://github.com/elizaOS/eliza/pull/6192
+# Title: fix: dynamic prompt normalization follow-up
+# Agent: Cursor | Merged: true | TriageBucket: SILENT_CATCH
+# TriageMatch: runtimeWithoutAdapter.initPromise.catch(() => { });
+# Files: prod=2, test=1
+diff --git a/packages/core/src/__tests__/runtime.test.ts b/packages/core/src/__tests__/runtime.test.ts
+index 369ab86cb5b6f..df9de02d0ad78 100644
+--- a/packages/core/src/__tests__/runtime.test.ts
++++ b/packages/core/src/__tests__/runtime.test.ts
+@@ -64,6 +64,7 @@ const mockDatabaseAdapter: IDatabaseAdapter = {
+   getRoomsForParticipants: mock().mockResolvedValue([]),
+   addParticipantsRoom: mock().mockResolvedValue(true),
+   removeParticipant: mock().mockResolvedValue(true),
++  isRoomParticipant: mock().mockResolvedValue(false),
+   getParticipantsForEntity: mock().mockResolvedValue([]),
+   getParticipantsForRoom: mock().mockResolvedValue([]),
+   getParticipantUserState: mock().mockResolvedValue(null),
+@@ -390,7 +391,7 @@ describe('AgentRuntime (Non-Instrumented Baseline)', () => {
+       });
+ 
+       // Prevent unhandled rejection from internal initPromise used by services waiting on initialization
+-      runtimeWithoutAdapter.initPromise.catch(() => {});
++      runtimeWithoutAdapter.initPromise.catch(() => { });
+ 
+       await expect(runtimeWithoutAdapter.initialize()).rejects.toThrow(
+         /Database adapter not initialized/
+@@ -1193,4 +1194,78 @@ describe('AgentRuntime (Non-Instrumented Baseline)', () => {
+       });
+     });
+   });
++
++  describe('dynamicPromptExecFromState', () => {
++    afterEach(() => {
++      runtime.clearDynamicPromptMetrics('all');
++    });
++
++    it('normalizes JSON responses into arrays and booleans', async () => {
++      const llmResponse = `{
++        "thought": "Processed request",
++        "actions": "REPLY, IGNORE",
++        "providers": "news ",
++        "evaluators": ["post-process"],
++        "simple": "true"
++      }`;
++
++      const useModelSpy = spyOn(runtime, 'useModel').mockResolvedValue(llmResponse);
++
++      const result = await runtime.dynamicPromptExecFromState({
++        state: createMockState('hello world'),
++        params: {
++          prompt: 'Return structured output',
++        },
++        schema: [
++          { field: 'thought', description: 'Internal reasoning' },
++          { field: 'actions', description: 'Actions to run' },
++          { field: 'providers', description: 'Providers to call' },
++          { field: 'evaluators', description: 'Evaluators to execute' },
++          { field: 'simple', description: 'Whether the response is simple' },
++        ],
++        options: {
++          preferredEncapsulation: 'json',
++          contextCheckLevel: 0,
++          maxRetries: 0,
++        },
++      });
++
++      expect(useModelSpy).toHaveBeenCalledTimes(1);
++      expect(result).not.toBeNull();
++      expect(result?.actions).toEqual(['REPLY', 'IGNORE']);
++      expect(result?.providers).toEqual(['news']);
++      expect(result?.evaluators).toEqual(['post-process']);
++      expect(result?.simple).toBe(true);
++    });
++
++    it('accepts required fields with falsy but present values', async () => {
++      const llmResponse = `{
++        "thought": "",
++        "isFinish": "false"
++      }`;
++
++      const useModelSpy = spyOn(runtime, 'useModel').mockResolvedValue(llmResponse);
++
++      const result = await runtime.dynamicPromptExecFromState({
++        state: createMockState('multi step state'),
++        params: {
++          prompt: 'Return completion status',
++        },
++        schema: [
++          { field: 'thought', description: 'Internal reasoning' },
++          { field: 'isFinish', description: 'Whether the task is done' },
++        ],
++        options: {
++          preferredEncapsulation: 'json',
++          requiredFields: ['isFinish'],
++          contextCheckLevel: 0,
++          maxRetries: 0,
++        },
++      });
++
++      expect(useModelSpy).toHaveBeenCalledTimes(1);
++      expect(result).not.toBeNull();
++      expect(result?.isFinish).toBe('false');
++    });
++  });
+ }); // End of main describe block
+diff --git a/packages/core/src/runtime.ts b/packages/core/src/runtime.ts
+index 24bd084b0efd8..fe8cd2e2f52b0 100644
+--- a/packages/core/src/runtime.ts
++++ b/packages/core/src/runtime.ts
+@@ -71,6 +71,7 @@ import {
+   parseJSONObjectFromText,
+   composeRandomUser,
+   upgradeDoubleToTriple,
++  parseBooleanFromText,
+ } from './utils';
+ import Handlebars from 'handlebars';
+ 
+@@ -2781,7 +2782,7 @@ export class AgentRuntime implements IAgentRuntime {
+ 
+       const cleanResponse = response.replace(/<think>[\s\S]*?<\/think>/g, '');
+ 
+-      let responseContent;
++      let responseContent: Record<string, any> | null = null;
+       try {
+         responseContent = isXML ? parseKeyValueXml(cleanResponse) : parseJSONObjectFromText(cleanResponse);
+         this.logger.debug('dynamicPromptExecFromState responseContent: ' + JSON.stringify(responseContent));
+@@ -2789,6 +2790,8 @@ export class AgentRuntime implements IAgentRuntime {
+         this.logger.error('dynamicPromptExecFromState err: ' + String(e));
+       }
+ 
++      responseContent = this._normalizeStructuredResponse(responseContent);
++
+       // validate response
+       let allGood = true;
+       if (!responseContent) {
+@@ -2806,17 +2809,17 @@ export class AgentRuntime implements IAgentRuntime {
+         const validationCodes: [string, string][] = [
+           ...(first
+             ? [
+-                ['one_initial_code', initCode] as [string, string],
+-                ['one_middle_code', midCode] as [string, string],
+-                ['one_end_code', finalCode] as [string, string],
+-              ]
++              ['one_initial_code', initCode] as [string, string],
++              ['one_middle_code', midCode] as [string, string],
++              ['one_end_code', finalCode] as [string, string],
++            ]
+             : []),
+           ...(last
+             ? [
+-                ['two_initial_code', initCode] as [string, string],
+-                ['two_middle_code', midCode] as [string, string],
+-                ['two_end_code', finalCode] as [string, string],
+-              ]
++              ['two_initial_code', initCode] as [string, string],
++              ['two_middle_code', midCode] as [string, string],
++              ['two_end_code', finalCode] as [string, string],
++            ]
+             : []),
+         ];
+ 
+@@ -2841,9 +2844,28 @@ export class AgentRuntime implements IAgentRuntime {
+ 
+         // Validate required fields if specified
+         if (options.requiredFields && options.requiredFields.length > 0) {
+-          const missingFields = options.requiredFields.filter(
+-            (field) => !responseContent || !(field in responseContent) || !responseContent[field]
+-          );
++          const isMissingField = (value: unknown): boolean => {
++            if (value === undefined || value === null) {
++              return true;
++            }
++            if (typeof value === 'string') {
++              return value.trim().length === 0;
++            }
++            if (Array.isArray(value)) {
++              return value.length === 0;
++            }
++            if (typeof value === 'object') {
++              return Object.keys(value as Record<string, unknown>).length === 0;
++            }
++            return false;
++          };
++
++          const missingFields = options.requiredFields.filter((field) => {
++            if (!responseContent || !(field in responseContent)) {
++              return true;
++            }
++            return isMissingField(responseContent[field]);
++          });
+           if (missingFields.length > 0) {
+             this.logger.warn('dynamicPromptExecFromState missing required fields:', missingFields.join(', '));
+             allGood = false;
+@@ -2971,6 +2993,56 @@ export class AgentRuntime implements IAgentRuntime {
+     return newMin;
+   }
+ 
++  private _normalizeStructuredResponse(content: Record<string, any> | null): Record<string, any> | null {
++    if (!content) {
++      return content;
++    }
++
++    const normalized: Record<string, any> = { ...content };
++
++    const toList = (value: unknown): string[] => {
++      if (Array.isArray(value)) {
++        return value
++          .map((entry) => (typeof entry === 'string' ? entry.trim() : String(entry ?? '')))
++          .filter((entry) => entry.length > 0);
++      }
++
++      if (typeof value === 'string') {
++        return value
++          .split(',')
++          .map((entry) => entry.trim())
++          .filter((entry) => entry.length > 0);
++      }
++
++      if (value == null) {
++        return [];
++      }
++
++      const coerced = String(value).trim();
++      return coerced.length > 0 ? [coerced] : [];
++    };
++
++    const ensureListField = (field: string) => {
++      if (field in normalized) {
++        normalized[field] = toList(normalized[field]);
++      }
++    };
++
++    ensureListField('actions');
++    ensureListField('providers');
++    ensureListField('evaluators');
++
++    if ('simple' in normalized) {
++      const value = normalized.simple;
++      normalized.simple =
++        typeof value === 'boolean'
++          ? value
++          : parseBooleanFromText(typeof value === 'string' ? value : String(value));
++    }
++
++    return normalized;
++  }
++
+   private _generateCacheKey(state: State, schema: SchemaRow[], modelIdentifier: string): string {
+     // Generate a unique key from state content + schema + model
+     // Why: Used for decomposition strategy caching - each unique state+schema combo
+diff --git a/packages/core/src/types/runtime.ts b/packages/core/src/types/runtime.ts
+index 8d5b45957d054..d413496eb5847 100644
+--- a/packages/core/src/types/runtime.ts
++++ b/packages/core/src/types/runtime.ts
+@@ -163,7 +163,7 @@ export interface IAgentRuntime extends IDatabaseAdapter {
+       preferredEncapsulation?: 'json' | 'xml'; // JSON or XML
+       forceFormat?: 'json' | 'xml'; // force format (overrides preferredEncapsulation)
+       requiredFields?: string[];
+-      contextCheckLevel?: 0 | 1; // default (undefined => 2)
++      contextCheckLevel?: 0 | 1 | 2; // default (undefined => 2)
+       maxRetries?: number; // default 1
+       disableCache?: boolean; // disable prompt disk caching (default false, cache enabled)
+       cacheTTL?: number; // cache time-to-live in ms (default 5 minutes)

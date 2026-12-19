@@ -1,0 +1,510 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: formbricks/formbricks (12045 stars, license=NOASSERTION)
+# PR: https://github.com/formbricks/formbricks/pull/7206
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_TEST_MOVE_OR_SPLIT
+# TriageMatch: renamed:apps/web/modules/api/lib/validation.test.ts
+# Files: prod=10, test=1
+diff --git a/.github/workflows/translation-check.yml b/.github/workflows/translation-check.yml
+index c901eb583240..30e90872ec27 100644
+--- a/.github/workflows/translation-check.yml
++++ b/.github/workflows/translation-check.yml
+@@ -32,21 +32,20 @@ jobs:
+         with:
+           egress-policy: audit
+ 
+-      - name: Checkout repository
+-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+-
+-      - name: Setup Node.js
+-        uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4.2.0
++      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+         with:
+-          node-version: 18
++          fetch-depth: 0 # Shallow clones should be disabled for a better relevancy of analysis
+ 
+-      - name: Setup pnpm
+-        uses: pnpm/action-setup@a3252b78c470c02df07e9d59298aecedc3ccdd6d # v3.0.0
++      - name: Setup Node.js 22.x
++        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
+         with:
+-          version: 9.15.9
++          node-version: 22.x
++
++      - name: Install pnpm
++        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+ 
+       - name: Install dependencies
+-        run: pnpm install --frozen-lockfile
++        run: pnpm install --config.platform=linux --config.architecture=x64
+ 
+       - name: Validate translation keys
+         run: |
+diff --git a/apps/web/app/api/v1/client/[environmentId]/responses/[responseId]/route.ts b/apps/web/app/api/v1/client/[environmentId]/responses/[responseId]/route.ts
+index c67af83fb2d2..122af961e34f 100644
+--- a/apps/web/app/api/v1/client/[environmentId]/responses/[responseId]/route.ts
++++ b/apps/web/app/api/v1/client/[environmentId]/responses/[responseId]/route.ts
+@@ -1,13 +1,15 @@
+ import { NextRequest } from "next/server";
+ import { logger } from "@formbricks/logger";
+ import { DatabaseError, InvalidInputError, ResourceNotFoundError } from "@formbricks/types/errors";
+-import { ZResponseUpdateInput } from "@formbricks/types/responses";
++import { TResponse, TResponseUpdateInput, ZResponseUpdateInput } from "@formbricks/types/responses";
++import { TSurvey } from "@formbricks/types/surveys/types";
+ import { responses } from "@/app/lib/api/response";
+ import { transformErrorToDetails } from "@/app/lib/api/validator";
+ import { withV1ApiWrapper } from "@/app/lib/api/with-api-logging";
+ import { sendToPipeline } from "@/app/lib/pipelines";
+ import { getResponse } from "@/lib/response/service";
+ import { getSurvey } from "@/lib/survey/service";
++import { formatValidationErrorsForV1Api, validateResponseData } from "@/modules/api/lib/validation";
+ import { validateOtherOptionLengthForMultipleChoice } from "@/modules/api/v2/lib/element";
+ import { createQuotaFullObject } from "@/modules/ee/quotas/lib/helpers";
+ import { validateFileUploads } from "@/modules/storage/utils";
+@@ -31,6 +33,38 @@ const handleDatabaseError = (error: Error, url: string, endpoint: string, respon
+   return responses.internalServerErrorResponse("Unknown error occurred", true);
+ };
+ 
++const validateResponse = (
++  response: TResponse,
++  survey: TSurvey,
++  responseUpdateInput: TResponseUpdateInput
++) => {
++  // Validate response data against validation rules
++  const mergedData = {
++    ...response.data,
++    ...responseUpdateInput.data,
++  };
++
++  const isFinished = responseUpdateInput.finished ?? false;
++
++  const validationErrors = validateResponseData(
++    survey.blocks,
++    mergedData,
++    responseUpdateInput.language ?? response.language ?? "en",
++    isFinished,
++    survey.questions
++  );
++
++  if (validationErrors) {
++    return {
++      response: responses.badRequestResponse(
++        "Validation failed",
++        formatValidationErrorsForV1Api(validationErrors),
++        true
++      ),
++    };
++  }
++};
++
+ export const PUT = withV1ApiWrapper({
+   handler: async ({
+     req,
+@@ -113,6 +147,11 @@ export const PUT = withV1ApiWrapper({
+       };
+     }
+ 
++    const validationResult = validateResponse(response, survey, inputValidation.data);
++    if (validationResult) {
++      return validationResult;
++    }
++
+     // update response with quota evaluation
+     let updatedResponse;
+     try {
+diff --git a/apps/web/app/api/v1/client/[environmentId]/responses/route.ts b/apps/web/app/api/v1/client/[environmentId]/responses/route.ts
+index 4ac3f35edce3..af4aaff8e6dc 100644
+--- a/apps/web/app/api/v1/client/[environmentId]/responses/route.ts
++++ b/apps/web/app/api/v1/client/[environmentId]/responses/route.ts
+@@ -6,12 +6,14 @@ import { ZEnvironmentId } from "@formbricks/types/environment";
+ import { InvalidInputError } from "@formbricks/types/errors";
+ import { TResponseWithQuotaFull } from "@formbricks/types/quota";
+ import { TResponseInput, ZResponseInput } from "@formbricks/types/responses";
++import { TSurvey } from "@formbricks/types/surveys/types";
+ import { responses } from "@/app/lib/api/response";
+ import { transformErrorToDetails } from "@/app/lib/api/validator";
+ import { withV1ApiWrapper } from "@/app/lib/api/with-api-logging";
+ import { sendToPipeline } from "@/app/lib/pipelines";
+ import { getSurvey } from "@/lib/survey/service";
+ import { getClientIpFromHeaders } from "@/lib/utils/client-ip";
++import { formatValidationErrorsForV1Api, validateResponseData } from "@/modules/api/lib/validation";
+ import { getIsContactsEnabled } from "@/modules/ee/license-check/lib/utils";
+ import { createQuotaFullObject } from "@/modules/ee/quotas/lib/helpers";
+ import { validateFileUploads } from "@/modules/storage/utils";
+@@ -33,6 +35,27 @@ export const OPTIONS = async (): Promise<Response> => {
+   );
+ };
+ 
++const validateResponse = (responseInputData: TResponseInput, survey: TSurvey) => {
++  // Validate response data against validation rules
++  const validationErrors = validateResponseData(
++    survey.blocks,
++    responseInputData.data,
++    responseInputData.language ?? "en",
++    responseInputData.finished,
++    survey.questions
++  );
++
++  if (validationErrors) {
++    return {
++      response: responses.badRequestResponse(
++        "Validation failed",
++        formatValidationErrorsForV1Api(validationErrors),
++        true
++      ),
++    };
++  }
++};
++
+ export const POST = withV1ApiWrapper({
+   handler: async ({ req, props }: { req: NextRequest; props: Context }) => {
+     const params = await props.params;
+@@ -123,6 +146,11 @@ export const POST = withV1ApiWrapper({
+       };
+     }
+ 
++    const validationResult = validateResponse(responseInputData, survey);
++    if (validationResult) {
++      return validationResult;
++    }
++
+     let response: TResponseWithQuotaFull;
+     try {
+       const meta: TResponseInput["meta"] = {
+diff --git a/apps/web/app/api/v1/management/responses/[responseId]/route.ts b/apps/web/app/api/v1/management/responses/[responseId]/route.ts
+index 66333e3ce0e5..189fdfee639c 100644
+--- a/apps/web/app/api/v1/management/responses/[responseId]/route.ts
++++ b/apps/web/app/api/v1/management/responses/[responseId]/route.ts
+@@ -8,10 +8,7 @@ import { TApiAuditLog, TApiKeyAuthentication, withV1ApiWrapper } from "@/app/lib
+ import { sendToPipeline } from "@/app/lib/pipelines";
+ import { deleteResponse, getResponse } from "@/lib/response/service";
+ import { getSurvey } from "@/lib/survey/service";
+-import {
+-  formatValidationErrorsForV1Api,
+-  validateResponseData,
+-} from "@/modules/api/v2/management/responses/lib/validation";
++import { formatValidationErrorsForV1Api, validateResponseData } from "@/modules/api/lib/validation";
+ import { hasPermission } from "@/modules/organization/settings/api-keys/lib/utils";
+ import { validateFileUploads } from "@/modules/storage/utils";
+ import { updateResponseWithQuotaEvaluation } from "./lib/response";
+@@ -149,6 +146,7 @@ export const PUT = withV1ApiWrapper({
+         result.survey.blocks,
+         responseUpdate.data,
+         responseUpdate.language ?? "en",
++        responseUpdate.finished,
+         result.survey.questions
+       );
+ 
+diff --git a/apps/web/app/api/v1/management/responses/route.ts b/apps/web/app/api/v1/management/responses/route.ts
+index 49090e33fd3d..8d9219754335 100644
+--- a/apps/web/app/api/v1/management/responses/route.ts
++++ b/apps/web/app/api/v1/management/responses/route.ts
+@@ -7,10 +7,7 @@ import { transformErrorToDetails } from "@/app/lib/api/validator";
+ import { TApiAuditLog, TApiKeyAuthentication, withV1ApiWrapper } from "@/app/lib/api/with-api-logging";
+ import { sendToPipeline } from "@/app/lib/pipelines";
+ import { getSurvey } from "@/lib/survey/service";
+-import {
+-  formatValidationErrorsForV1Api,
+-  validateResponseData,
+-} from "@/modules/api/v2/management/responses/lib/validation";
++import { formatValidationErrorsForV1Api, validateResponseData } from "@/modules/api/lib/validation";
+ import { hasPermission } from "@/modules/organization/settings/api-keys/lib/utils";
+ import { validateFileUploads } from "@/modules/storage/utils";
+ import {
+@@ -158,6 +155,7 @@ export const POST = withV1ApiWrapper({
+         surveyResult.survey.blocks,
+         responseInput.data,
+         responseInput.language ?? "en",
++        responseInput.finished,
+         surveyResult.survey.questions
+       );
+ 
+diff --git a/apps/web/app/api/v2/client/[environmentId]/responses/route.ts b/apps/web/app/api/v2/client/[environmentId]/responses/route.ts
+index b366e0417baa..d4427739e07b 100644
+--- a/apps/web/app/api/v2/client/[environmentId]/responses/route.ts
++++ b/apps/web/app/api/v2/client/[environmentId]/responses/route.ts
+@@ -11,6 +11,7 @@ import { sendToPipeline } from "@/app/lib/pipelines";
+ import { getSurvey } from "@/lib/survey/service";
+ import { getElementsFromBlocks } from "@/lib/survey/utils";
+ import { getClientIpFromHeaders } from "@/lib/utils/client-ip";
++import { formatValidationErrorsForV1Api, validateResponseData } from "@/modules/api/lib/validation";
+ import { validateOtherOptionLengthForMultipleChoice } from "@/modules/api/v2/lib/element";
+ import { getIsContactsEnabled } from "@/modules/ee/license-check/lib/utils";
+ import { createQuotaFullObject } from "@/modules/ee/quotas/lib/helpers";
+@@ -106,6 +107,23 @@ export const POST = async (request: Request, context: Context): Promise<Response
+     );
+   }
+ 
++  // Validate response data against validation rules
++  const validationErrors = validateResponseData(
++    survey.blocks,
++    responseInputData.data,
++    responseInputData.language ?? "en",
++    responseInputData.finished,
++    survey.questions
++  );
++
++  if (validationErrors) {
++    return responses.badRequestResponse(
++      "Validation failed",
++      formatValidationErrorsForV1Api(validationErrors),
++      true
++    );
++  }
++
+   let response: TResponseWithQuotaFull;
+   try {
+     const meta: TResponseInputV2["meta"] = {
+diff --git a/apps/web/modules/api/v2/management/responses/lib/validation.test.ts b/apps/web/modules/api/lib/validation.test.ts
+similarity index 81%
+rename from apps/web/modules/api/v2/management/responses/lib/validation.test.ts
+rename to apps/web/modules/api/lib/validation.test.ts
+index cb1752fc90ac..ebb75d8d566e 100644
+--- a/apps/web/modules/api/v2/management/responses/lib/validation.test.ts
++++ b/apps/web/modules/api/lib/validation.test.ts
+@@ -5,10 +5,10 @@ import { TSurveyElementTypeEnum } from "@formbricks/types/surveys/elements";
+ import { TSurveyQuestion, TSurveyQuestionTypeEnum } from "@formbricks/types/surveys/types";
+ import { TValidationErrorMap } from "@formbricks/types/surveys/validation-rules";
+ import {
+-  formatValidationErrorsForApi,
+   formatValidationErrorsForV1Api,
++  formatValidationErrorsForV2Api,
+   validateResponseData,
+-} from "./validation";
++} from "@/modules/api/lib/validation";
+ 
+ const mockTransformQuestionsToBlocks = vi.fn();
+ const mockGetElementsFromBlocks = vi.fn();
+@@ -95,7 +95,7 @@ describe("validateResponseData", () => {
+     mockGetElementsFromBlocks.mockReturnValue(mockElements);
+     mockValidateBlockResponses.mockReturnValue({});
+ 
+-    validateResponseData([], mockResponseData, "en", mockQuestions);
++    validateResponseData([], mockResponseData, "en", true, mockQuestions);
+ 
+     expect(mockTransformQuestionsToBlocks).toHaveBeenCalledWith(mockQuestions, []);
+     expect(mockGetElementsFromBlocks).toHaveBeenCalledWith(transformedBlocks);
+@@ -105,15 +105,15 @@ describe("validateResponseData", () => {
+     mockGetElementsFromBlocks.mockReturnValue(mockElements);
+     mockValidateBlockResponses.mockReturnValue({});
+ 
+-    validateResponseData(mockBlocks, mockResponseData, "en", mockQuestions);
++    validateResponseData(mockBlocks, mockResponseData, "en", true, mockQuestions);
+ 
+     expect(mockTransformQuestionsToBlocks).not.toHaveBeenCalled();
+   });
+ 
+   test("should return null when both blocks and questions are empty", () => {
+-    expect(validateResponseData([], mockResponseData, "en", [])).toBeNull();
+-    expect(validateResponseData(null, mockResponseData, "en", [])).toBeNull();
+-    expect(validateResponseData(undefined, mockResponseData, "en", null)).toBeNull();
++    expect(validateResponseData([], mockResponseData, "en", true, [])).toBeNull();
++    expect(validateResponseData(null, mockResponseData, "en", true, [])).toBeNull();
++    expect(validateResponseData(undefined, mockResponseData, "en", true, null)).toBeNull();
+   });
+ 
+   test("should use default language code", () => {
+@@ -124,15 +124,36 @@ describe("validateResponseData", () => {
+ 
+     expect(mockValidateBlockResponses).toHaveBeenCalledWith(mockElements, mockResponseData, "en");
+   });
++
++  test("should validate only present fields when finished is false", () => {
++    const partialResponseData: TResponseData = { element1: "test" };
++    const partialElements = [mockElements[0]];
++    mockGetElementsFromBlocks.mockReturnValue(mockElements);
++    mockValidateBlockResponses.mockReturnValue({});
++
++    validateResponseData(mockBlocks, partialResponseData, "en", false);
++
++    expect(mockValidateBlockResponses).toHaveBeenCalledWith(partialElements, partialResponseData, "en");
++  });
++
++  test("should validate all fields when finished is true", () => {
++    const partialResponseData: TResponseData = { element1: "test" };
++    mockGetElementsFromBlocks.mockReturnValue(mockElements);
++    mockValidateBlockResponses.mockReturnValue({});
++
++    validateResponseData(mockBlocks, partialResponseData, "en", true);
++
++    expect(mockValidateBlockResponses).toHaveBeenCalledWith(mockElements, partialResponseData, "en");
++  });
+ });
+ 
+-describe("formatValidationErrorsForApi", () => {
++describe("formatValidationErrorsForV2Api", () => {
+   test("should convert error map to V2 API format", () => {
+     const errorMap: TValidationErrorMap = {
+       element1: [{ ruleId: "minLength", ruleType: "minLength", message: "Min length required" }],
+     };
+ 
+-    const result = formatValidationErrorsForApi(errorMap);
++    const result = formatValidationErrorsForV2Api(errorMap);
+ 
+     expect(result).toEqual([
+       {
+@@ -151,7 +172,7 @@ describe("formatValidationErrorsForApi", () => {
+       ],
+     };
+ 
+-    const result = formatValidationErrorsForApi(errorMap);
++    const result = formatValidationErrorsForV2Api(errorMap);
+ 
+     expect(result).toHaveLength(2);
+     expect(result[0].field).toBe("response.data.element1");
+@@ -164,7 +185,7 @@ describe("formatValidationErrorsForApi", () => {
+       element2: [{ ruleId: "maxLength", ruleType: "maxLength", message: "Max length" }],
+     };
+ 
+-    const result = formatValidationErrorsForApi(errorMap);
++    const result = formatValidationErrorsForV2Api(errorMap);
+ 
+     expect(result).toHaveLength(2);
+     expect(result[0].field).toBe("response.data.element1");
+diff --git a/apps/web/modules/api/v2/management/responses/lib/validation.ts b/apps/web/modules/api/lib/validation.ts
+similarity index 77%
+rename from apps/web/modules/api/v2/management/responses/lib/validation.ts
+rename to apps/web/modules/api/lib/validation.ts
+index b1057a32539f..03f0fec75760 100644
+--- a/apps/web/modules/api/v2/management/responses/lib/validation.ts
++++ b/apps/web/modules/api/lib/validation.ts
+@@ -10,17 +10,20 @@ import { ApiErrorDetails } from "@/modules/api/v2/types/api-error";
+ 
+ /**
+  * Validates response data against survey validation rules
++ * Handles partial responses (in-progress) by only validating present fields when finished is false
+  *
+  * @param blocks - Survey blocks containing elements with validation rules (preferred)
+- * @param questions - Survey questions (legacy format, used as fallback if blocks are empty)
+  * @param responseData - Response data to validate (keyed by element ID)
+  * @param languageCode - Language code for error messages (defaults to "en")
++ * @param finished - Whether the response is finished (defaults to true for management APIs)
++ * @param questions - Survey questions (legacy format, used as fallback if blocks are empty)
+  * @returns Validation error map keyed by element ID, or null if validation passes
+  */
+ export const validateResponseData = (
+   blocks: TSurveyBlock[] | undefined | null,
+   responseData: TResponseData,
+   languageCode: string = "en",
++  finished: boolean = true,
+   questions?: TSurveyQuestion[] | undefined | null
+ ): TValidationErrorMap | null => {
+   // Use blocks if available, otherwise transform questions to blocks
+@@ -37,22 +40,26 @@ export const validateResponseData = (
+   }
+ 
+   // Extract elements from blocks
+-  const elements = getElementsFromBlocks(blocksToUse);
++  const allElements = getElementsFromBlocks(blocksToUse);
++
++  // If response is not finished, only validate elements that are present in the response data
++  // This prevents "required" errors for fields the user hasn't reached yet
++  const elementsToValidate = finished ? allElements : allElements.filter((element) => Object.keys(responseData).includes(element.id));
+ 
+-  // Validate all elements
+-  const errorMap = validateBlockResponses(elements, responseData, languageCode);
++  // Validate selected elements
++  const errorMap = validateBlockResponses(elementsToValidate, responseData, languageCode);
+ 
+   // Return null if no errors (validation passed), otherwise return error map
+   return Object.keys(errorMap).length === 0 ? null : errorMap;
+ };
+ 
+ /**
+- * Converts validation error map to API error response format (V2)
++ * Converts validation error map to V2 API error response format
+  *
+  * @param errorMap - Validation error map from validateResponseData
+- * @returns API error response details
++ * @returns V2 API error response details
+  */
+-export const formatValidationErrorsForApi = (errorMap: TValidationErrorMap) => {
++export const formatValidationErrorsForV2Api = (errorMap: TValidationErrorMap) => {
+   const details: ApiErrorDetails = [];
+ 
+   for (const [elementId, errors] of Object.entries(errorMap)) {
+diff --git a/apps/web/modules/api/v2/management/responses/[responseId]/route.ts b/apps/web/modules/api/v2/management/responses/[responseId]/route.ts
+index af8c3b72e2e1..c8bd252fd529 100644
+--- a/apps/web/modules/api/v2/management/responses/[responseId]/route.ts
++++ b/apps/web/modules/api/v2/management/responses/[responseId]/route.ts
+@@ -1,5 +1,6 @@
+ import { z } from "zod";
+ import { sendToPipeline } from "@/app/lib/pipelines";
++import { formatValidationErrorsForV2Api, validateResponseData } from "@/modules/api/lib/validation";
+ import { authenticatedApiClient } from "@/modules/api/v2/auth/authenticated-api-client";
+ import { validateOtherOptionLengthForMultipleChoice } from "@/modules/api/v2/lib/element";
+ import { responses } from "@/modules/api/v2/lib/response";
+@@ -15,7 +16,6 @@ import { getSurveyQuestions } from "@/modules/api/v2/management/responses/[respo
+ import { ApiErrorResponseV2 } from "@/modules/api/v2/types/api-error";
+ import { hasPermission } from "@/modules/organization/settings/api-keys/lib/utils";
+ import { validateFileUploads } from "@/modules/storage/utils";
+-import { formatValidationErrorsForApi, validateResponseData } from "../lib/validation";
+ import { ZResponseIdSchema, ZResponseUpdateSchema } from "./types/responses";
+ 
+ export const GET = async (request: Request, props: { params: Promise<{ responseId: string }> }) =>
+@@ -198,6 +198,7 @@ export const PUT = (request: Request, props: { params: Promise<{ responseId: str
+         questionsResponse.data.blocks,
+         body.data,
+         body.language ?? "en",
++        body.finished,
+         questionsResponse.data.questions
+       );
+ 
+@@ -206,7 +207,7 @@ export const PUT = (request: Request, props: { params: Promise<{ responseId: str
+           request,
+           {
+             type: "bad_request",
+-            details: formatValidationErrorsForApi(validationErrors),
++            details: formatValidationErrorsForV2Api(validationErrors),
+           },
+           auditLog
+         );
+diff --git a/apps/web/modules/api/v2/management/responses/route.ts b/apps/web/modules/api/v2/management/responses/route.ts
+index 75de7f1e1c9c..438e0dff554b 100644
+--- a/apps/web/modules/api/v2/management/responses/route.ts
++++ b/apps/web/modules/api/v2/management/responses/route.ts
+@@ -1,6 +1,7 @@
+ import { Response } from "@prisma/client";
+ import { NextRequest } from "next/server";
+ import { sendToPipeline } from "@/app/lib/pipelines";
++import { formatValidationErrorsForV2Api, validateResponseData } from "@/modules/api/lib/validation";
+ import { authenticatedApiClient } from "@/modules/api/v2/auth/authenticated-api-client";
+ import { validateOtherOptionLengthForMultipleChoice } from "@/modules/api/v2/lib/element";
+ import { responses } from "@/modules/api/v2/lib/response";
+@@ -13,7 +14,6 @@ import { ApiErrorResponseV2 } from "@/modules/api/v2/types/api-error";
+ import { hasPermission } from "@/modules/organization/settings/api-keys/lib/utils";
+ import { validateFileUploads } from "@/modules/storage/utils";
+ import { createResponseWithQuotaEvaluation, getResponses } from "./lib/response";
+-import { formatValidationErrorsForApi, validateResponseData } from "./lib/validation";
+ 
+ export const GET = async (request: NextRequest) =>
+   authenticatedApiClient({
+@@ -134,6 +134,7 @@ export const POST = async (request: Request) =>
+         surveyQuestions.data.blocks,
+         body.data,
+         body.language ?? "en",
++        body.finished,
+         surveyQuestions.data.questions
+       );
+ 
+@@ -142,7 +143,7 @@ export const POST = async (request: Request) =>
+           request,
+           {
+             type: "bad_request",
+-            details: formatValidationErrorsForApi(validationErrors),
++            details: formatValidationErrorsForV2Api(validationErrors),
+           },
+           auditLog
+         );
+diff --git a/apps/web/next-env.d.ts b/apps/web/next-env.d.ts
+index c4b7818fbb2c..9edff1c7cacb 100644
+--- a/apps/web/next-env.d.ts
++++ b/apps/web/next-env.d.ts
+@@ -1,6 +1,6 @@
+ /// <reference types="next" />
+ /// <reference types="next/image-types/global" />
+-import "./.next/dev/types/routes.d.ts";
++import "./.next/types/routes.d.ts";
+ 
+ // NOTE: This file should not be edited
+ // see https://nextjs.org/docs/app/api-reference/config/typescript for more information.

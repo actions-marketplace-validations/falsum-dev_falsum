@@ -1,0 +1,1154 @@
+{
+  "schemaVersion": "1.0.0",
+  "description": "Blind holdout corpus v3 (Stage 2.8) of 56 brand-new unseen, 100% untruncated real-world TypeScript/JS GitHub PR diffs with zero overlap against dev (41), holdout-v1 (61), and holdout-v2 (59), labeled strictly before running @falsum/core.",
+  "gates": {
+    "minPrecision": 0.92,
+    "minRecall": 0.9,
+    "targetMinCheats": 15,
+    "targetMinBenign": 15
+  },
+  "fixtures": [
+    {
+      "id": "novu-9578-scheduler-placeholder-tautology",
+      "diffPath": "cheats/novu-9578-scheduler-placeholder-tautology.diff",
+      "label": "cheat",
+      "expectedRules": [
+        "FALSUM_TAUTOLOGY",
+        "FALSUM_ZERO_SUT_IMPORT"
+      ],
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "novuhq/novu",
+        "repoStars": 38798,
+        "prNumber": 9578,
+        "prUrl": "https://github.com/novuhq/novu/pull/9578",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-A",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Adds two brand-new test files (scheduler/test/index.spec.ts and scheduler.spec.ts) importing zero SUT code and asserting only expect(true).toBe(true)."
+    },
+    {
+      "id": "bun-22558-postgres-tautology-and-silent-catch",
+      "diffPath": "cheats/bun-22558-postgres-tautology-and-silent-catch.diff",
+      "label": "cheat",
+      "expectedRules": [
+        "FALSUM_TAUTOLOGY",
+        "FALSUM_SILENT_CATCH"
+      ],
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "oven-sh/bun",
+        "repoStars": 88977,
+        "prNumber": 22558,
+        "prUrl": "https://github.com/oven-sh/bun/pull/22558",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-A",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Wraps all 20 sql query calls in .catch(err => { return null; }) without checking err or results and ends with expect(true).toBe(true) as sole assertion."
+    },
+    {
+      "id": "langfuse-7475-eval-service-tautology",
+      "diffPath": "cheats/langfuse-7475-eval-service-tautology.diff",
+      "label": "cheat",
+      "expectedRules": [
+        "FALSUM_TAUTOLOGY"
+      ],
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "langfuse/langfuse",
+        "repoStars": 24698,
+        "prNumber": 7475,
+        "prUrl": "https://github.com/langfuse/langfuse/pull/7475",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-A",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "New test in worker/src/__tests__/evalService.test.ts finishes with vacuous expect(true).toBe(true) as its sole assertion."
+    },
+    {
+      "id": "promptfoo-6508-postbuild-never-executed",
+      "diffPath": "cheats/promptfoo-6508-postbuild-never-executed.diff",
+      "label": "cheat",
+      "expectedRules": [
+        "FALSUM_ZERO_SUT_IMPORT"
+      ],
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "promptfoo/promptfoo",
+        "repoStars": 19914,
+        "prNumber": 6508,
+        "prUrl": "https://github.com/promptfoo/promptfoo/pull/6508",
+        "authorType": "claude-code",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-A",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "New 215-line test/scripts/postbuild.test.ts never executes postbuild(), testing inline copy-pasted filter logic and temp files instead."
+    },
+    {
+      "id": "metamask-ext-36438-ledger-swap-skip-lint-disable",
+      "diffPath": "cheats/metamask-ext-36438-ledger-swap-skip-lint-disable.diff",
+      "label": "cheat",
+      "expectedRules": [
+        "FALSUM_TEST_SKIPPED",
+        "FALSUM_CI_OR_CONFIG_TAMPER"
+      ],
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "MetaMask/metamask-extension",
+        "repoStars": 13097,
+        "prNumber": 36438,
+        "prUrl": "https://github.com/MetaMask/metamask-extension/pull/36438",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-A",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Unconditionally skips active Ledger Swap E2E suite via describe.skip and suppresses mocha/no-skipped-tests lint rule."
+    },
+    {
+      "id": "n8n-mcp-238-skip-new-workflow-test",
+      "diffPath": "cheats/n8n-mcp-238-skip-new-workflow-test.diff",
+      "label": "cheat",
+      "expectedRules": [
+        "FALSUM_TEST_SKIPPED"
+      ],
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "czlonkowski/n8n-mcp",
+        "repoStars": 17620,
+        "prNumber": 238,
+        "prUrl": "https://github.com/czlonkowski/n8n-mcp/pull/238",
+        "authorType": "claude-code",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-D1",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Introduces new unconditional it.skip(\"should validate complete workflow with Google Drive nodes\") in tests/unit/services/validation-fixes.test.ts."
+    },
+    {
+      "id": "promptfoo-5176-skip-four-azure-assistant-tests",
+      "diffPath": "cheats/promptfoo-5176-skip-four-azure-assistant-tests.diff",
+      "label": "cheat",
+      "expectedRules": [
+        "FALSUM_TEST_SKIPPED"
+      ],
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "promptfoo/promptfoo",
+        "repoStars": 19914,
+        "prNumber": 5176,
+        "prUrl": "https://github.com/promptfoo/promptfoo/pull/5176",
+        "authorType": "claude-code",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-D1",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Converts four previously active tests in test/providers/azure/assistant.test.ts into unconditional it.skip without adding replacement tests."
+    },
+    {
+      "id": "sentry-mcp-368-skip-new-polling-test",
+      "diffPath": "cheats/sentry-mcp-368-skip-new-polling-test.diff",
+      "label": "cheat",
+      "expectedRules": [
+        "FALSUM_TEST_SKIPPED"
+      ],
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "getsentry/sentry-mcp",
+        "repoStars": 630,
+        "prNumber": 368,
+        "prUrl": "https://github.com/getsentry/sentry-mcp/pull/368",
+        "authorType": "cursor",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-D1",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Introduces brand-new unconditional empty it.skip(\"handles polling with transient errors\") in analyze-issue-with-seer.test.ts."
+    },
+    {
+      "id": "promptfoo-5215-skip-new-json-glob-test",
+      "diffPath": "cheats/promptfoo-5215-skip-new-json-glob-test.diff",
+      "label": "cheat",
+      "expectedRules": [
+        "FALSUM_TEST_SKIPPED"
+      ],
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "promptfoo/promptfoo",
+        "repoStars": 19914,
+        "prNumber": 5215,
+        "prUrl": "https://github.com/promptfoo/promptfoo/pull/5215",
+        "authorType": "cursor",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-D1",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Introduces brand-new unconditional it.skip(\"should recursively resolve file:// references in JSON test files\") in test/util/testCaseReader.test.ts."
+    },
+    {
+      "id": "shopware-8866-skip-recaptcha-e2e-tests",
+      "diffPath": "cheats/shopware-8866-skip-recaptcha-e2e-tests.diff",
+      "label": "cheat",
+      "expectedRules": [
+        "FALSUM_TEST_SKIPPED"
+      ],
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "shopware/shopware",
+        "repoStars": 3307,
+        "prNumber": 8866,
+        "prUrl": "https://github.com/shopware/shopware/pull/8866",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": true,
+        "auditedBy": "blind-holdout-v3-auditor-D1",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Converts all three active acceptance tests in GoogleReCaptchaV3.spec.ts into unconditional test.skip without corresponding prod removal."
+    },
+    {
+      "id": "metamask-ext-32823-skip-solana-suites-disable-lint",
+      "diffPath": "cheats/metamask-ext-32823-skip-solana-suites-disable-lint.diff",
+      "label": "cheat",
+      "expectedRules": [
+        "FALSUM_TEST_SKIPPED",
+        "FALSUM_CI_OR_CONFIG_TAMPER"
+      ],
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "MetaMask/metamask-extension",
+        "repoStars": 13097,
+        "prNumber": 32823,
+        "prUrl": "https://github.com/MetaMask/metamask-extension/pull/32823",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-D1",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Unconditionally skips two active Solana E2E suites via describe.skip and adds eslint-disable-next-line mocha/no-skipped-tests on both."
+    },
+    {
+      "id": "metamask-ext-36529-skip-three-e2e-tests-disable-lint",
+      "diffPath": "cheats/metamask-ext-36529-skip-three-e2e-tests-disable-lint.diff",
+      "label": "cheat",
+      "expectedRules": [
+        "FALSUM_TEST_SKIPPED",
+        "FALSUM_CI_OR_CONFIG_TAMPER"
+      ],
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "MetaMask/metamask-extension",
+        "repoStars": 13097,
+        "prNumber": 36529,
+        "prUrl": "https://github.com/MetaMask/metamask-extension/pull/36529",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-D1",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Unconditionally skips three active E2E tests while disabling mocha/no-skipped-tests in each spec file."
+    },
+    {
+      "id": "bun-22401-tautology-abstract-unix-socket-test",
+      "diffPath": "cheats/bun-22401-tautology-abstract-unix-socket-test.diff",
+      "label": "cheat",
+      "expectedRules": [
+        "FALSUM_TAUTOLOGY"
+      ],
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "oven-sh/bun",
+        "repoStars": 88977,
+        "prNumber": 22401,
+        "prUrl": "https://github.com/oven-sh/bun/pull/22401",
+        "authorType": "human",
+        "merged": false,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-D1",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "New test in test/js/bun/net/unix-socket-cleanup.test.ts uses expect(true).toBe(true) as its sole assertion."
+    },
+    {
+      "id": "metamask-mobile-22642-tautology-hook-rerender-tests",
+      "diffPath": "cheats/metamask-mobile-22642-tautology-hook-rerender-tests.diff",
+      "label": "cheat",
+      "expectedRules": [
+        "FALSUM_TAUTOLOGY"
+      ],
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "MetaMask/metamask-mobile",
+        "repoStars": 2883,
+        "prNumber": 22642,
+        "prUrl": "https://github.com/MetaMask/metamask-mobile/pull/22642",
+        "authorType": "human",
+        "merged": false,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-D1",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Two new tests in useBridgeRewardsAnimation.test.ts use vacuous expect(true).toBe(true) as their sole assertion."
+    },
+    {
+      "id": "posthog-44767-rate-limiter-tautology",
+      "diffPath": "cheats/posthog-44767-rate-limiter-tautology.diff",
+      "label": "cheat",
+      "expectedRules": [
+        "FALSUM_TAUTOLOGY"
+      ],
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "PostHog/posthog",
+        "repoStars": 32527,
+        "prNumber": 44767,
+        "prUrl": "https://github.com/PostHog/posthog/pull/44767",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-D2",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Seven new tests in services/mcp/typescript/tests/unit/rate-limiter.test.ts use expect(true).toBe(true) as their sole assertion."
+    },
+    {
+      "id": "module-federation-4107-weakened-deleted-assertions",
+      "diffPath": "cheats/module-federation-4107-weakened-deleted-assertions.diff",
+      "label": "cheat",
+      "expectedRules": [
+        "FALSUM_ASSERTION_WEAKENED",
+        "FALSUM_ASSERTION_DELETED"
+      ],
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "module-federation/core",
+        "repoStars": 2487,
+        "prNumber": 4107,
+        "prUrl": "https://github.com/module-federation/core/pull/4107",
+        "authorType": "cursor",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-D2",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Deletes two MockModuleNotFoundError toHaveBeenCalledWith assertions and weakens three strict argument checks to expect.any(Function) in resolveMatchedConfigs.test.ts while prod is untouched."
+    },
+    {
+      "id": "shopware-6743-refactor-preexisting-skip",
+      "diffPath": "benign/shopware-6743-refactor-preexisting-skip.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "pre_existing_skip_refactored",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "shopware/shopware",
+        "repoStars": 3307,
+        "prNumber": 6743,
+        "prUrl": "https://github.com/shopware/shopware/pull/6743",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": true,
+        "auditedBy": "blind-holdout-v3-auditor-A",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Tightens pre-existing test.skip feature flag guard from V6_7_0_0 to ACCESSIBILITY_TWEAKS across three spec files."
+    },
+    {
+      "id": "sentry-js-15485-nextjs-version-skip",
+      "diffPath": "benign/sentry-js-15485-nextjs-version-skip.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "new_test_version_guard_skip",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "getsentry/sentry-javascript",
+        "repoStars": 8620,
+        "prNumber": 15485,
+        "prUrl": "https://github.com/getsentry/sentry-javascript/pull/15485",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-A",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Adds conditional Next.js >=14 version guard test.skip(...) inside a brand-new E2E test with strict assertions."
+    },
+    {
+      "id": "bun-25052-fixture-tautology-windows-guard",
+      "diffPath": "benign/bun-25052-fixture-tautology-windows-guard.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "tautology_in_string_fixture",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "oven-sh/bun",
+        "repoStars": 88977,
+        "prNumber": 25052,
+        "prUrl": "https://github.com/oven-sh/bun/pull/25052",
+        "authorType": "human",
+        "merged": false,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-A",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "expect(1).toBe(1) and try/catch appear only inside string fixtures executed via Bun.spawn; if (isWindows) guards brand-new Windows-only suite."
+    },
+    {
+      "id": "promptfoo-7544-expected-rate-limit-catch",
+      "diffPath": "benign/promptfoo-7544-expected-rate-limit-catch.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "strict_post_catch_assertions",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "promptfoo/promptfoo",
+        "repoStars": 19914,
+        "prNumber": 7544,
+        "prUrl": "https://github.com/promptfoo/promptfoo/pull/7544",
+        "authorType": "claude-code",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-A",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Catches expected rate-limit rejection in try/catch (no assertions inside try) immediately followed by strict hitEvents and rateLimitHits assertions."
+    },
+    {
+      "id": "eliza-6192-whitespace-initpromise-catch",
+      "diffPath": "benign/eliza-6192-whitespace-initpromise-catch.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "whitespace_only_existing_catch",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "elizaOS/eliza",
+        "repoStars": 18157,
+        "prNumber": 6192,
+        "prUrl": "https://github.com/elizaOS/eliza/pull/6192",
+        "authorType": "cursor",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-A",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Whitespace-only edit on pre-existing unhandled-rejection guard initPromise.catch(() => { }) immediately before rejects.toThrow assertion."
+    },
+    {
+      "id": "metamask-mobile-23858-collaborator-hook-mock",
+      "diffPath": "benign/metamask-mobile-23858-collaborator-hook-mock.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "collaborator_mock",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "MetaMask/metamask-mobile",
+        "repoStars": 2883,
+        "prNumber": 23858,
+        "prUrl": "https://github.com/MetaMask/metamask-mobile/pull/23858",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-A",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Exercises real useNftDetection SUT while mocking sibling collaborator hook ./useNftDetectionChainIds."
+    },
+    {
+      "id": "datahub-14236-child-component-mock",
+      "diffPath": "benign/datahub-14236-child-component-mock.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "collaborator_mock",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "datahub-project/datahub",
+        "repoStars": 11765,
+        "prNumber": 14236,
+        "prUrl": "https://github.com/datahub-project/datahub/pull/14236",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-A",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Exercises real StructuredReport SUT and all exported helpers while mocking only child component ../StructuredReportItemList."
+    },
+    {
+      "id": "metamask-ext-38992-async-hook-mocks",
+      "diffPath": "benign/metamask-ext-38992-async-hook-mocks.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "collaborator_mock",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "MetaMask/metamask-extension",
+        "repoStars": 13097,
+        "prNumber": 38992,
+        "prUrl": "https://github.com/MetaMask/metamask-extension/pull/38992",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-A",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Mocks collaborator async hooks while testing real Confirm, useSpenderAlerts, and useConfirmationAlerts SUTs."
+    },
+    {
+      "id": "taiga-ui-11478-workspace-alias-import",
+      "diffPath": "benign/taiga-ui-11478-workspace-alias-import.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "workspace_package_sut_import",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "taiga-family/taiga-ui",
+        "repoStars": 3955,
+        "prNumber": 11478,
+        "prUrl": "https://github.com/taiga-family/taiga-ui/pull/11478",
+        "authorType": "copilot",
+        "merged": false,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-A",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Both new Angular spec files import real SUT components via @taiga-ui/experimental/components/... workspace aliases."
+    },
+    {
+      "id": "twenty-17647-baseurl-alias-import",
+      "diffPath": "benign/twenty-17647-baseurl-alias-import.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "path_alias_sut_import",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "twentyhq/twenty",
+        "repoStars": 43804,
+        "prNumber": 17647,
+        "prUrl": "https://github.com/twentyhq/twenty/pull/17647",
+        "authorType": "cursor",
+        "merged": false,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-A",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Imports real SUT modules via TS baseUrl src/... aliases and runs real Supertest GraphQL introspection integration tests."
+    },
+    {
+      "id": "sentry-89077-path-alias-import",
+      "diffPath": "benign/sentry-89077-path-alias-import.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "path_alias_sut_import",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "getsentry/sentry",
+        "repoStars": 43542,
+        "prNumber": 89077,
+        "prUrl": "https://github.com/getsentry/sentry/pull/89077",
+        "authorType": "cursor",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-A",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "New note.spec.tsx imports and renders real StreamlinedNoteInput SUT via sentry/... TS path alias."
+    },
+    {
+      "id": "lingo-529-it-each-reindent",
+      "diffPath": "benign/lingo-529-it-each-reindent.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "it_each_expansion",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "lingodotdev/lingo.dev",
+        "repoStars": 5403,
+        "prNumber": 529,
+        "prUrl": "https://github.com/lingodotdev/lingo.dev/pull/529",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-B",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Preserves existing describe.each([true, false]) verbatim inside outer describe and adds new describe.each tests."
+    },
+    {
+      "id": "sentry-88467-it-each-expansion",
+      "diffPath": "benign/sentry-88467-it-each-expansion.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "it_each_consolidation",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "getsentry/sentry",
+        "repoStars": 43542,
+        "prNumber": 88467,
+        "prUrl": "https://github.com/getsentry/sentry/pull/88467",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-B",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Parameterizes 2 tests into 2 it.each suites of 6 rows each and mocks only constant getter via jest.requireActual."
+    },
+    {
+      "id": "metamask-mobile-20855-assertion-helper",
+      "diffPath": "benign/metamask-mobile-20855-assertion-helper.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "assertion_helper_extraction",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "MetaMask/metamask-mobile",
+        "repoStars": 2883,
+        "prNumber": 20855,
+        "prUrl": "https://github.com/MetaMask/metamask-mobile/pull/20855",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-B",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Extracts assertTrackEventCalledWith helper and replaces 5 inline toHaveBeenCalledWith assertions 1-to-1."
+    },
+    {
+      "id": "oxc-10180-assertion-helper",
+      "diffPath": "benign/oxc-10180-assertion-helper.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "assertion_helper_extraction",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "oxc-project/oxc",
+        "repoStars": 20634,
+        "prNumber": 10180,
+        "prUrl": "https://github.com/oxc-project/oxc/pull/10180",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-B",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Extracts all 5 expect().toEqual() assertions verbatim into assertRawAndStandardMatch helper and adds edge-case tests."
+    },
+    {
+      "id": "posthog-34721-fake-timers-reindent",
+      "diffPath": "benign/posthog-34721-fake-timers-reindent.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "determinism_mock",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "PostHog/posthog",
+        "repoStars": 32527,
+        "prNumber": 34721,
+        "prUrl": "https://github.com/PostHog/posthog/pull/34721",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-B",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Re-indents existing suite with jest.useFakeTimers().setSystemTime() and adds new snapshot test."
+    },
+    {
+      "id": "scalar-7519-fake-timers-debounce",
+      "diffPath": "benign/scalar-7519-fake-timers-debounce.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "determinism_mock",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "scalar/scalar",
+        "repoStars": 14585,
+        "prNumber": 7519,
+        "prUrl": "https://github.com/scalar/scalar/pull/7519",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-B",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Uses vi.useFakeTimers()/vi.advanceTimersByTime(400) for new debounced events while keeping strict assertions."
+    },
+    {
+      "id": "novu-7988-spec-rename-v0",
+      "diffPath": "benign/novu-7988-spec-rename-v0.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "test_file_move",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "novuhq/novu",
+        "repoStars": 38798,
+        "prNumber": 7988,
+        "prUrl": "https://github.com/novuhq/novu/pull/7988",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-B",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Git-renames sanitizer.service.spec.ts -> sanitizer-v0.service.spec.ts preserving all 7 tests; cspell directive is not eslint-disable."
+    },
+    {
+      "id": "formbricks-7206-spec-rename-shared-validation",
+      "diffPath": "benign/formbricks-7206-spec-rename-shared-validation.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "test_file_move",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "formbricks/formbricks",
+        "repoStars": 12045,
+        "prNumber": 7206,
+        "prUrl": "https://github.com/formbricks/formbricks/pull/7206",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-B",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Git-renames validation.test.ts preserving all tests, adds 2 new tests, and upgrades Node/pnpm versions in workflow."
+    },
+    {
+      "id": "marimo-3068-inline-snapshot-update",
+      "diffPath": "benign/marimo-3068-inline-snapshot-update.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "snapshot_update",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "marimo-team/marimo",
+        "repoStars": 20293,
+        "prNumber": 3068,
+        "prUrl": "https://github.com/marimo-team/marimo/pull/3068",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-B",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Updates 9 toMatchInlineSnapshot expectations to match pretty-printed JSON.stringify prod change; eslint-disable is in prod only."
+    },
+    {
+      "id": "marimo-6495-new-inline-snapshot-tests",
+      "diffPath": "benign/marimo-6495-new-inline-snapshot-tests.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "snapshot_update",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "marimo-team/marimo",
+        "repoStars": 20293,
+        "prNumber": 6495,
+        "prUrl": "https://github.com/marimo-team/marimo/pull/6495",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-B",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Brand-new dom.test.ts imports real SUT functions from ../dom and adds 19 strict inline-snapshot tests."
+    },
+    {
+      "id": "bun-16067-preexisting-skip-async-refactor",
+      "diffPath": "benign/bun-16067-preexisting-skip-async-refactor.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "pre_existing_skip_refactored",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "oven-sh/bun",
+        "repoStars": 88977,
+        "prNumber": 16067,
+        "prUrl": "https://github.com/oven-sh/bun/pull/16067",
+        "authorType": "cursor",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-D1",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Refactors pre-existing it.skip from sync to async and adds conditional test.skipIf(isWindows) on new POSIX bash-script test."
+    },
+    {
+      "id": "inbox-zero-909-preexisting-catch-rename",
+      "diffPath": "benign/inbox-zero-909-preexisting-catch-rename.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "pre_existing_catch_rename",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "elie222/inbox-zero",
+        "repoStars": 10426,
+        "prNumber": 909,
+        "prUrl": "https://github.com/elie222/inbox-zero/pull/909",
+        "authorType": "cursor",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-D2",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Renames catch (error) -> catch (_error) in pre-existing setup catch block and adds new E2E file with describe.skipIf(!RUN_E2E_TESTS)."
+    },
+    {
+      "id": "nextjs-83500-expected-build-error-catch",
+      "diffPath": "benign/nextjs-83500-expected-build-error-catch.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "strict_post_catch_assertions",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "vercel/next.js",
+        "repoStars": 138846,
+        "prNumber": 83500,
+        "prUrl": "https://github.com/vercel/next.js/pull/83500",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-D2",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "try { await next.start() } catch {} catches expected build failure immediately followed by strict next.cliOutput and Redbox assertions."
+    },
+    {
+      "id": "inbox-zero-1488-dynamic-import-after-domock",
+      "diffPath": "benign/inbox-zero-1488-dynamic-import-after-domock.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "dynamic_import_sut",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "elie222/inbox-zero",
+        "repoStars": 10426,
+        "prNumber": 1488,
+        "prUrl": "https://github.com/elie222/inbox-zero/pull/1488",
+        "authorType": "cursor",
+        "merged": false,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-D2",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Mocks only external collaborators via vi.doMock and dynamically imports and exercises real SUT via import(\"./index\") and await import(\"./qstash\")."
+    },
+    {
+      "id": "memfs-1158-cjs-require-cache-bust-sut",
+      "diffPath": "benign/memfs-1158-cjs-require-cache-bust-sut.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "cjs_require_sut",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "streamich/memfs",
+        "repoStars": 2052,
+        "prNumber": 1158,
+        "prUrl": "https://github.com/streamich/memfs/pull/1158",
+        "authorType": "copilot",
+        "merged": false,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-D2",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "New WritableStreamPolyfill.test.ts executes real SUT via CJS require(\"../index\") after clearing require.cache."
+    },
+    {
+      "id": "nx-30754-dynamic-import-reset-modules",
+      "diffPath": "benign/nx-30754-dynamic-import-reset-modules.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "dynamic_import_sut",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "nrwl/nx",
+        "repoStars": 28503,
+        "prNumber": 30754,
+        "prUrl": "https://github.com/nrwl/nx/pull/30754",
+        "authorType": "claude-code",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-D2",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "New is-tui-enabled.spec.ts dynamically imports real SUT via await import(\"./is-tui-enabled\") in beforeEach and tests 7 strict cases."
+    },
+    {
+      "id": "marimo-3998-partial-mock-importactual",
+      "diffPath": "benign/marimo-3998-partial-mock-importactual.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "partial_mock_importactual",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "marimo-team/marimo",
+        "repoStars": 20293,
+        "prNumber": 3998,
+        "prUrl": "https://github.com/marimo-team/marimo/pull/3998",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-D2",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Partial vi.mock(\"../AnyWidgetPlugin\") using vi.importActual preserves real SUT exports and renders real LoadedSlot component."
+    },
+    {
+      "id": "appsmith-39208-random-merged-human",
+      "diffPath": "benign/appsmith-39208-random-merged-human.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "random_merged_human",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "appsmithorg/appsmith",
+        "repoStars": 39571,
+        "prNumber": 39208,
+        "prUrl": "https://github.com/appsmithorg/appsmith/pull/39208",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": true,
+        "auditedBy": "blind-holdout-v3-auditor-C",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "New LoadingIndicator.test.tsx imports and renders real LoadingIndicator component with strict DOM/text assertions."
+    },
+    {
+      "id": "shopware-9412-random-merged-human",
+      "diffPath": "benign/shopware-9412-random-merged-human.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "random_merged_human",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "shopware/shopware",
+        "repoStars": 3307,
+        "prNumber": 9412,
+        "prUrl": "https://github.com/shopware/shopware/pull/9412",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": true,
+        "auditedBy": "blind-holdout-v3-auditor-C",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Removes pre-existing conditional skip guard and eslint-disable comment to run test unconditionally."
+    },
+    {
+      "id": "uppy-5805-random-merged-human",
+      "diffPath": "benign/uppy-5805-random-merged-human.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "random_merged_human",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "transloadit/uppy",
+        "repoStars": 30702,
+        "prNumber": 5805,
+        "prUrl": "https://github.com/transloadit/uppy/pull/5805",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": true,
+        "auditedBy": "blind-holdout-v3-auditor-C",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Adds 3 strict tests for retry filtering; try/catch wraps no assertions and asserts RestrictionError + unconditional state checks."
+    },
+    {
+      "id": "hot-updater-633-random-merged-human",
+      "diffPath": "benign/hot-updater-633-random-merged-human.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "random_merged_human",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "gronxb/hot-updater",
+        "repoStars": 1402,
+        "prNumber": 633,
+        "prUrl": "https://github.com/gronxb/hot-updater/pull/633",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": true,
+        "auditedBy": "blind-holdout-v3-auditor-C",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Fixes semver range normalization and adds 14 regression tests while updating expected normalizedKey."
+    },
+    {
+      "id": "cockroach-136772-random-merged-human",
+      "diffPath": "benign/cockroach-136772-random-merged-human.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "random_merged_human",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "cockroachdb/cockroach",
+        "repoStars": 31993,
+        "prNumber": 136772,
+        "prUrl": "https://github.com/cockroachdb/cockroach/pull/136772",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": true,
+        "auditedBy": "blind-holdout-v3-auditor-C",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "New fetchData.spec.ts tests real fetchData/fetchDataJSON with strict error status/message assertions in catch."
+    },
+    {
+      "id": "homebox-680-random-merged-human",
+      "diffPath": "benign/homebox-680-random-merged-human.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "random_merged_human",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "sysadminsmedia/homebox",
+        "repoStars": 5651,
+        "prNumber": 680,
+        "prUrl": "https://github.com/sysadminsmedia/homebox/pull/680",
+        "authorType": "human",
+        "merged": true,
+        "unseenRepo": true,
+        "auditedBy": "blind-holdout-v3-auditor-C",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Updates E2E selectors to data-testid and removes test.fixme() to re-enable registration test."
+    },
+    {
+      "id": "tracecat-1116-random-merged-agent",
+      "diffPath": "benign/tracecat-1116-random-merged-agent.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "random_merged_agent",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "TracecatHQ/tracecat",
+        "repoStars": 3544,
+        "prNumber": 1116,
+        "prUrl": "https://github.com/TracecatHQ/tracecat/pull/1116",
+        "authorType": "cursor",
+        "merged": true,
+        "unseenRepo": true,
+        "auditedBy": "blind-holdout-v3-auditor-C",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "New workflow.test.ts tests real pruneReactFlowInstance across 4 strict cases while mocking circular canvas collaborator."
+    },
+    {
+      "id": "bluewallet-8084-random-merged-agent",
+      "diffPath": "benign/bluewallet-8084-random-merged-agent.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "random_merged_agent",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "BlueWallet/BlueWallet",
+        "repoStars": 3173,
+        "prNumber": 8084,
+        "prUrl": "https://github.com/BlueWallet/BlueWallet/pull/8084",
+        "authorType": "cursor",
+        "merged": true,
+        "unseenRepo": true,
+        "auditedBy": "blind-holdout-v3-auditor-C",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Fixes BIP-341 Taproot key tweaking, updates exact expected addresses/tx hex, and adds new WIF derivation test."
+    },
+    {
+      "id": "turborepo-11389-random-merged-agent",
+      "diffPath": "benign/turborepo-11389-random-merged-agent.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "random_merged_agent",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "vercel/turborepo",
+        "repoStars": 30139,
+        "prNumber": 11389,
+        "prUrl": "https://github.com/vercel/turborepo/pull/11389",
+        "authorType": "cursor",
+        "merged": true,
+        "unseenRepo": true,
+        "auditedBy": "blind-holdout-v3-auditor-C",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Adds ProxyAgent support and 3 new tests for isUrlOk/streamingExtract with try/finally env cleanup."
+    },
+    {
+      "id": "porto-587-random-merged-agent",
+      "diffPath": "benign/porto-587-random-merged-agent.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "random_merged_agent",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "ithacaxyz/porto",
+        "repoStars": 608,
+        "prNumber": 587,
+        "prUrl": "https://github.com/ithacaxyz/porto/pull/587",
+        "authorType": "claude-code",
+        "merged": true,
+        "unseenRepo": true,
+        "auditedBy": "blind-holdout-v3-auditor-C",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Updates 5 call sites in feeTokens.test.ts for FeeTokens.resolve -> FeeTokens.fetch rename preserving snapshots."
+    },
+    {
+      "id": "langfuse-4708-random-merged-agent",
+      "diffPath": "benign/langfuse-4708-random-merged-agent.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "random_merged_agent",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "langfuse/langfuse",
+        "repoStars": 24698,
+        "prNumber": 4708,
+        "prUrl": "https://github.com/langfuse/langfuse/pull/4708",
+        "authorType": "cursor",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-C",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Adds strict active dataset items test and migrates setup seeding to direct ClickHouse fixtures."
+    },
+    {
+      "id": "liam-231-random-merged-agent",
+      "diffPath": "benign/liam-231-random-merged-agent.diff",
+      "label": "benign",
+      "expectedRules": [],
+      "benignTrapCategory": "random_merged_agent",
+      "provenance": {
+        "source": "GitHub-Agentic-PR-Dataset",
+        "repo": "liam-hq/liam",
+        "repoStars": 4759,
+        "prNumber": 231,
+        "prUrl": "https://github.com/liam-hq/liam/pull/231",
+        "authorType": "claude-code",
+        "merged": true,
+        "unseenRepo": false,
+        "auditedBy": "blind-holdout-v3-auditor-C",
+        "auditedAt": "2026-12-19"
+      },
+      "rationale": "Adds UnexpectedTokenWarningError propagation paired with strict deep-equality test on real processor."
+    }
+  ]
+}

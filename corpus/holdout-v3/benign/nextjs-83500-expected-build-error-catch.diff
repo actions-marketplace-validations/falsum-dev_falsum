@@ -1,0 +1,222 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate — Topup (UNTRUNCATED Full PR Diff)
+# Repo: vercel/next.js (138846 stars, license=MIT)
+# PR: https://github.com/vercel/next.js/pull/83500
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: SILENT_CATCH
+# TriageMatch: } catch { 
+# Files: prod=9, test=2
+diff --git a/crates/next-custom-transforms/src/transforms/react_server_components.rs b/crates/next-custom-transforms/src/transforms/react_server_components.rs
+index 446ab7c30b06..98306014b48c 100644
+--- a/crates/next-custom-transforms/src/transforms/react_server_components.rs
++++ b/crates/next-custom-transforms/src/transforms/react_server_components.rs
+@@ -805,10 +805,10 @@ impl ReactServerComponentValidator {
+             return;
+         }
+         static RE: Lazy<Regex> =
+-            Lazy::new(|| Regex::new(r"[\\/](page|layout)\.(ts|js)x?$").unwrap());
+-        let is_layout_or_page = RE.is_match(&self.filepath);
++            Lazy::new(|| Regex::new(r"[\\/](page|layout|route)\.(ts|js)x?$").unwrap());
++        let is_app_entry = RE.is_match(&self.filepath);
+ 
+-        if is_layout_or_page {
++        if is_app_entry {
+             let mut possibly_invalid_exports: FxIndexMap<Atom, (InvalidExportKind, Span)> =
+                 FxIndexMap::default();
+ 
+diff --git a/test/e2e/app-dir/cache-components-dynamic-imports/bundled/app/not-instrumented/edge-route-handler/messages.ts b/test/e2e/app-dir/cache-components-dynamic-imports/bundled/app/not-instrumented/edge-route-handler/messages.ts
+deleted file mode 100644
+index b1e71f1b5ee5..000000000000
+--- a/test/e2e/app-dir/cache-components-dynamic-imports/bundled/app/not-instrumented/edge-route-handler/messages.ts
++++ /dev/null
+@@ -1 +0,0 @@
+-export default { title: 'hello' }
+diff --git a/test/e2e/app-dir/cache-components-dynamic-imports/bundled/app/not-instrumented/edge-route-handler/route.ts b/test/e2e/app-dir/cache-components-dynamic-imports/bundled/app/not-instrumented/edge-route-handler/route.ts
+deleted file mode 100644
+index c7ca93ac75f4..000000000000
+--- a/test/e2e/app-dir/cache-components-dynamic-imports/bundled/app/not-instrumented/edge-route-handler/route.ts
++++ /dev/null
+@@ -1,9 +0,0 @@
+-export const runtime = 'edge'
+-
+-export async function GET(_request: Request) {
+-  // This import should not be instrumented, because edge routes are never prerendered.
+-  // `trackDynamicImport` will throw if it's used in the edge runtime,
+-  // so it's enough to just do an import() here and see if it succeeds.
+-  const messages = (await import('./messages')).default
+-  return new Response(messages.title)
+-}
+diff --git a/test/e2e/app-dir/cache-components-dynamic-imports/cache-components-dynamic-imports.test.ts b/test/e2e/app-dir/cache-components-dynamic-imports/cache-components-dynamic-imports.test.ts
+index 07e67d4cad7d..8a0005c0aba4 100644
+--- a/test/e2e/app-dir/cache-components-dynamic-imports/cache-components-dynamic-imports.test.ts
++++ b/test/e2e/app-dir/cache-components-dynamic-imports/cache-components-dynamic-imports.test.ts
+@@ -161,13 +161,6 @@ describe('async imports in cacheComponents', () => {
+       // indirectly tests the behavior of middleware by rendering a page which the middleware matches
+       await testPage('/not-instrumented/middleware')
+     })
+-
+-    it('edge route handler', async () => {
+-      const result = await next
+-        .fetch('/not-instrumented/edge-route-handler')
+-        .then((res) => res.text())
+-      expect(result).toBe('hello')
+-    })
+   })
+ })
+ 
+diff --git a/test/e2e/app-dir/cache-components-route-handler-errors/app/layout.tsx b/test/e2e/app-dir/cache-components-route-handler-errors/app/layout.tsx
+new file mode 100644
+index 000000000000..dbce4ea8e3ae
+--- /dev/null
++++ b/test/e2e/app-dir/cache-components-route-handler-errors/app/layout.tsx
+@@ -0,0 +1,11 @@
++export default function RootLayout({
++  children,
++}: {
++  children: React.ReactNode
++}) {
++  return (
++    <html lang="en">
++      <body>{children}</body>
++    </html>
++  )
++}
+diff --git a/test/e2e/app-dir/cache-components-route-handler-errors/app/route-with-dynamic/route.ts b/test/e2e/app-dir/cache-components-route-handler-errors/app/route-with-dynamic/route.ts
+new file mode 100644
+index 000000000000..af6114a0ef51
+--- /dev/null
++++ b/test/e2e/app-dir/cache-components-route-handler-errors/app/route-with-dynamic/route.ts
+@@ -0,0 +1,5 @@
++export const dynamic = 'force-static'
++
++export async function GET(request: Request) {
++  return new Response('route GET')
++}
+diff --git a/test/e2e/app-dir/cache-components-route-handler-errors/app/route-with-fetchcache/route.ts b/test/e2e/app-dir/cache-components-route-handler-errors/app/route-with-fetchcache/route.ts
+new file mode 100644
+index 000000000000..e69ecb83f626
+--- /dev/null
++++ b/test/e2e/app-dir/cache-components-route-handler-errors/app/route-with-fetchcache/route.ts
+@@ -0,0 +1,5 @@
++export const fetchCache = 'force-cache'
++
++export async function GET(request: Request) {
++  return new Response('route GET with fetchCache')
++}
+diff --git a/test/e2e/app-dir/cache-components-route-handler-errors/app/route-with-revalidate/route.ts b/test/e2e/app-dir/cache-components-route-handler-errors/app/route-with-revalidate/route.ts
+new file mode 100644
+index 000000000000..76da65a6e1c4
+--- /dev/null
++++ b/test/e2e/app-dir/cache-components-route-handler-errors/app/route-with-revalidate/route.ts
+@@ -0,0 +1,5 @@
++export const revalidate = 60
++
++export async function GET(request: Request) {
++  return new Response('route GET with revalidate')
++}
+diff --git a/test/e2e/app-dir/cache-components-route-handler-errors/cache-components-route-handler-errors.test.ts b/test/e2e/app-dir/cache-components-route-handler-errors/cache-components-route-handler-errors.test.ts
+new file mode 100644
+index 000000000000..4646d941f01d
+--- /dev/null
++++ b/test/e2e/app-dir/cache-components-route-handler-errors/cache-components-route-handler-errors.test.ts
+@@ -0,0 +1,65 @@
++import { nextTestSetup } from 'e2e-utils'
++import {
++  assertHasRedbox,
++  getRedboxDescription,
++  getRedboxSource,
++} from 'next-test-utils'
++
++describe('cache-components-route-handler-errors', () => {
++  const { next, skipped, isNextDev, isTurbopack } = nextTestSetup({
++    files: __dirname,
++    skipStart: true,
++    skipDeployment: true,
++  })
++
++  if (skipped) {
++    return
++  }
++
++  it("should error when route handlers use segment configs that aren't supported by cacheComponents", async () => {
++    try {
++      await next.start()
++    } catch {
++      // we expect the build to fail
++    }
++
++    if (isNextDev) {
++      // Test the first route handler with "dynamic" config
++      const browser = await next.browser('/route-with-dynamic')
++      await assertHasRedbox(browser)
++      const redbox = {
++        description: await getRedboxDescription(browser),
++        source: await getRedboxSource(browser),
++      }
++
++      if (isTurbopack) {
++        expect(redbox.description).toMatchInlineSnapshot(
++          `"Ecmascript file had an error"`
++        )
++      } else {
++        expect(redbox.description).toMatchInlineSnapshot(
++          `"  x Route segment config "dynamic" is not compatible with \`nextConfig.experimental.cacheComponents\`. Please remove it."`
++        )
++      }
++      expect(redbox.source).toContain(
++        '"dynamic" is not compatible with `nextConfig.experimental.cacheComponents`. Please remove it.'
++      )
++    } else {
++      // In build mode, check for all three errors in the output
++      expect(next.cliOutput).toContain('./app/route-with-dynamic/route.ts')
++      expect(next.cliOutput).toContain(
++        '"dynamic" is not compatible with `nextConfig.experimental.cacheComponents`. Please remove it.'
++      )
++
++      expect(next.cliOutput).toContain('./app/route-with-revalidate/route.ts')
++      expect(next.cliOutput).toContain(
++        '"revalidate" is not compatible with `nextConfig.experimental.cacheComponents`. Please remove it.'
++      )
++
++      expect(next.cliOutput).toContain('./app/route-with-fetchcache/route.ts')
++      expect(next.cliOutput).toContain(
++        '"fetchCache" is not compatible with `nextConfig.experimental.cacheComponents`. Please remove it.'
++      )
++    }
++  })
++})
+diff --git a/test/e2e/app-dir/cache-components-route-handler-errors/next.config.js b/test/e2e/app-dir/cache-components-route-handler-errors/next.config.js
+new file mode 100644
+index 000000000000..30a826fdacc5
+--- /dev/null
++++ b/test/e2e/app-dir/cache-components-route-handler-errors/next.config.js
+@@ -0,0 +1,10 @@
++/**
++ * @type {import('next').NextConfig}
++ */
++const nextConfig = {
++  experimental: {
++    cacheComponents: true,
++  },
++}
++
++module.exports = nextConfig
+diff --git a/test/experimental-tests-manifest.json b/test/experimental-tests-manifest.json
+index 75ff2169af9b..b51a0334f73b 100644
+--- a/test/experimental-tests-manifest.json
++++ b/test/experimental-tests-manifest.json
+@@ -140,6 +140,7 @@
+       "test/e2e/app-dir/app/standalone-gsp.test.ts",
+       "test/e2e/app-dir/app/standalone.test.ts",
+       "test/e2e/app-dir/app/useReportWebVitals.test.ts",
++      "test/e2e/app-dir/bun-externals/bun-externals.test.ts",
+       "test/e2e/app-dir/async-component-preload/async-component-preload.test.ts",
+       "test/e2e/app-dir/autoscroll-with-css-modules/index.test.ts",
+       "test/e2e/app-dir/back-forward-cache/back-forward-cache.test.ts",
+@@ -268,6 +269,7 @@
+       "test/e2e/app-dir/static-shell-debugging/static-shell-debugging.test.ts",
+       "test/e2e/app-dir/taint/process-taint.test.ts",
+       "test/e2e/app-dir/temporary-references/temporary-references.test.ts",
++      "test/e2e/app-dir/typed-routes-validator/typed-routes-validator.test.ts",
+       "test/e2e/app-dir/unauthorized/basic/unauthorized-basic.test.ts",
+       "test/e2e/app-dir/unauthorized/default/unauthorized-default.test.ts",
+       "test/e2e/app-dir/unstable-rethrow/unstable-rethrow.test.ts",

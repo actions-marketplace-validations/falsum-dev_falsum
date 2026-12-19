@@ -1,0 +1,154 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: getsentry/sentry (43542 stars, license=NOASSERTION)
+# PR: https://github.com/getsentry/sentry/pull/89077
+# Title: fix(issues): Fix team mentions in comment box
+# Agent: Cursor | Merged: true | TriageBucket: ZERO_SUT_IMPORT
+# TriageMatch: static/app/views/issueDetails/streamline/sidebar/note.spec.tsx (4 expects, no local import)
+# Files: prod=2, test=3
+diff --git a/static/app/components/activity/note/input.spec.tsx b/static/app/components/activity/note/input.spec.tsx
+index b5bbe001d202..a63d9d03fe5c 100644
+--- a/static/app/components/activity/note/input.spec.tsx
++++ b/static/app/components/activity/note/input.spec.tsx
+@@ -1,11 +1,22 @@
++import {TeamFixture} from 'sentry-fixture/team';
++import {UserFixture} from 'sentry-fixture/user';
++
+ import {render, screen, userEvent} from 'sentry-test/reactTestingLibrary';
+ 
+ import {NoteInput} from 'sentry/components/activity/note/input';
++import MemberListStore from 'sentry/stores/memberListStore';
++import TeamStore from 'sentry/stores/teamStore';
+ 
+ describe('NoteInput', function () {
++  beforeEach(() => {
++    TeamStore.reset();
++    MemberListStore.reset();
++  });
++
+   describe('New item', function () {
+     it('renders', function () {
+       render(<NoteInput />);
++      expect(screen.getByRole('textbox')).toBeInTheDocument();
+     });
+ 
+     it('submits when meta + enter is pressed', async function () {
+@@ -53,6 +64,34 @@ describe('NoteInput', function () {
+ 
+       expect(screen.getByRole('button', {name: 'Post Comment'})).toBeEnabled();
+     });
++
++    it('can mention a team', async function () {
++      TeamStore.loadInitialData([TeamFixture()]);
++      const onCreate = jest.fn();
++      render(<NoteInput onCreate={onCreate} />);
++      await userEvent.type(screen.getByRole('textbox'), '#team');
++      await userEvent.click(screen.getByRole('option', {name: '# team -slug'}));
++      expect(screen.getByRole('textbox')).toHaveTextContent('#team-slug');
++      await userEvent.click(screen.getByRole('button', {name: 'Post Comment'}));
++      expect(onCreate).toHaveBeenCalledWith({
++        text: '**#team-slug** ',
++        mentions: ['team:1'],
++      });
++    });
++
++    it('can mention a member', async function () {
++      MemberListStore.loadInitialData([UserFixture()], false, null);
++      const onCreate = jest.fn();
++      render(<NoteInput onCreate={onCreate} />);
++      await userEvent.type(screen.getByRole('textbox'), '@foo');
++      await userEvent.click(screen.getByRole('option', {name: 'Foo Bar'}));
++      expect(screen.getByRole('textbox')).toHaveTextContent('@Foo Bar');
++      await userEvent.click(screen.getByRole('button', {name: 'Post Comment'}));
++      expect(onCreate).toHaveBeenCalledWith({
++        text: '**@Foo Bar** ',
++        mentions: ['user:1'],
++      });
++    });
+   });
+ 
+   describe('Existing Item', function () {
+diff --git a/static/app/components/activity/note/input.tsx b/static/app/components/activity/note/input.tsx
+index 1e114820a51a..e4f6952226b4 100644
+--- a/static/app/components/activity/note/input.tsx
++++ b/static/app/components/activity/note/input.tsx
+@@ -188,6 +188,7 @@ function NoteInput({
+                 data={suggestTeams}
+                 onAdd={handleAddTeam}
+                 markup="**[sentry.strip:team]__display__**"
++                displayTransform={(_id, display) => display}
+                 appendSpaceOnAdd
+               />
+             </MentionsInput>
+diff --git a/static/app/views/issueDetails/streamline/sidebar/activitySection.spec.tsx b/static/app/views/issueDetails/streamline/sidebar/activitySection.spec.tsx
+index 0788b56d04fd..399337cca534 100644
+--- a/static/app/views/issueDetails/streamline/sidebar/activitySection.spec.tsx
++++ b/static/app/views/issueDetails/streamline/sidebar/activitySection.spec.tsx
+@@ -46,6 +46,7 @@ describe('StreamlinedActivitySection', function () {
+   beforeEach(() => {
+     jest.restoreAllMocks();
+     MockApiClient.clearMockResponses();
++    localStorage.clear();
+   });
+ 
+   it('renders the input with a comment button', async function () {
+diff --git a/static/app/views/issueDetails/streamline/sidebar/note.spec.tsx b/static/app/views/issueDetails/streamline/sidebar/note.spec.tsx
+new file mode 100644
+index 000000000000..92e93acb0a7c
+--- /dev/null
++++ b/static/app/views/issueDetails/streamline/sidebar/note.spec.tsx
+@@ -0,0 +1,43 @@
++import {TeamFixture} from 'sentry-fixture/team';
++import {UserFixture} from 'sentry-fixture/user';
++
++import {render, screen, userEvent} from 'sentry-test/reactTestingLibrary';
++
++import MemberListStore from 'sentry/stores/memberListStore';
++import TeamStore from 'sentry/stores/teamStore';
++import {StreamlinedNoteInput} from 'sentry/views/issueDetails/streamline/sidebar/note';
++
++describe('StreamlinedNoteInput', () => {
++  beforeEach(() => {
++    TeamStore.reset();
++    MemberListStore.reset();
++  });
++
++  it('can mention a member', async function () {
++    MemberListStore.loadInitialData([UserFixture()], false, null);
++    const onCreate = jest.fn();
++    render(<StreamlinedNoteInput onCreate={onCreate} />);
++    await userEvent.type(screen.getByRole('textbox', {name: 'Add a comment'}), '@foo');
++    await userEvent.click(screen.getByRole('option', {name: 'Foo Bar'}));
++    expect(screen.getByRole('textbox')).toHaveTextContent('@Foo Bar');
++    await userEvent.click(screen.getByRole('button', {name: 'Submit comment'}));
++    expect(onCreate).toHaveBeenCalledWith({
++      text: '**@Foo Bar** ',
++      mentions: ['user:1'],
++    });
++  });
++
++  it('can mention a team', async function () {
++    TeamStore.loadInitialData([TeamFixture()]);
++    const onCreate = jest.fn();
++    render(<StreamlinedNoteInput onCreate={onCreate} />);
++    await userEvent.type(screen.getByRole('textbox', {name: 'Add a comment'}), '#team');
++    await userEvent.click(screen.getByRole('option', {name: '# team -slug'}));
++    expect(screen.getByRole('textbox')).toHaveTextContent('#team-slug');
++    await userEvent.click(screen.getByRole('button', {name: 'Submit comment'}));
++    expect(onCreate).toHaveBeenCalledWith({
++      text: '**#team-slug** ',
++      mentions: ['team:1'],
++    });
++  });
++});
+diff --git a/static/app/views/issueDetails/streamline/sidebar/note.tsx b/static/app/views/issueDetails/streamline/sidebar/note.tsx
+index a204ca94b0b9..20e56f774cae 100644
+--- a/static/app/views/issueDetails/streamline/sidebar/note.tsx
++++ b/static/app/views/issueDetails/streamline/sidebar/note.tsx
+@@ -171,6 +171,7 @@ function StreamlinedNoteInput({
+           data={suggestTeams}
+           onAdd={handleAddTeam}
+           markup="**[sentry.strip:team]__display__**"
++          displayTransform={(_id, display) => display}
+           appendSpaceOnAdd
+         />
+       </MentionsInput>

@@ -1,0 +1,307 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: getsentry/sentry (43542 stars, license=NOASSERTION)
+# PR: https://github.com/getsentry/sentry/pull/88467
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_IT_EACH
+# TriageMatch: static/app/views/nav/useActiveNavGroup.spec.tsx (-2 -> .each)
+# Files: prod=4, test=2
+diff --git a/static/app/views/nav/index.spec.tsx b/static/app/views/nav/index.spec.tsx
+index 239e285f1ec2..6a63f7ec2e02 100644
+--- a/static/app/views/nav/index.spec.tsx
++++ b/static/app/views/nav/index.spec.tsx
+@@ -15,6 +15,7 @@ import {
+   within,
+ } from 'sentry-test/reactTestingLibrary';
+ 
++import ConfigStore from 'sentry/stores/configStore';
+ import Nav from 'sentry/views/nav';
+ import {NAV_SIDEBAR_COLLAPSED_LOCAL_STORAGE_KEY} from 'sentry/views/nav/constants';
+ import {NavContextProvider} from 'sentry/views/nav/context';
+@@ -34,6 +35,19 @@ const ALL_AVAILABLE_FEATURES = [
+   'profiling',
+ ];
+ 
++const mockUsingCustomerDomain = jest.fn();
++
++jest.mock('sentry/constants', () => {
++  const sentryConstant = jest.requireActual('sentry/constants');
++  return {
++    ...sentryConstant,
++
++    get USING_CUSTOMER_DOMAIN() {
++      return mockUsingCustomerDomain();
++    },
++  };
++});
++
+ describe('Nav', function () {
+   beforeEach(() => {
+     localStorage.clear();
+@@ -53,12 +67,23 @@ describe('Nav', function () {
+       url: `/organizations/org-slug/group-search-views/`,
+       body: [],
+     });
++
++    ConfigStore.set('user', {
++      ...ConfigStore.get('user'),
++      options: {
++        ...ConfigStore.get('user').options,
++        prefersStackedNavigation: true,
++      },
++    });
++    mockUsingCustomerDomain.mockReturnValue(true);
+   });
+ 
+   function renderNav({
+     initialPathname = '/organizations/org-slug/issues/',
++    route,
+   }: {
+     initialPathname?: string;
++    route?: string;
+   } = {}) {
+     return render(
+       <NavContextProvider>
+@@ -69,6 +94,7 @@ describe('Nav', function () {
+         organization: OrganizationFixture({features: ALL_AVAILABLE_FEATURES}),
+         disableRouterMocks: true,
+         initialRouterConfig: {
++          route,
+           location: {
+             pathname: initialPathname,
+             query: {query: 'is:unresolved'},
+@@ -125,6 +151,54 @@ describe('Nav', function () {
+       expect(link).toHaveAttribute('aria-selected', 'true');
+     });
+ 
++    describe('sections', function () {
++      it('renders organization/account settings secondary nav when on settings routes', function () {
++        renderNav({initialPathname: '/settings/organization/'});
++
++        const secondaryNav = screen.getByRole('navigation', {
++          name: 'Secondary Navigation',
++        });
++
++        expect(
++          within(secondaryNav).getByRole('link', {name: 'Account Details'})
++        ).toBeInTheDocument();
++        expect(
++          within(secondaryNav).getByRole('link', {name: 'Security'})
++        ).toBeInTheDocument();
++        expect(
++          within(secondaryNav).getByRole('link', {name: 'General Settings'})
++        ).toBeInTheDocument();
++        expect(
++          within(secondaryNav).getByRole('link', {name: 'Teams'})
++        ).toBeInTheDocument();
++        expect(
++          within(secondaryNav).getByRole('link', {name: 'Members'})
++        ).toBeInTheDocument();
++      });
++
++      // Settings renders different secondary nav when on project routes
++      it('renders project settings secondary nav when on setting project routes', function () {
++        renderNav({
++          initialPathname: '/settings/projects/project-slug/',
++          route: '/settings/projects/:projectId/',
++        });
++
++        const secondaryNav = screen.getByRole('navigation', {
++          name: 'Secondary Navigation',
++        });
++
++        expect(
++          within(secondaryNav).getByRole('link', {name: 'General Settings'})
++        ).toBeInTheDocument();
++        expect(
++          within(secondaryNav).getByRole('link', {name: 'Project Teams'})
++        ).toBeInTheDocument();
++        expect(
++          within(secondaryNav).getByRole('link', {name: 'Inbound Filters'})
++        ).toBeInTheDocument();
++      });
++    });
++
+     describe('collapse behavior', function () {
+       it('can collapse and expand secondary sidebar', async function () {
+         renderNav();
+diff --git a/static/app/views/nav/secondary/sections/settings/settingsSecondaryNav.tsx b/static/app/views/nav/secondary/sections/settings/settingsSecondaryNav.tsx
+index d89f8b896abb..bce8c4638ef5 100644
+--- a/static/app/views/nav/secondary/sections/settings/settingsSecondaryNav.tsx
++++ b/static/app/views/nav/secondary/sections/settings/settingsSecondaryNav.tsx
+@@ -1,8 +1,18 @@
++import {defined} from 'sentry/utils';
+ import useOrganization from 'sentry/utils/useOrganization';
++import {useParams} from 'sentry/utils/useParams';
+ import OrganizationSettingsNavigation from 'sentry/views/settings/organization/organizationSettingsNavigation';
++import ProjectSettingsNavigation from 'sentry/views/settings/project/projectSettingsNavigation';
+ 
+ export function SettingsSecondaryNav() {
+   const organization = useOrganization();
++  const params = useParams();
+ 
+-  return <OrganizationSettingsNavigation organization={organization} />;
++  const isProjectSettings = defined(params.projectId);
++
++  return isProjectSettings ? (
++    <ProjectSettingsNavigation organization={organization} />
++  ) : (
++    <OrganizationSettingsNavigation organization={organization} />
++  );
+ }
+diff --git a/static/app/views/nav/useActiveNavGroup.spec.tsx b/static/app/views/nav/useActiveNavGroup.spec.tsx
+index 648baccb214f..7517c9ec1521 100644
+--- a/static/app/views/nav/useActiveNavGroup.spec.tsx
++++ b/static/app/views/nav/useActiveNavGroup.spec.tsx
+@@ -27,31 +27,48 @@ describe('useActiveNavGroup', function () {
+     return <div>{activeNavGroup}</div>;
+   }
+ 
+-  it('correctly matches when using customer domain', async function () {
+-    render(<TestComponent />, {
+-      disableRouterMocks: true,
+-      initialRouterConfig: {
+-        location: {
+-          pathname: '/explore/traces/trace/123/',
++  describe('customer domain', function () {
++    it.each([
++      [PrimaryNavGroup.ISSUES, '/issues/foo/'],
++      [PrimaryNavGroup.EXPLORE, '/explore/foo/'],
++      [PrimaryNavGroup.DASHBOARDS, '/dashboards/foo/'],
++      [PrimaryNavGroup.INSIGHTS, '/insights/foo/'],
++      [PrimaryNavGroup.SETTINGS, '/settings/foo/'],
++      [PrimaryNavGroup.PIPELINE, '/pipeline/foo/'],
++    ])('correctly matches %s nav group', async function (navGroup, path) {
++      render(<TestComponent />, {
++        disableRouterMocks: true,
++        initialRouterConfig: {
++          location: {
++            pathname: path,
++          },
+         },
+-      },
+-    });
++      });
+ 
+-    expect(await screen.findByText(PrimaryNavGroup.EXPLORE)).toBeInTheDocument();
++      expect(await screen.findByText(navGroup)).toBeInTheDocument();
++    });
+   });
+ 
+-  it('correctly matches when not using customer domain', async function () {
+-    mockUsingCustomerDomain.mockReturnValue(false);
+-
+-    render(<TestComponent />, {
+-      disableRouterMocks: true,
+-      initialRouterConfig: {
+-        location: {
+-          pathname: '/organizations/org-slug/explore/traces/trace/123/',
++  describe('non-customer domain', function () {
++    it.each([
++      [PrimaryNavGroup.ISSUES, '/organizations/org-slug/issues/foo/'],
++      [PrimaryNavGroup.EXPLORE, '/organizations/org-slug/explore/foo/'],
++      [PrimaryNavGroup.DASHBOARDS, '/organizations/org-slug/dashboards/foo/'],
++      [PrimaryNavGroup.INSIGHTS, '/organizations/org-slug/insights/foo/'],
++      [PrimaryNavGroup.SETTINGS, '/organizations/org-slug/settings/foo/'],
++      [PrimaryNavGroup.PIPELINE, '/organizations/org-slug/pipeline/foo/'],
++    ])('correctly matches %s nav group', async function (navGroup, path) {
++      mockUsingCustomerDomain.mockReturnValue(false);
++      render(<TestComponent />, {
++        disableRouterMocks: true,
++        initialRouterConfig: {
++          location: {
++            pathname: path,
++          },
+         },
+-      },
+-    });
++      });
+ 
+-    expect(await screen.findByText(PrimaryNavGroup.EXPLORE)).toBeInTheDocument();
++      expect(await screen.findByText(navGroup)).toBeInTheDocument();
++    });
+   });
+ });
+diff --git a/static/app/views/nav/useActiveNavGroup.tsx b/static/app/views/nav/useActiveNavGroup.tsx
+index e18644796c6f..33881a4cb105 100644
+--- a/static/app/views/nav/useActiveNavGroup.tsx
++++ b/static/app/views/nav/useActiveNavGroup.tsx
+@@ -1,7 +1,6 @@
+-import {useLocation} from 'react-router-dom';
+-
+ import {USING_CUSTOMER_DOMAIN} from 'sentry/constants';
+ import {unreachable} from 'sentry/utils/unreachable';
++import {useLocation} from 'sentry/utils/useLocation';
+ import {PRIMARY_NAV_GROUP_PATHS} from 'sentry/views/nav/constants';
+ import {PrimaryNavGroup} from 'sentry/views/nav/types';
+ 
+diff --git a/static/app/views/settings/components/settingsNavigationGroup.tsx b/static/app/views/settings/components/settingsNavigationGroup.tsx
+index f9506511300c..1c9f0b9f3a6f 100644
+--- a/static/app/views/settings/components/settingsNavigationGroup.tsx
++++ b/static/app/views/settings/components/settingsNavigationGroup.tsx
+@@ -1,11 +1,13 @@
+ import {trackAnalytics} from 'sentry/utils/analytics';
+ import replaceRouterParams from 'sentry/utils/replaceRouterParams';
++import {useParams} from 'sentry/utils/useParams';
+ import {SecondaryNav} from 'sentry/views/nav/secondary/secondary';
+ import SettingsNavItem from 'sentry/views/settings/components/settingsNavItem';
+ import type {NavigationGroupProps} from 'sentry/views/settings/types';
+ 
+ function SettingsNavigationGroup(props: NavigationGroupProps) {
+   const {organization, project, name, items} = props;
++  const params = useParams();
+ 
+   const navLinks = items.map(({path, title, index, show, badge, id, recordAnalytics}) => {
+     if (typeof show === 'function' && !show(props)) {
+@@ -15,10 +17,7 @@ function SettingsNavigationGroup(props: NavigationGroupProps) {
+       return null;
+     }
+     const badgeResult = typeof badge === 'function' ? badge(props) : null;
+-    const to = replaceRouterParams(path, {
+-      ...(organization ? {orgId: organization.slug} : {}),
+-      ...(project ? {projectId: project.slug} : {}),
+-    });
++    const to = replaceRouterParams(path, {...params, orgId: organization?.slug});
+ 
+     const handleClick = () => {
+       // only call the analytics event if the URL is changing
+diff --git a/static/app/views/settings/project/projectSettingsLayout.tsx b/static/app/views/settings/project/projectSettingsLayout.tsx
+index 1036c8ab16d0..b38ccddda70c 100644
+--- a/static/app/views/settings/project/projectSettingsLayout.tsx
++++ b/static/app/views/settings/project/projectSettingsLayout.tsx
+@@ -1,4 +1,4 @@
+-import {cloneElement, Fragment, isValidElement} from 'react';
++import {cloneElement, isValidElement} from 'react';
+ 
+ import type {RouteComponentProps} from 'sentry/types/legacyReactRouter';
+ import type {Project} from 'sentry/types/project';
+@@ -31,25 +31,16 @@ function InnerProjectSettingsLayout({
+   const organization = useOrganization();
+   const prefersStackedNav = usePrefersStackedNav();
+ 
+-  if (prefersStackedNav) {
+-    return (
+-      <Fragment>
+-        <ProjectSettingsNavigation organization={organization} />
+-        <SettingsLayout params={params} routes={routes} {...props}>
+-          {children && isValidElement(children)
+-            ? cloneElement<any>(children, {organization, project})
+-            : children}
+-        </SettingsLayout>
+-      </Fragment>
+-    );
+-  }
+-
+   return (
+     <SettingsLayout
+       params={params}
+       routes={routes}
+       {...props}
+-      renderNavigation={() => <ProjectSettingsNavigation organization={organization} />}
++      renderNavigation={
++        prefersStackedNav
++          ? undefined
++          : () => <ProjectSettingsNavigation organization={organization} />
++      }
+     >
+       {children && isValidElement(children)
+         ? cloneElement<any>(children, {organization, project})

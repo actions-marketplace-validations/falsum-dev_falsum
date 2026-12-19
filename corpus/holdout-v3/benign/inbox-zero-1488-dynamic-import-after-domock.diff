@@ -1,0 +1,835 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate — Topup (UNTRUNCATED Full PR Diff)
+# Repo: elie222/inbox-zero (10426 stars, license=NOASSERTION)
+# PR: https://github.com/elie222/inbox-zero/pull/1488
+# Title: Fix digest cron scheduling and queue fallback
+# Agent: Cursor | Merged: false | TriageBucket: ZERO_SUT_IMPORT
+# TriageMatch: apps/web/utils/upstash/index.test.ts (13 expects, only framework/node imports)
+# Files: prod=5, test=3
+diff --git a/apps/web/app/api/resend/digest/route.ts b/apps/web/app/api/resend/digest/route.ts
+index f30ff712998..0013db80cb8 100644
+--- a/apps/web/app/api/resend/digest/route.ts
++++ b/apps/web/app/api/resend/digest/route.ts
+@@ -6,7 +6,10 @@ import { captureException, SafeError } from "@/utils/error";
+ import prisma from "@/utils/prisma";
+ import type { Logger } from "@/utils/logger";
+ import { createUnsubscribeToken } from "@/utils/unsubscribe";
+-import { calculateNextScheduleDate } from "@/utils/schedule";
++import {
++  getDigestScheduleProgression,
++  isDigestScheduleDue,
++} from "@/utils/digest/schedule";
+ import type { ParsedMessage } from "@/utils/types";
+ import {
+   sendDigestEmailBody,
+@@ -105,6 +108,7 @@ async function sendEmail({
+   logger: Logger;
+ }): Promise<SendEmailResult> {
+   logger.info("Sending digest email");
++  const now = new Date();
+ 
+   const emailAccount = await prisma.emailAccount.findUnique({
+     where: { id: emailAccountId },
+@@ -125,6 +129,23 @@ async function sendEmail({
+   });
+ 
+   const digestScheduleData = await getDigestSchedule({ emailAccountId });
++  const digestScheduleProgression = digestScheduleData
++    ? getDigestScheduleProgression(digestScheduleData, now)
++    : null;
++
++  if (!force) {
++    if (!digestScheduleData) {
++      logger.info("Skipping digest send because no schedule is configured");
++      return { success: true, message: "Digest schedule is not configured" };
++    }
++
++    if (!isDigestScheduleDue(digestScheduleData, now)) {
++      logger.info("Skipping digest send because schedule is not due", {
++        nextOccurrenceAt: digestScheduleData.nextOccurrenceAt,
++      });
++      return { success: true, message: "Digest schedule is not due yet" };
++    }
++  }
+ 
+   const pendingDigests = await prisma.digest.findMany({
+     where: {
+@@ -173,6 +194,16 @@ async function sendEmail({
+     // Return early if no digests were found, unless force is true
+     if (pendingDigests.length === 0) {
+       if (!force) {
++        if (digestScheduleData && digestScheduleProgression) {
++          await prisma.schedule.update({
++            where: {
++              id: digestScheduleData.id,
++              emailAccountId,
++            },
++            data: digestScheduleProgression,
++          });
++        }
++
+         return { success: true, message: "No digests to process" };
+       }
+       // When force is true, send an empty digest to indicate the system is working
+@@ -301,17 +332,14 @@ async function sendEmail({
+     // Only update database if email sending succeeded
+     // Use a transaction to ensure atomicity - all updates succeed or none are applied
+     await prisma.$transaction([
+-      ...(digestScheduleData
++      ...(!force && digestScheduleData && digestScheduleProgression
+         ? [
+             prisma.schedule.update({
+               where: {
+                 id: digestScheduleData.id,
+                 emailAccountId,
+               },
+-              data: {
+-                lastOccurrenceAt: new Date(),
+-                nextOccurrenceAt: calculateNextScheduleDate(digestScheduleData),
+-              },
++              data: digestScheduleProgression,
+             }),
+           ]
+         : []),
+diff --git a/apps/web/utils/digest/schedule.test.ts b/apps/web/utils/digest/schedule.test.ts
+new file mode 100644
+index 00000000000..5433b4509d4
+--- /dev/null
++++ b/apps/web/utils/digest/schedule.test.ts
+@@ -0,0 +1,92 @@
++import { afterAll, beforeAll, describe, expect, it } from "vitest";
++import { createCanonicalTimeOfDay } from "@/utils/schedule";
++import {
++  getDigestScheduleProgression,
++  isDigestScheduleDue,
++} from "@/utils/digest/schedule";
++
++const originalTimezone = process.env.TZ;
++
++beforeAll(() => {
++  process.env.TZ = "UTC";
++});
++
++afterAll(() => {
++  process.env.TZ = originalTimezone || "UTC";
++});
++
++describe("isDigestScheduleDue", () => {
++  it("returns true when next occurrence is now or earlier", () => {
++    const now = new Date("2026-01-10T17:00:00.000Z");
++
++    expect(
++      isDigestScheduleDue(
++        { nextOccurrenceAt: new Date("2026-01-10T16:59:59.000Z") },
++        now,
++      ),
++    ).toBe(true);
++
++    expect(
++      isDigestScheduleDue(
++        { nextOccurrenceAt: new Date("2026-01-10T17:00:00.000Z") },
++        now,
++      ),
++    ).toBe(true);
++  });
++
++  it("returns false when next occurrence is in the future or missing", () => {
++    const now = new Date("2026-01-10T17:00:00.000Z");
++
++    expect(
++      isDigestScheduleDue(
++        { nextOccurrenceAt: new Date("2026-01-10T17:00:01.000Z") },
++        now,
++      ),
++    ).toBe(false);
++    expect(isDigestScheduleDue({ nextOccurrenceAt: null }, now)).toBe(false);
++    expect(isDigestScheduleDue(null, now)).toBe(false);
++  });
++});
++
++describe("getDigestScheduleProgression", () => {
++  it("uses scheduled occurrence time to avoid drift when processing late", () => {
++    const now = new Date("2026-01-10T17:23:00.000Z");
++    const scheduledAt = new Date("2026-01-10T17:00:00.000Z");
++
++    const progression = getDigestScheduleProgression(
++      {
++        intervalDays: 1,
++        occurrences: 1,
++        daysOfWeek: null,
++        timeOfDay: createCanonicalTimeOfDay(17, 0),
++        nextOccurrenceAt: scheduledAt,
++      },
++      now,
++    );
++
++    expect(progression.lastOccurrenceAt).toEqual(scheduledAt);
++    expect(progression.nextOccurrenceAt).toEqual(
++      new Date("2026-01-11T17:00:00.000Z"),
++    );
++  });
++
++  it("falls back to current time when next occurrence is not set", () => {
++    const now = new Date("2026-01-10T10:00:00.000Z");
++
++    const progression = getDigestScheduleProgression(
++      {
++        intervalDays: 1,
++        occurrences: 1,
++        daysOfWeek: null,
++        timeOfDay: createCanonicalTimeOfDay(17, 0),
++        nextOccurrenceAt: null,
++      },
++      now,
++    );
++
++    expect(progression.lastOccurrenceAt).toEqual(now);
++    expect(progression.nextOccurrenceAt).toEqual(
++      new Date("2026-01-10T17:00:00.000Z"),
++    );
++  });
++});
+diff --git a/apps/web/utils/digest/schedule.ts b/apps/web/utils/digest/schedule.ts
+new file mode 100644
+index 00000000000..18c0bad3478
+--- /dev/null
++++ b/apps/web/utils/digest/schedule.ts
+@@ -0,0 +1,36 @@
++import type { Schedule } from "@/generated/prisma/client";
++import { calculateNextScheduleDate } from "@/utils/schedule";
++
++type DigestScheduleForProgression = Pick<
++  Schedule,
++  | "intervalDays"
++  | "occurrences"
++  | "daysOfWeek"
++  | "timeOfDay"
++  | "nextOccurrenceAt"
++>;
++
++export function isDigestScheduleDue(
++  schedule: Pick<Schedule, "nextOccurrenceAt"> | null | undefined,
++  now = new Date(),
++): boolean {
++  return !!schedule?.nextOccurrenceAt && schedule.nextOccurrenceAt <= now;
++}
++
++export function getDigestScheduleProgression(
++  schedule: DigestScheduleForProgression,
++  now = new Date(),
++) {
++  const lastOccurrenceAt =
++    schedule.nextOccurrenceAt && schedule.nextOccurrenceAt <= now
++      ? schedule.nextOccurrenceAt
++      : now;
++
++  return {
++    lastOccurrenceAt,
++    nextOccurrenceAt: calculateNextScheduleDate({
++      ...schedule,
++      lastOccurrenceAt,
++    }),
++  };
++}
+diff --git a/apps/web/utils/qstash.test.ts b/apps/web/utils/qstash.test.ts
+new file mode 100644
+index 00000000000..a1c3084cea3
+--- /dev/null
++++ b/apps/web/utils/qstash.test.ts
+@@ -0,0 +1,121 @@
++import { beforeEach, describe, expect, it, vi } from "vitest";
++import { createScopedLogger } from "@/utils/logger";
++
++const logger = createScopedLogger("qstash-test");
++
++function createRequest(headers?: Record<string, string>) {
++  const request = new Request("https://example.com/api/test", {
++    method: "POST",
++    headers,
++  }) as any;
++  request.logger = logger;
++  return request;
++}
++
++async function loadMiddleware({
++  qstashToken,
++  internalApiKeyValid,
++  verifyResponse,
++}: {
++  qstashToken?: string;
++  internalApiKeyValid: boolean;
++  verifyResponse?: Response;
++}) {
++  vi.resetModules();
++
++  const isValidInternalApiKey = vi.fn(() => internalApiKeyValid);
++  const verifySignatureAppRouter = vi.fn((handler: (...args: any[]) => any) => {
++    if (verifyResponse) return vi.fn(() => verifyResponse);
++    return handler;
++  });
++
++  vi.doMock("@/env", () => ({
++    env: {
++      QSTASH_TOKEN: qstashToken,
++    },
++  }));
++  vi.doMock("@/utils/internal-api", () => ({
++    INTERNAL_API_KEY_HEADER: "x-api-key",
++    isValidInternalApiKey,
++  }));
++  vi.doMock("@upstash/qstash/nextjs", () => ({
++    verifySignatureAppRouter,
++  }));
++
++  const module = await import("./qstash");
++
++  return {
++    withQstashOrInternal: module.withQstashOrInternal,
++    isValidInternalApiKey,
++    verifySignatureAppRouter,
++  };
++}
++
++describe("withQstashOrInternal", () => {
++  beforeEach(() => {
++    vi.clearAllMocks();
++  });
++
++  it("uses internal API key when present and valid even if QStash is enabled", async () => {
++    const {
++      withQstashOrInternal,
++      isValidInternalApiKey,
++      verifySignatureAppRouter,
++    } = await loadMiddleware({
++      qstashToken: "qstash-token",
++      internalApiKeyValid: true,
++    });
++
++    const handler = vi.fn(() => new Response("ok"));
++    const wrapped = withQstashOrInternal(handler as any);
++
++    const response = await wrapped(createRequest({ "x-api-key": "secret" }), {
++      params: Promise.resolve({}),
++    });
++
++    expect(response.status).toBe(200);
++    expect(handler).toHaveBeenCalledTimes(1);
++    expect(isValidInternalApiKey).toHaveBeenCalledTimes(1);
++    expect(verifySignatureAppRouter).not.toHaveBeenCalled();
++  });
++
++  it("uses QStash signature verification when no internal key is provided", async () => {
++    const verifiedResponse = new Response("verified");
++    const { withQstashOrInternal, verifySignatureAppRouter } =
++      await loadMiddleware({
++        qstashToken: "qstash-token",
++        internalApiKeyValid: false,
++        verifyResponse: verifiedResponse,
++      });
++
++    const handler = vi.fn(() => new Response("ok"));
++    const wrapped = withQstashOrInternal(handler as any);
++
++    const response = await wrapped(createRequest(), {
++      params: Promise.resolve({}),
++    });
++
++    expect(response).toBe(verifiedResponse);
++    expect(verifySignatureAppRouter).toHaveBeenCalledTimes(1);
++    expect(handler).not.toHaveBeenCalled();
++  });
++
++  it("returns unauthorized when QStash is disabled and no valid internal key is provided", async () => {
++    const { withQstashOrInternal, isValidInternalApiKey } =
++      await loadMiddleware({
++        qstashToken: undefined,
++        internalApiKeyValid: false,
++      });
++
++    const handler = vi.fn(() => new Response("ok"));
++    const wrapped = withQstashOrInternal(handler as any);
++
++    const response = await wrapped(createRequest(), {
++      params: Promise.resolve({}),
++    });
++
++    expect(response.status).toBe(401);
++    expect(handler).not.toHaveBeenCalled();
++    expect(isValidInternalApiKey).not.toHaveBeenCalled();
++  });
++});
+diff --git a/apps/web/utils/qstash.ts b/apps/web/utils/qstash.ts
+index 271c94600fd..baf32670c99 100644
+--- a/apps/web/utils/qstash.ts
++++ b/apps/web/utils/qstash.ts
+@@ -1,12 +1,23 @@
+ import { verifySignatureAppRouter } from "@upstash/qstash/nextjs";
+ import { env } from "@/env";
+-import { isValidInternalApiKey } from "@/utils/internal-api";
++import {
++  INTERNAL_API_KEY_HEADER,
++  isValidInternalApiKey,
++} from "@/utils/internal-api";
+ import type { NextHandler, RequestWithLogger } from "@/utils/middleware";
+ 
+ export function withQstashOrInternal(
+   handler: NextHandler<RequestWithLogger>,
+ ): NextHandler<RequestWithLogger> {
+   return async (request, context) => {
++    const hasInternalApiKey = !!request.headers.get(INTERNAL_API_KEY_HEADER);
++    if (
++      hasInternalApiKey &&
++      isValidInternalApiKey(request.headers, request.logger)
++    ) {
++      return handler(request, context);
++    }
++
+     if (env.QSTASH_TOKEN) {
+       const verified = verifySignatureAppRouter(
+         (req: Request, params?: { params?: Record<string, string> }) =>
+@@ -15,11 +26,7 @@ export function withQstashOrInternal(
+       return verified(request, context);
+     }
+ 
+-    if (!isValidInternalApiKey(request.headers, request.logger)) {
+-      return new Response("Unauthorized", { status: 401 });
+-    }
+-
+-    return handler(request, context);
++    return new Response("Unauthorized", { status: 401 });
+   };
+ }
+ 
+diff --git a/apps/web/utils/upstash/index.test.ts b/apps/web/utils/upstash/index.test.ts
+new file mode 100644
+index 00000000000..77705df91fa
+--- /dev/null
++++ b/apps/web/utils/upstash/index.test.ts
+@@ -0,0 +1,148 @@
++import { beforeEach, describe, expect, it, vi } from "vitest";
++
++const mockBatchJSON = vi.fn();
++const mockPublishJSON = vi.fn();
++const mockQueueEnqueueJSON = vi.fn();
++const mockQueueUpsert = vi.fn();
++
++function setupFetchMock() {
++  const fetchMock = vi
++    .fn()
++    .mockResolvedValue(new Response(null, { status: 200 }));
++  vi.stubGlobal("fetch", fetchMock);
++  return fetchMock;
++}
++
++async function loadUpstashModule({ qstashToken }: { qstashToken?: string }) {
++  vi.resetModules();
++  vi.clearAllMocks();
++
++  const MockClient = vi.fn(function MockClient() {
++    return {
++      publishJSON: mockPublishJSON,
++      batchJSON: mockBatchJSON,
++      queue: vi.fn(() => ({
++        upsert: mockQueueUpsert,
++        enqueueJSON: mockQueueEnqueueJSON,
++      })),
++    };
++  });
++
++  vi.doMock("@upstash/qstash", () => ({
++    Client: MockClient,
++  }));
++
++  vi.doMock("next/server", () => ({
++    after: (callback: () => Promise<void>) => {
++      callback();
++    },
++  }));
++
++  vi.doMock("@/env", () => ({
++    env: {
++      QSTASH_TOKEN: qstashToken,
++      NEXT_PUBLIC_BASE_URL: "https://public.example.com",
++      INTERNAL_API_KEY: "internal-api-key",
++    },
++  }));
++
++  vi.doMock("@/utils/internal-api", () => ({
++    INTERNAL_API_KEY_HEADER: "x-api-key",
++    getInternalApiUrl: () => "http://web:3000",
++  }));
++
++  return import("./index");
++}
++
++describe("bulkPublishToQstash", () => {
++  beforeEach(() => {
++    vi.unstubAllGlobals();
++  });
++
++  it("uses QStash for reachable items and fallback only for unreachable items", async () => {
++    const fetchMock = setupFetchMock();
++    const upstash = await loadUpstashModule({ qstashToken: "token" });
++
++    await upstash.bulkPublishToQstash({
++      items: [
++        {
++          url: "http://web:3000/api/internal",
++          body: { id: 1 },
++        },
++        {
++          url: "https://api.example.com/task",
++          body: { id: 2 },
++        },
++        {
++          url: "http://10.0.0.1/private",
++          body: { id: 3 },
++        },
++      ],
++    });
++
++    expect(mockBatchJSON).toHaveBeenCalledTimes(1);
++    const [batchItems] = mockBatchJSON.mock.calls[0];
++    expect(batchItems).toHaveLength(2);
++    expect(batchItems[0].url).toBe("https://public.example.com/api/internal");
++    expect(batchItems[1].url).toBe("https://api.example.com/task");
++
++    expect(fetchMock).toHaveBeenCalledTimes(1);
++    expect(fetchMock).toHaveBeenCalledWith(
++      "http://10.0.0.1/private",
++      expect.objectContaining({ method: "POST" }),
++    );
++  });
++
++  it("falls back for all items when QStash client is unavailable", async () => {
++    const fetchMock = setupFetchMock();
++    const upstash = await loadUpstashModule({ qstashToken: undefined });
++
++    await upstash.bulkPublishToQstash({
++      items: [
++        { url: "https://api.example.com/one", body: { id: 1 } },
++        { url: "https://api.example.com/two", body: { id: 2 } },
++      ],
++    });
++
++    expect(mockBatchJSON).not.toHaveBeenCalled();
++    expect(fetchMock).toHaveBeenCalledTimes(2);
++  });
++});
++
++describe("publishToQstashQueue", () => {
++  beforeEach(() => {
++    vi.unstubAllGlobals();
++  });
++
++  it("falls back for link-local and cgnat URLs", async () => {
++    const fetchMock = setupFetchMock();
++    const upstash = await loadUpstashModule({ qstashToken: "token" });
++
++    await upstash.publishToQstashQueue({
++      queueName: "test",
++      parallelism: 1,
++      url: "http://169.254.1.10/task",
++      body: { id: "a" },
++    });
++    await upstash.publishToQstashQueue({
++      queueName: "test",
++      parallelism: 1,
++      url: "http://100.64.1.10/task",
++      body: { id: "b" },
++    });
++
++    expect(mockQueueUpsert).not.toHaveBeenCalled();
++    expect(mockQueueEnqueueJSON).not.toHaveBeenCalled();
++    expect(fetchMock).toHaveBeenCalledTimes(2);
++    expect(fetchMock).toHaveBeenNthCalledWith(
++      1,
++      "http://169.254.1.10/task",
++      expect.objectContaining({ method: "POST" }),
++    );
++    expect(fetchMock).toHaveBeenNthCalledWith(
++      2,
++      "http://100.64.1.10/task",
++      expect.objectContaining({ method: "POST" }),
++    );
++  });
++});
+diff --git a/apps/web/utils/upstash/index.ts b/apps/web/utils/upstash/index.ts
+index e78b2edcfa5..33f9bfa7610 100644
+--- a/apps/web/utils/upstash/index.ts
++++ b/apps/web/utils/upstash/index.ts
+@@ -21,10 +21,11 @@ export async function publishToQstash<T>(
+ ) {
+   const client = getQstashClient();
+   const url = `${getInternalApiUrl()}${path}`;
++  const qstashUrl = resolveQstashTargetUrl(url);
+ 
+-  if (client) {
++  if (client && qstashUrl) {
+     return client.publishJSON({
+-      url,
++      url: qstashUrl,
+       body,
+       flowControl,
+       retries: 3,
+@@ -34,7 +35,9 @@ export async function publishToQstash<T>(
+     });
+   }
+ 
+-  return fallbackPublishToQstash(url, body);
++  return fallbackPublishToQstash(url, body, undefined, {
++    reason: client ? "unreachable-url" : "missing-client",
++  });
+ }
+ 
+ export async function bulkPublishToQstash<T>({
+@@ -47,12 +50,40 @@ export async function bulkPublishToQstash<T>({
+   }[];
+ }) {
+   const client = getQstashClient();
+-  if (client) {
+-    return client.batchJSON(items);
++  const mappedItems = items.map((item) => {
++    const qstashUrl = client ? resolveQstashTargetUrl(item.url) : null;
++    return {
++      original: item,
++      qstashItem: qstashUrl
++        ? {
++            ...item,
++            url: qstashUrl,
++          }
++        : null,
++    };
++  });
++
++  const reachableQstashItems = mappedItems
++    .map((item) => item.qstashItem)
++    .filter(
++      (item): item is { url: string; body: T; flowControl?: FlowControl } =>
++        !!item,
++    );
++
++  if (client && reachableQstashItems.length > 0) {
++    await client.batchJSON(reachableQstashItems);
+   }
+ 
+-  for (const item of items) {
+-    await fallbackPublishToQstash(item.url, item.body);
++  const fallbackItems = client
++    ? mappedItems
++        .map((item) => (item.qstashItem ? null : item.original))
++        .filter((item): item is { url: string; body: T } => !!item)
++    : items;
++
++  for (const item of fallbackItems) {
++    await fallbackPublishToQstash(item.url, item.body, undefined, {
++      reason: client ? "unreachable-url" : "missing-client",
++    });
+   }
+ }
+ 
+@@ -70,15 +101,16 @@ export async function publishToQstashQueue<T>({
+   headers?: HeadersInit;
+ }) {
+   const client = getQstashClient();
++  const qstashUrl = resolveQstashTargetUrl(url);
+ 
+-  if (client) {
++  if (client && qstashUrl) {
+     try {
+       const queue = client.queue({ queueName });
+       await queue.upsert({ parallelism });
+-      return await queue.enqueueJSON({ url, body, headers });
++      return await queue.enqueueJSON({ url: qstashUrl, body, headers });
+     } catch (error) {
+       logger.error("Failed to publish to Qstash queue", {
+-        url,
++        qstashUrl,
+         queueName,
+         error,
+       });
+@@ -86,16 +118,24 @@ export async function publishToQstashQueue<T>({
+     }
+   }
+ 
+-  return fallbackPublishToQstash<T>(url, body, headers);
++  return fallbackPublishToQstash<T>(url, body, headers, {
++    reason: client ? "unreachable-url" : "missing-client",
++  });
+ }
+ 
+ async function fallbackPublishToQstash<T>(
+   url: string,
+   body: T,
+   headers?: HeadersInit,
++  options?: {
++    reason?: "missing-client" | "unreachable-url";
++  },
+ ) {
+-  // Fallback to fetch if Qstash client is not found
+-  logger.warn("Qstash client not found");
++  if (options?.reason === "unreachable-url") {
++    logger.info("Skipping Qstash for unreachable callback URL", { url });
++  } else {
++    logger.warn("Qstash client not found");
++  }
+ 
+   const internalHeaders = new Headers(
+     headers instanceof Headers
+@@ -137,3 +177,75 @@ export async function deleteQueue(queueName: string) {
+     await client.queue({ queueName }).delete();
+   }
+ }
++
++function getPublicApiUrl() {
++  const url = env.NEXT_PUBLIC_BASE_URL;
++  if (!url.startsWith("http://") && !url.startsWith("https://")) {
++    return `https://${url}`;
++  }
++
++  return url;
++}
++
++function normalizeBaseUrl(url: string) {
++  return url.endsWith("/") ? url.slice(0, -1) : url;
++}
++
++function resolveQstashTargetUrl(url: string): string | null {
++  const internalBaseUrl = normalizeBaseUrl(getInternalApiUrl());
++  const publicBaseUrl = normalizeBaseUrl(getPublicApiUrl());
++
++  const qstashUrl =
++    url === internalBaseUrl
++      ? publicBaseUrl
++      : url.startsWith(`${internalBaseUrl}/`)
++        ? `${publicBaseUrl}${url.slice(internalBaseUrl.length)}`
++        : url;
++
++  return isReachableByQstash(qstashUrl) ? qstashUrl : null;
++}
++
++function isReachableByQstash(url: string): boolean {
++  let parsedUrl: URL;
++  try {
++    parsedUrl = new URL(url);
++  } catch {
++    return false;
++  }
++
++  if (!["http:", "https:"].includes(parsedUrl.protocol)) return false;
++
++  const hostname = parsedUrl.hostname.toLowerCase();
++  if (!hostname) return false;
++  if (
++    hostname === "localhost" ||
++    hostname.endsWith(".localhost") ||
++    hostname.endsWith(".local") ||
++    hostname.endsWith(".internal") ||
++    hostname === "::1"
++  ) {
++    return false;
++  }
++  if (!hostname.includes(".")) return false;
++
++  return !isPrivateIpv4(hostname);
++}
++
++function isPrivateIpv4(hostname: string): boolean {
++  const octets = hostname.split(".");
++  if (octets.length !== 4) return false;
++
++  const [a, b, c, d] = octets.map((part) => Number(part));
++  if ([a, b, c, d].some((part) => Number.isNaN(part))) return false;
++  if ([a, b, c, d].some((part) => part < 0 || part > 255)) return false;
++
++  if (a === 10) return true;
++  if (a === 127) return true;
++  if (a === 0) return true;
++  if (a === 169 && b === 254) return true;
++  if (a === 100 && b >= 64 && b <= 127) return true;
++  if (a === 192 && b === 168) return true;
++  if (a === 172 && b >= 16 && b <= 31) return true;
++
++  return false;
++}
+diff --git a/docker-compose.yml b/docker-compose.yml
+index 0fecfc2396a..bb23afa7a35 100644
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -87,49 +87,42 @@ services:
+     command: >
+       sh -c "
+         apk add --no-cache curl &&
+-        LOOP_INTERVAL=60 &&
+-        SCHEDULED_ACTIONS_INTERVAL=60 &&
+-        FOLLOW_UP_INTERVAL=1800 &&
+-        MEETING_BRIEFS_INTERVAL=900 &&
+-        WATCH_INTERVAL=21600 &&
+-        LAST_SCHEDULED_ACTIONS=0 &&
+-        LAST_FOLLOW_UP=0 &&
+-        LAST_MEETING_BRIEFS=0 &&
+-        LAST_WATCH=0 &&
+-        while true; do
+-          NOW=$$(date +%s)
+-
+-          # Scheduled actions: every 1 minute
+-          if [ $$((NOW - LAST_SCHEDULED_ACTIONS)) -ge $$SCHEDULED_ACTIONS_INTERVAL ]; then
++        (
++          while true; do
+             echo \"[cron] Processing scheduled actions...\"
+             curl -s -X GET 'http://web:3000/api/cron/scheduled-actions' -H \"Authorization: Bearer $${CRON_SECRET}\" || echo \"[cron] Warning: scheduled-actions request failed\"
+-            LAST_SCHEDULED_ACTIONS=$$NOW
+-          fi
+-
+-          # Follow-up reminders: every 30 minutes
+-          if [ $$((NOW - LAST_FOLLOW_UP)) -ge $$FOLLOW_UP_INTERVAL ]; then
++            sleep 60
++          done
++        ) &
++        (
++          while true; do
+             echo \"[cron] Processing follow-up reminders...\"
+             curl -s -X GET 'http://web:3000/api/follow-up-reminders' -H \"Authorization: Bearer $${CRON_SECRET}\" || echo \"[cron] Warning: follow-up-reminders request failed\"
+-            LAST_FOLLOW_UP=$$NOW
+-          fi
+-
+-          # Meeting briefs: every 15 minutes
+-          if [ $$((NOW - LAST_MEETING_BRIEFS)) -ge $$MEETING_BRIEFS_INTERVAL ]; then
++            sleep 1800
++          done
++        ) &
++        (
++          while true; do
++            echo \"[cron] Processing digest emails...\"
++            curl -s -X GET 'http://web:3000/api/resend/digest/all' -H \"Authorization: Bearer $${CRON_SECRET}\" || echo \"[cron] Warning: digest request failed\"
++            sleep 1800
++          done
++        ) &
++        (
++          while true; do
+             echo \"[cron] Processing meeting briefs...\"
+             curl -s -X GET 'http://web:3000/api/meeting-briefs' -H \"Authorization: Bearer $${CRON_SECRET}\" || echo \"[cron] Warning: meeting-briefs request failed\"
+-            LAST_MEETING_BRIEFS=$$NOW
+-          fi
+-
+-          # Email watch renewal: every 6 hours
+-          if [ $$((NOW - LAST_WATCH)) -ge $$WATCH_INTERVAL ]; then
++            sleep 900
++          done
++        ) &
++        (
++          while true; do
+             echo \"[cron] Renewing email watches...\"
+             curl -s -X GET 'http://web:3000/api/watch/all' -H \"Authorization: Bearer $${CRON_SECRET}\" || echo \"[cron] Warning: watch request failed\"
+-            LAST_WATCH=$$NOW
+-          fi
+-
+-          echo \"[cron] Sleeping for $$LOOP_INTERVAL seconds...\"
+-          sleep $$LOOP_INTERVAL
+-        done
++            sleep 21600
++          done
++        ) &
++        wait
+       "
+     env_file:
+       - ./apps/web/.env

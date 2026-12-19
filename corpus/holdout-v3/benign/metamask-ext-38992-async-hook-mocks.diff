@@ -1,0 +1,1022 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: MetaMask/metamask-extension (13097 stars, license=NOASSERTION)
+# PR: https://github.com/MetaMask/metamask-extension/pull/38992
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: MOCK_BYPASS
+# TriageMatch: jest.mock('../components/confirm/info/approve/hooks/use-is-nft', () => ({
+# Files: prod=2, test=3
+diff --git a/ui/pages/confirmations/confirm/__snapshots__/confirm.test.tsx.snap b/ui/pages/confirmations/confirm/__snapshots__/confirm.test.tsx.snap
+index b88468cdd365..dcd18ee1fec0 100644
+--- a/ui/pages/confirmations/confirm/__snapshots__/confirm.test.tsx.snap
++++ b/ui/pages/confirmations/confirm/__snapshots__/confirm.test.tsx.snap
+@@ -312,14 +312,16 @@ exports[`Confirm should match snapshot for signature - typed sign - V4 - PermitB
+           class="mm-box mm-box--padding-right-4 mm-box--padding-left-4 mm-box--display-flex mm-box--flex-direction-column mm-box--width-full mm-box--height-full"
+           style="overflow: auto;"
+         >
+-          <div
+-            class="mm-box mm-box--padding-top-4 mm-box--padding-bottom-4 mm-box--display-flex mm-box--flex-direction-column mm-box--align-items-center"
++          <h2
++            class="mm-box mm-text mm-text--heading-lg mm-text--text-align-center mm-box--padding-top-4 mm-box--padding-bottom-2 mm-box--color-text-default"
+           >
+-            <div
+-              class="mm-box mm-skeleton mm-box--background-color-icon-alternative mm-box--rounded-sm"
+-              style="height: 24px; width: 200px;"
+-            />
+-          </div>
++            Spending cap request
++          </h2>
++          <p
++            class="mm-box mm-text mm-text--body-md mm-text--text-align-center mm-box--padding-bottom-4 mm-box--color-text-alternative"
++          >
++            This site wants permission to spend your tokens.
++          </p>
+           <div
+             class="mm-box mm-box--margin-bottom-4 mm-box--padding-top-1 mm-box--padding-bottom-1 mm-box--padding-inline-2 mm-box--background-color-background-section mm-box--rounded-lg"
+             data-testid="confirmation__simulation_section"
+@@ -787,14 +789,16 @@ exports[`Confirm should match snapshot for signature - typed sign - V4 - PermitS
+           class="mm-box mm-box--padding-right-4 mm-box--padding-left-4 mm-box--display-flex mm-box--flex-direction-column mm-box--width-full mm-box--height-full"
+           style="overflow: auto;"
+         >
+-          <div
+-            class="mm-box mm-box--padding-top-4 mm-box--padding-bottom-4 mm-box--display-flex mm-box--flex-direction-column mm-box--align-items-center"
++          <h2
++            class="mm-box mm-text mm-text--heading-lg mm-text--text-align-center mm-box--padding-top-4 mm-box--padding-bottom-2 mm-box--color-text-default"
+           >
+-            <div
+-              class="mm-box mm-skeleton mm-box--background-color-icon-alternative mm-box--rounded-sm"
+-              style="height: 24px; width: 200px;"
+-            />
+-          </div>
++            Spending cap request
++          </h2>
++          <p
++            class="mm-box mm-text mm-text--body-md mm-text--text-align-center mm-box--padding-bottom-4 mm-box--color-text-alternative"
++          >
++            This site wants permission to spend your tokens.
++          </p>
+           <div
+             class="mm-box mm-box--margin-bottom-4 mm-box--padding-top-1 mm-box--padding-bottom-1 mm-box--padding-inline-2 mm-box--background-color-background-section mm-box--rounded-lg"
+             data-testid="confirmation__simulation_section"
+@@ -2152,7 +2156,7 @@ exports[`Confirm should match snapshot for signature - typed sign - permit 1`] =
+                         <div
+                           aria-describedby="tippy-tooltip-2"
+                           class=""
+-                          data-original-title="30"
++                          data-original-title="3,000"
+                           data-tooltipped=""
+                           style="display: inline;"
+                           tabindex="0"
+@@ -2162,7 +2166,7 @@ exports[`Confirm should match snapshot for signature - typed sign - permit 1`] =
+                             data-testid="simulation-token-value"
+                             style="padding-top: 1px; padding-bottom: 1px;"
+                           >
+-                            30
++                            3,000
+                           </p>
+                         </div>
+                       </div>
+@@ -3282,14 +3286,16 @@ exports[`Confirm should render SmartTransactionsBannerAlert for transaction type
+           class="mm-box mm-box--padding-right-4 mm-box--padding-left-4 mm-box--display-flex mm-box--flex-direction-column mm-box--width-full mm-box--height-full"
+           style="overflow: auto;"
+         >
+-          <div
+-            class="mm-box mm-box--padding-top-4 mm-box--padding-bottom-4 mm-box--display-flex mm-box--flex-direction-column mm-box--align-items-center"
++          <h2
++            class="mm-box mm-text mm-text--heading-lg mm-text--text-align-center mm-box--padding-top-4 mm-box--padding-bottom-2 mm-box--color-text-default"
+           >
+-            <div
+-              class="mm-box mm-skeleton mm-box--background-color-icon-alternative mm-box--rounded-sm"
+-              style="height: 24px; width: 200px;"
+-            />
+-          </div>
++            Signature request
++          </h2>
++          <p
++            class="mm-box mm-text mm-text--body-md mm-text--text-align-center mm-box--padding-bottom-4 mm-box--color-text-alternative"
++          >
++            Review request details before you confirm.
++          </p>
+           <div
+             class="mm-box mm-box--margin-bottom-4 mm-box--padding-top-1 mm-box--padding-bottom-1 mm-box--padding-inline-2 mm-box--background-color-background-section mm-box--rounded-lg"
+             data-testid="confirmation_request-section"
+diff --git a/ui/pages/confirmations/confirm/confirm.test.tsx b/ui/pages/confirmations/confirm/confirm.test.tsx
+index f8a4eec63461..c17ab0eaf71e 100644
+--- a/ui/pages/confirmations/confirm/confirm.test.tsx
++++ b/ui/pages/confirmations/confirm/confirm.test.tsx
+@@ -34,6 +34,17 @@ jest.mock('../hooks/gas/useIsGaslessLoading', () => ({
+   },
+ }));
+ 
++// Mock async hooks used by useSpenderAlerts to prevent React Act warnings
++jest.mock('../components/confirm/info/approve/hooks/use-is-nft', () => ({
++  ...jest.requireActual('../components/confirm/info/approve/hooks/use-is-nft'),
++  useIsNFT: () => ({ isNFT: false, pending: false }),
++}));
++
++jest.mock('../../../hooks/useAsync', () => ({
++  ...jest.requireActual('../../../hooks/useAsync'),
++  useAsyncResult: () => ({ value: null, pending: false, error: undefined }),
++}));
++
+ const mockUseNavigate = jest.fn();
+ jest.mock('react-router-dom', () => {
+   const actual = jest.requireActual('react-router-dom');
+diff --git a/ui/pages/confirmations/hooks/alerts/useSpenderAlerts.test.ts b/ui/pages/confirmations/hooks/alerts/useSpenderAlerts.test.ts
+index f1d8cc4f88b4..d6645f9b48f3 100644
+--- a/ui/pages/confirmations/hooks/alerts/useSpenderAlerts.test.ts
++++ b/ui/pages/confirmations/hooks/alerts/useSpenderAlerts.test.ts
+@@ -4,16 +4,20 @@ import { NameType } from '@metamask/name-controller';
+ 
+ import { useI18nContext } from '../../../../hooks/useI18nContext';
+ import { useConfirmContext } from '../../context/confirm';
+-import {
+-  parseApprovalTransactionData,
+-  parseTypedDataMessage,
+-} from '../../../../../shared/modules/transaction.utils';
+ import { Severity } from '../../../../helpers/constants/design-system';
+ import { RowAlertKey } from '../../../../components/app/confirm/info/row/constants';
+ import {
+   useTrustSignal,
+   TrustSignalDisplayState,
+ } from '../../../../hooks/useTrustSignals';
++import { useIsNFT } from '../../components/confirm/info/approve/hooks/use-is-nft';
++import { useAsyncResult } from '../../../../hooks/useAsync';
++import { DAI_CONTRACT_ADDRESS } from '../../components/confirm/info/shared/constants';
++import {
++  buildApproveTransactionData,
++  buildPermit2ApproveTransactionData,
++} from '../../../../../test/data/confirmations/token-approve';
++import { buildSetApproveForAllTransactionData } from '../../../../../test/data/confirmations/set-approval-for-all';
+ import { useSpenderAlerts } from './useSpenderAlerts';
+ 
+ jest.mock('../../../../hooks/useI18nContext', () => ({
+@@ -24,11 +28,6 @@ jest.mock('../../context/confirm', () => ({
+   useConfirmContext: jest.fn(),
+ }));
+ 
+-jest.mock('../../../../../shared/modules/transaction.utils', () => ({
+-  parseApprovalTransactionData: jest.fn(),
+-  parseTypedDataMessage: jest.fn(),
+-}));
+-
+ jest.mock('../../../../hooks/useTrustSignals', () => ({
+   useTrustSignal: jest.fn(),
+   TrustSignalDisplayState: {
+@@ -46,10 +45,26 @@ jest.mock('../../../../../app/scripts/lib/ppom/security-alerts-api', () => ({
+   isSecurityAlertsAPIEnabled: jest.fn(),
+ }));
+ 
++jest.mock('../../components/confirm/info/approve/hooks/use-is-nft', () => ({
++  useIsNFT: jest.fn(),
++}));
++
++jest.mock('../../../../hooks/useAsync', () => ({
++  useAsyncResult: jest.fn(),
++}));
++
++jest.mock('../../../../store/actions', () => ({
++  getTokenStandardAndDetailsByChain: jest.fn(),
++}));
++
+ const mockIsSecurityAlertsAPIEnabled = jest.requireMock(
+   '../../../../../app/scripts/lib/ppom/security-alerts-api',
+ ).isSecurityAlertsAPIEnabled;
+ 
++const mockUseIsNFT = useIsNFT as jest.MockedFunction<typeof useIsNFT>;
++const mockUseAsyncResult = useAsyncResult as jest.MockedFunction<
++  typeof useAsyncResult
++>;
+ const mockUseTrustSignal = useTrustSignal as jest.MockedFunction<
+   typeof useTrustSignal
+ >;
+@@ -59,17 +74,41 @@ const mockUseI18nContext = useI18nContext as jest.MockedFunction<
+ const mockUseConfirmContext = useConfirmContext as jest.MockedFunction<
+   typeof useConfirmContext
+ >;
+-const mockParseApprovalTransactionData =
+-  parseApprovalTransactionData as jest.MockedFunction<
+-    typeof parseApprovalTransactionData
+-  >;
+-const mockParseTypedDataMessage = parseTypedDataMessage as jest.MockedFunction<
+-  typeof parseTypedDataMessage
+->;
+ 
+ const MOCK_SPENDER_ADDRESS = '0x1234567890123456789012345678901234567890';
+ const MOCK_TRANSACTION_ID = 'test-tx-id';
+ 
++function setupDefaultMocks() {
++  jest.clearAllMocks();
++  mockUseI18nContext.mockReturnValue((key: string) => key);
++  mockUseTrustSignal.mockReturnValue({
++    state: TrustSignalDisplayState.Unknown,
++    label: null,
++  });
++  mockIsSecurityAlertsAPIEnabled.mockReturnValue(true);
++  mockUseIsNFT.mockReturnValue({ isNFT: false, pending: false });
++  mockUseAsyncResult.mockReturnValue({
++    value: null,
++    pending: false,
++    error: undefined,
++  } as ReturnType<typeof useAsyncResult>);
++}
++
++function setupConfirmContext(confirmation: unknown) {
++  mockUseConfirmContext.mockReturnValue({
++    currentConfirmation: confirmation,
++    isScrollToBottomCompleted: false,
++    setIsScrollToBottomCompleted: jest.fn(),
++  } as unknown as ReturnType<typeof useConfirmContext>);
++}
++
++function setupTrustSignal(
++  state: TrustSignalDisplayState,
++  label: string | null = null,
++) {
++  mockUseTrustSignal.mockReturnValue({ state, label });
++}
++
+ const expectedWarningAlert = {
+   actions: [],
+   field: RowAlertKey.Spender,
+@@ -90,46 +129,97 @@ const expectedMaliciousAlert = {
+   severity: Severity.Danger,
+ };
+ 
+-describe('useSpenderAlerts', () => {
+-  const mockT = (key: string) => key;
+-
+-  beforeEach(() => {
+-    jest.clearAllMocks();
+-    mockUseI18nContext.mockReturnValue(mockT);
+-    mockUseTrustSignal.mockReturnValue({
+-      state: TrustSignalDisplayState.Unknown,
+-      label: null,
+-    });
+-    mockIsSecurityAlertsAPIEnabled.mockReturnValue(true);
++function buildApproveTransaction({
++  spender = MOCK_SPENDER_ADDRESS,
++  amount = 1000,
++  to,
++  chainId = '0x1',
++}: {
++  spender?: string;
++  amount?: number;
++  to?: string;
++  chainId?: string;
++} = {}) {
++  return {
++    id: MOCK_TRANSACTION_ID,
++    type: TransactionType.tokenMethodApprove,
++    chainId,
++    txParams: {
++      ...(to && { to }),
++      data: buildApproveTransactionData(spender, amount),
++    },
++  };
++}
++
++function buildPermitSignatureRequest({
++  spender = MOCK_SPENDER_ADDRESS,
++  value = '1000',
++  domain = { name: 'Token', version: '1' },
++}: {
++  spender?: string;
++  value?: string;
++  domain?: Record<string, unknown>;
++} = {}) {
++  const permitData = JSON.stringify({
++    primaryType: 'Permit',
++    domain,
++    message: { spender, value },
++    types: {},
+   });
+ 
+-  describe('approval transactions', () => {
+-    it('should return alert for malicious spender in tokenMethodApprove', () => {
+-      // Mock transaction data
+-      const mockTransaction = {
+-        id: MOCK_TRANSACTION_ID,
+-        type: TransactionType.tokenMethodApprove,
+-        chainId: '0x1',
+-        txParams: {
+-          data: '0xapprovedata',
+-        },
+-      };
+-
+-      mockUseConfirmContext.mockReturnValue({
+-        currentConfirmation: mockTransaction,
+-        isScrollToBottomCompleted: false,
+-        setIsScrollToBottomCompleted: jest.fn(),
+-      } as unknown as ReturnType<typeof useConfirmContext>);
+-      mockParseApprovalTransactionData.mockReturnValue({
+-        name: 'approve',
+-        spender: MOCK_SPENDER_ADDRESS as `0x${string}`,
+-      });
++  return {
++    id: MOCK_TRANSACTION_ID,
++    type: 'eth_signTypedData',
++    msgParams: { data: permitData },
++  };
++}
++
++function buildPermit2Transaction({
++  tokenAddress,
++  spender = MOCK_SPENDER_ADDRESS,
++  amount = 0,
++  expiration = 9999999999,
++  from = '0x1111111111111111111111111111111111111111',
++  to = '0x2222222222222222222222222222222222222222',
++  chainId = '0x1',
++}: {
++  tokenAddress: string;
++  spender?: string;
++  amount?: number;
++  expiration?: number;
++  from?: string;
++  to?: string;
++  chainId?: string;
++}) {
++  return {
++    id: MOCK_TRANSACTION_ID,
++    type: TransactionType.tokenMethodApprove,
++    chainId,
++    txParams: {
++      from,
++      to,
++      data: buildPermit2ApproveTransactionData(
++        tokenAddress,
++        spender,
++        amount,
++        expiration,
++      ),
++    },
++  };
++}
++
++// #endregion
+ 
+-      // Mock malicious trust signal response
+-      mockUseTrustSignal.mockReturnValue({
+-        state: TrustSignalDisplayState.Malicious,
+-        label: 'Known malicious address',
+-      });
++describe('useSpenderAlerts', () => {
++  describe('approval transactions', () => {
++    it('returns alert for malicious spender in tokenMethodApprove', () => {
++      setupDefaultMocks();
++      const mockTransaction = buildApproveTransaction();
++      setupConfirmContext(mockTransaction);
++      setupTrustSignal(
++        TrustSignalDisplayState.Malicious,
++        'Known malicious address',
++      );
+ 
+       const { result } = renderHook(() => useSpenderAlerts());
+ 
+@@ -142,132 +232,205 @@ describe('useSpenderAlerts', () => {
+       expect(result.current[0]).toEqual(expectedMaliciousAlert);
+     });
+ 
+-    it('should return alert for warning spender in tokenMethodApprove', () => {
+-      // Mock transaction data
+-      const mockTransaction = {
+-        id: MOCK_TRANSACTION_ID,
+-        type: TransactionType.tokenMethodApprove,
+-        txParams: {
+-          data: '0xapprovedata',
+-        },
+-      };
++    it('returns alert for warning spender in tokenMethodApprove', () => {
++      setupDefaultMocks();
++      const mockTransaction = buildApproveTransaction();
++      setupConfirmContext(mockTransaction);
++      setupTrustSignal(
++        TrustSignalDisplayState.Warning,
++        'Potentially suspicious address',
++      );
+ 
+-      mockUseConfirmContext.mockReturnValue({
+-        currentConfirmation: mockTransaction,
+-        isScrollToBottomCompleted: false,
+-        setIsScrollToBottomCompleted: jest.fn(),
+-      } as unknown as ReturnType<typeof useConfirmContext>);
+-      mockParseApprovalTransactionData.mockReturnValue({
+-        name: 'approve',
+-        spender: MOCK_SPENDER_ADDRESS as `0x${string}`,
+-      });
++      const { result } = renderHook(() => useSpenderAlerts());
+ 
+-      // Mock warning trust signal response
+-      mockUseTrustSignal.mockReturnValue({
+-        state: TrustSignalDisplayState.Warning,
+-        label: 'Potentially suspicious address',
+-      });
++      expect(result.current).toHaveLength(1);
++      expect(result.current[0]).toEqual(expectedWarningAlert);
++    });
++
++    it('returns empty array for benign spender', () => {
++      setupDefaultMocks();
++      const mockTransaction = buildApproveTransaction();
++      setupConfirmContext(mockTransaction);
++      setupTrustSignal(TrustSignalDisplayState.Verified, 'Verified contract');
++
++      const { result } = renderHook(() => useSpenderAlerts());
++
++      expect(result.current).toHaveLength(0);
++    });
++
++    it('returns empty array for unknown trust signal state', () => {
++      setupDefaultMocks();
++      const mockTransaction = buildApproveTransaction();
++      setupConfirmContext(mockTransaction);
++      setupTrustSignal(TrustSignalDisplayState.Unknown);
++
++      const { result } = renderHook(() => useSpenderAlerts());
++
++      expect(result.current).toHaveLength(0);
++    });
++  });
++
++  describe('permit signatures', () => {
++    it('returns alert for malicious spender in permit signature', () => {
++      setupDefaultMocks();
++      const mockSignatureRequest = buildPermitSignatureRequest();
++      setupConfirmContext(mockSignatureRequest);
++      setupTrustSignal(TrustSignalDisplayState.Malicious, 'Phishing address');
+ 
+       const { result } = renderHook(() => useSpenderAlerts());
+ 
+       expect(result.current).toHaveLength(1);
+-      expect(result.current[0]).toEqual(expectedWarningAlert);
++      expect(result.current[0]).toEqual(expectedMaliciousAlert);
+     });
+ 
+-    it('should return empty array for benign spender', () => {
+-      const mockTransaction = {
+-        id: MOCK_TRANSACTION_ID,
+-        type: TransactionType.tokenMethodApprove,
+-        txParams: {
+-          data: '0xapprovedata',
+-        },
+-      };
++    it('returns warning alert for warning spender in permit signature', () => {
++      setupDefaultMocks();
++      const mockSignatureRequest = buildPermitSignatureRequest();
++      setupConfirmContext(mockSignatureRequest);
++      setupTrustSignal(
++        TrustSignalDisplayState.Warning,
++        'Suspicious activity detected',
++      );
+ 
+-      mockUseConfirmContext.mockReturnValue({
+-        currentConfirmation: mockTransaction,
+-        isScrollToBottomCompleted: false,
+-        setIsScrollToBottomCompleted: jest.fn(),
+-      } as unknown as ReturnType<typeof useConfirmContext>);
+-      mockParseApprovalTransactionData.mockReturnValue({
+-        name: 'approve',
+-        spender: MOCK_SPENDER_ADDRESS as `0x${string}`,
+-      });
++      const { result } = renderHook(() => useSpenderAlerts());
+ 
+-      // Mock benign trust signal response (verified/unknown)
+-      mockUseTrustSignal.mockReturnValue({
+-        state: TrustSignalDisplayState.Verified,
+-        label: 'Verified contract',
++      expect(result.current).toHaveLength(1);
++      expect(result.current[0]).toEqual(expectedWarningAlert);
++    });
++
++    it('returns empty array for non-permit signature', () => {
++      setupDefaultMocks();
++      const mockSignatureData = JSON.stringify({
++        primaryType: 'Order',
++        domain: {},
++        message: {},
++        types: {},
+       });
++      const mockSignatureRequest = {
++        id: MOCK_TRANSACTION_ID,
++        type: 'eth_signTypedData',
++        msgParams: { data: mockSignatureData },
++      };
++      setupConfirmContext(mockSignatureRequest);
+ 
+       const { result } = renderHook(() => useSpenderAlerts());
+ 
+       expect(result.current).toHaveLength(0);
+     });
++  });
+ 
+-    it('should return empty array for unknown trust signal state', () => {
++  describe('revoke operations', () => {
++    it('returns empty array for setApprovalForAll revocation with malicious spender', () => {
++      setupDefaultMocks();
+       const mockTransaction = {
+         id: MOCK_TRANSACTION_ID,
+-        type: TransactionType.tokenMethodApprove,
++        type: TransactionType.tokenMethodSetApprovalForAll,
++        chainId: '0x1',
+         txParams: {
+-          data: '0xapprovedata',
++          data: buildSetApproveForAllTransactionData(
++            MOCK_SPENDER_ADDRESS,
++            false,
++          ),
+         },
+       };
++      setupConfirmContext(mockTransaction);
++      setupTrustSignal(
++        TrustSignalDisplayState.Malicious,
++        'Known malicious address',
++      );
+ 
+-      mockUseConfirmContext.mockReturnValue({
+-        currentConfirmation: mockTransaction,
+-        isScrollToBottomCompleted: false,
+-        setIsScrollToBottomCompleted: jest.fn(),
+-      } as unknown as ReturnType<typeof useConfirmContext>);
+-      mockParseApprovalTransactionData.mockReturnValue({
+-        name: 'approve',
+-        spender: MOCK_SPENDER_ADDRESS as `0x${string}`,
+-      });
++      const { result } = renderHook(() => useSpenderAlerts());
+ 
+-      // Mock unknown trust signal response
+-      mockUseTrustSignal.mockReturnValue({
+-        state: TrustSignalDisplayState.Unknown,
+-        label: null,
++      expect(result.current).toHaveLength(0);
++    });
++
++    it('returns empty array for ERC20 approval revocation with malicious spender', () => {
++      setupDefaultMocks();
++      const mockTransaction = buildApproveTransaction({
++        amount: 0,
++        to: '0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa',
+       });
++      setupConfirmContext(mockTransaction);
++      mockUseIsNFT.mockReturnValue({ isNFT: false, pending: false });
++      setupTrustSignal(
++        TrustSignalDisplayState.Malicious,
++        'Known malicious address',
++      );
+ 
+       const { result } = renderHook(() => useSpenderAlerts());
+ 
+       expect(result.current).toHaveLength(0);
+     });
+-  });
+ 
+-  describe('permit signatures', () => {
+-    it('should return alert for malicious spender in permit signature', () => {
++    it('returns empty array for permit signature revocation with malicious spender', () => {
++      setupDefaultMocks();
++      const mockSignatureRequest = buildPermitSignatureRequest({ value: '0' });
++      setupConfirmContext(mockSignatureRequest);
++      setupTrustSignal(
++        TrustSignalDisplayState.Malicious,
++        'Known malicious address',
++      );
++
++      const { result } = renderHook(() => useSpenderAlerts());
++
++      expect(result.current).toHaveLength(0);
++    });
++
++    it('returns empty array for DAI permit revocation with malicious spender', () => {
++      setupDefaultMocks();
+       const mockPermitData = JSON.stringify({
+-        domain: { name: 'Token', version: '1' },
+-        message: { spender: MOCK_SPENDER_ADDRESS },
++        primaryType: 'Permit',
++        domain: {
++          name: 'Dai',
++          version: '1',
++          verifyingContract: DAI_CONTRACT_ADDRESS,
++        },
++        message: { spender: MOCK_SPENDER_ADDRESS, allowed: false },
+         types: {},
+       });
+-
+       const mockSignatureRequest = {
+         id: MOCK_TRANSACTION_ID,
+         type: 'eth_signTypedData',
+-        msgParams: {
+-          data: mockPermitData,
+-        },
++        msgParams: { data: mockPermitData },
+       };
++      setupConfirmContext(mockSignatureRequest);
++      setupTrustSignal(
++        TrustSignalDisplayState.Malicious,
++        'Known malicious address',
++      );
+ 
+-      mockUseConfirmContext.mockReturnValue({
+-        currentConfirmation: mockSignatureRequest,
+-        isScrollToBottomCompleted: false,
+-        setIsScrollToBottomCompleted: jest.fn(),
+-      } as unknown as ReturnType<typeof useConfirmContext>);
+-      mockParseTypedDataMessage.mockReturnValue({
+-        primaryType: 'Permit',
+-        message: { spender: MOCK_SPENDER_ADDRESS },
+-        domain: { name: 'Token', version: '1' },
+-        types: {},
+-      });
++      const { result } = renderHook(() => useSpenderAlerts());
++
++      expect(result.current).toHaveLength(0);
++    });
+ 
+-      // Mock malicious trust signal response
+-      mockUseTrustSignal.mockReturnValue({
+-        state: TrustSignalDisplayState.Malicious,
+-        label: 'Phishing address',
++    it('returns alert for warning spender when NOT a revoke', () => {
++      setupDefaultMocks();
++      const mockTransaction = buildApproveTransaction({ amount: 1000 });
++      setupConfirmContext(mockTransaction);
++      setupTrustSignal(
++        TrustSignalDisplayState.Warning,
++        'Potentially suspicious address',
++      );
++
++      const { result } = renderHook(() => useSpenderAlerts());
++
++      expect(result.current).toHaveLength(1);
++      expect(result.current[0]).toEqual(expectedWarningAlert);
++    });
++
++    it('returns alert for NFT approval with token ID 0 (detected as NFT)', () => {
++      setupDefaultMocks();
++      const mockTransaction = buildApproveTransaction({
++        amount: 0,
++        to: '0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa',
+       });
++      setupConfirmContext(mockTransaction);
++      mockUseIsNFT.mockReturnValue({ isNFT: true, pending: false });
++      setupTrustSignal(
++        TrustSignalDisplayState.Malicious,
++        'Known malicious address',
++      );
+ 
+       const { result } = renderHook(() => useSpenderAlerts());
+ 
+@@ -275,69 +438,94 @@ describe('useSpenderAlerts', () => {
+       expect(result.current[0]).toEqual(expectedMaliciousAlert);
+     });
+ 
+-    it('should return warning alert for warning spender in permit signature', () => {
+-      const mockPermitData = JSON.stringify({
+-        domain: { name: 'Token', version: '1' },
+-        message: { spender: MOCK_SPENDER_ADDRESS },
+-        types: {},
++    it('returns alert while NFT check is pending', () => {
++      setupDefaultMocks();
++      const mockTransaction = buildApproveTransaction({
++        amount: 0,
++        to: '0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa',
+       });
++      setupConfirmContext(mockTransaction);
++      mockUseIsNFT.mockReturnValue({ isNFT: false, pending: true });
++      setupTrustSignal(
++        TrustSignalDisplayState.Malicious,
++        'Known malicious address',
++      );
+ 
+-      const mockSignatureRequest = {
+-        id: MOCK_TRANSACTION_ID,
+-        type: 'eth_signTypedData',
+-        msgParams: {
+-          data: mockPermitData,
+-        },
+-      };
++      const { result } = renderHook(() => useSpenderAlerts());
+ 
+-      mockUseConfirmContext.mockReturnValue({
+-        currentConfirmation: mockSignatureRequest,
+-        isScrollToBottomCompleted: false,
+-        setIsScrollToBottomCompleted: jest.fn(),
+-      } as unknown as ReturnType<typeof useConfirmContext>);
+-      mockParseTypedDataMessage.mockReturnValue({
+-        primaryType: 'Permit',
+-        message: { spender: MOCK_SPENDER_ADDRESS },
+-        domain: { name: 'Token', version: '1' },
+-        types: {},
++      expect(result.current).toHaveLength(1);
++      expect(result.current[0]).toEqual(expectedMaliciousAlert);
++    });
++
++    it('returns empty array for Permit2 ERC20 revocation', () => {
++      setupDefaultMocks();
++      const tokenAddress = '0x3333333333333333333333333333333333333333';
++      const mockTransaction = buildPermit2Transaction({
++        tokenAddress,
++        amount: 0,
+       });
++      setupConfirmContext(mockTransaction);
++      mockUseAsyncResult.mockReturnValue({
++        value: { standard: 'ERC20' },
++        pending: false,
++        error: undefined,
++      } as ReturnType<typeof useAsyncResult>);
++      setupTrustSignal(
++        TrustSignalDisplayState.Malicious,
++        'Known malicious address',
++      );
++
++      const { result } = renderHook(() => useSpenderAlerts());
++
++      expect(result.current).toHaveLength(0);
++    });
+ 
+-      // Mock warning trust signal response
+-      mockUseTrustSignal.mockReturnValue({
+-        state: TrustSignalDisplayState.Warning,
+-        label: 'Suspicious activity detected',
++    it('returns alert for Permit2 NFT approval', () => {
++      setupDefaultMocks();
++      const tokenAddress = '0x4444444444444444444444444444444444444444';
++      const mockTransaction = buildPermit2Transaction({
++        tokenAddress,
++        amount: 0,
+       });
++      setupConfirmContext(mockTransaction);
++      mockUseAsyncResult.mockReturnValue({
++        value: { standard: 'ERC721' },
++        pending: false,
++        error: undefined,
++      } as ReturnType<typeof useAsyncResult>);
++      setupTrustSignal(
++        TrustSignalDisplayState.Malicious,
++        'Known malicious address',
++      );
+ 
+       const { result } = renderHook(() => useSpenderAlerts());
+ 
+       expect(result.current).toHaveLength(1);
+-      expect(result.current[0]).toEqual(expectedWarningAlert);
++      expect(result.current[0]).toEqual(expectedMaliciousAlert);
+     });
+ 
+-    it('should return empty array for non-permit signature', () => {
+-      const mockSignatureRequest = {
+-        id: MOCK_TRANSACTION_ID,
+-        type: 'eth_signTypedData',
+-        msgParams: {
+-          data: '{"primaryType": "Order"}',
+-        },
+-      };
+-
+-      mockUseConfirmContext.mockReturnValue({
+-        currentConfirmation: mockSignatureRequest,
+-        isScrollToBottomCompleted: false,
+-        setIsScrollToBottomCompleted: jest.fn(),
+-      } as unknown as ReturnType<typeof useConfirmContext>);
+-      mockParseTypedDataMessage.mockReturnValue({
+-        primaryType: 'Order',
+-        message: {},
+-        domain: {},
+-        types: {},
++    it('returns alert while Permit2 token details are pending', () => {
++      setupDefaultMocks();
++      const tokenAddress = '0x3333333333333333333333333333333333333333';
++      const mockTransaction = buildPermit2Transaction({
++        tokenAddress,
++        amount: 0,
+       });
++      setupConfirmContext(mockTransaction);
++      mockUseAsyncResult.mockReturnValue({
++        value: undefined,
++        pending: true,
++        error: undefined,
++      } as ReturnType<typeof useAsyncResult>);
++      setupTrustSignal(
++        TrustSignalDisplayState.Malicious,
++        'Known malicious address',
++      );
+ 
+       const { result } = renderHook(() => useSpenderAlerts());
+ 
+-      expect(result.current).toHaveLength(0);
++      expect(result.current).toHaveLength(1);
++      expect(result.current[0]).toEqual(expectedMaliciousAlert);
+     });
+   });
+ });
+diff --git a/ui/pages/confirmations/hooks/alerts/useSpenderAlerts.ts b/ui/pages/confirmations/hooks/alerts/useSpenderAlerts.ts
+index 0f62ce3e11e1..6658e5a127a7 100644
+--- a/ui/pages/confirmations/hooks/alerts/useSpenderAlerts.ts
++++ b/ui/pages/confirmations/hooks/alerts/useSpenderAlerts.ts
+@@ -18,10 +18,79 @@ import {
+   useTrustSignal,
+   TrustSignalDisplayState,
+ } from '../../../../hooks/useTrustSignals';
++import { useIsNFT } from '../../components/confirm/info/approve/hooks/use-is-nft';
++import { DAI_CONTRACT_ADDRESS } from '../../components/confirm/info/shared/constants';
++import { useAsyncResult } from '../../../../hooks/useAsync';
++import { getTokenStandardAndDetailsByChain } from '../../../../store/actions';
++import { TokenStandard } from '../../../../../shared/constants/transaction';
++
++function isZeroAmount(amount: string | number | undefined): boolean {
++  return amount === '0' || amount === 0;
++}
++
++enum AlertSkipReason {
++  None = 'none',
++  ZeroValue = 'zero-value',
++  ZeroValueUnlessNFT = 'zero-value-unless-nft',
++}
++
++function getAlertSkipReason(
++  currentConfirmation: TransactionMeta | SignatureRequestType | undefined,
++): AlertSkipReason {
++  if (!currentConfirmation) {
++    return AlertSkipReason.None;
++  }
++
++  // Approval transactions
++  const transactionMeta = currentConfirmation as TransactionMeta;
++  const txData = transactionMeta.txParams?.data;
++
++  if (txData) {
++    const approvalData = parseApprovalTransactionData(txData as `0x${string}`);
++    if (approvalData?.isRevokeAll) {
++      return AlertSkipReason.ZeroValue;
++    }
++    if (approvalData?.amountOrTokenId?.isZero()) {
++      return AlertSkipReason.ZeroValueUnlessNFT;
++    }
++    return AlertSkipReason.None;
++  }
++
++  // Permit signatures
++  if (
++    !isSignatureTransactionType(currentConfirmation) ||
++    currentConfirmation.type !== 'eth_signTypedData'
++  ) {
++    return AlertSkipReason.None;
++  }
++
++  const signatureRequest = currentConfirmation as SignatureRequestType;
++  const msgData = signatureRequest.msgParams?.data as string;
++  if (!msgData) {
++    return AlertSkipReason.None;
++  }
++
++  const { primaryType, message, domain } = parseTypedDataMessage(msgData);
++  const isPermit = PRIMARY_TYPES_PERMIT.some((type) => type === primaryType);
++  if (!isPermit) {
++    return AlertSkipReason.None;
++  }
++
++  const isDaiPermit =
++    domain?.verifyingContract?.toLowerCase() ===
++    DAI_CONTRACT_ADDRESS.toLowerCase();
++
++  const isZeroValuePermit = isDaiPermit
++    ? message?.allowed === false // DAI uses `allowed` boolean
++    : isZeroAmount(message?.value); // Standard EIP-2612 uses `value`
++
++  return isZeroValuePermit ? AlertSkipReason.ZeroValue : AlertSkipReason.None;
++}
+ 
+ /**
+  * Hook to generate alerts for spender addresses in approval transactions and permit signatures.
+  * Supports both warning and malicious states using the trust signals system.
++ * Skips alerts for zero-value operations (revocations or zero-amount permits) since they pose no risk.
+  *
+  * @returns Array of alerts for spender addresses
+  */
+@@ -29,14 +98,79 @@ export function useSpenderAlerts(): Alert[] {
+   const t = useI18nContext();
+   const { currentConfirmation } = useConfirmContext();
+ 
++  const { alertSkipReason, tokenAddressOverride } = useMemo(() => {
++    const reason = getAlertSkipReason(currentConfirmation);
++
++    if (reason === AlertSkipReason.ZeroValueUnlessNFT && currentConfirmation) {
++      const transactionMeta = currentConfirmation as TransactionMeta;
++      const txData = transactionMeta.txParams?.data;
++      if (txData) {
++        const approvalData = parseApprovalTransactionData(
++          txData as `0x${string}`,
++        );
++        if (approvalData?.tokenAddress) {
++          return {
++            alertSkipReason: reason,
++            tokenAddressOverride: approvalData.tokenAddress,
++          };
++        }
++      }
++    }
++
++    return { alertSkipReason: reason, tokenAddressOverride: undefined };
++  }, [currentConfirmation]);
++
++  const { isNFT: isNFTFromTxTo, pending: isNFTPendingFromTxTo } = useIsNFT(
++    currentConfirmation as TransactionMeta,
++  );
++
++  const transactionMeta = currentConfirmation as TransactionMeta;
++  const { value: tokenDetails, pending: isTokenDetailsPending } =
++    useAsyncResult(async () => {
++      if (!tokenAddressOverride) {
++        return null;
++      }
++      return await getTokenStandardAndDetailsByChain(
++        tokenAddressOverride,
++        transactionMeta?.txParams?.from as string,
++        undefined,
++        transactionMeta?.chainId as string,
++      );
++    }, [
++      tokenAddressOverride,
++      transactionMeta?.txParams?.from,
++      transactionMeta?.chainId,
++    ]);
++
++  const isSafeToSkipAlert = useMemo(() => {
++    if (alertSkipReason === AlertSkipReason.ZeroValue) {
++      return true;
++    }
++    if (alertSkipReason === AlertSkipReason.ZeroValueUnlessNFT) {
++      if (tokenAddressOverride) {
++        const isNFT = tokenDetails?.standard !== TokenStandard.ERC20;
++        return !isTokenDetailsPending && !isNFT;
++      }
++      return !isNFTPendingFromTxTo && !isNFTFromTxTo;
++    }
++    return false;
++  }, [
++    alertSkipReason,
++    tokenAddressOverride,
++    tokenDetails,
++    isTokenDetailsPending,
++    isNFTFromTxTo,
++    isNFTPendingFromTxTo,
++  ]);
++
+   const spenderAddress = useMemo(() => {
+     if (!currentConfirmation) {
+       return null;
+     }
+ 
+     // Handle approval transactions
+-    const transactionMeta = currentConfirmation as TransactionMeta;
+-    const txData = transactionMeta.txParams?.data;
++    const txMeta = currentConfirmation as TransactionMeta;
++    const txData = txMeta.txParams?.data;
+ 
+     if (txData) {
+       const approvalData = parseApprovalTransactionData(
+@@ -58,8 +192,7 @@ export function useSpenderAlerts(): Alert[] {
+         const typedDataMessage = parseTypedDataMessage(msgData);
+         const { primaryType } = typedDataMessage;
+ 
+-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+-        if (PRIMARY_TYPES_PERMIT.includes(primaryType as any)) {
++        if (PRIMARY_TYPES_PERMIT.some((type) => type === primaryType)) {
+           return typedDataMessage.message?.spender || null;
+         }
+       }
+@@ -75,7 +208,7 @@ export function useSpenderAlerts(): Alert[] {
+   );
+ 
+   return useMemo(() => {
+-    if (!spenderAddress) {
++    if (!spenderAddress || isSafeToSkipAlert) {
+       return [];
+     }
+ 
+@@ -104,5 +237,5 @@ export function useSpenderAlerts(): Alert[] {
+     }
+ 
+     return alerts;
+-  }, [spenderAddress, trustSignalDisplayState, t]);
++  }, [spenderAddress, isSafeToSkipAlert, trustSignalDisplayState, t]);
+ }
+diff --git a/ui/pages/confirmations/hooks/useConfirmationAlerts.test.ts b/ui/pages/confirmations/hooks/useConfirmationAlerts.test.ts
+index 452b0e19cf42..bcaeef4afd2b 100644
+--- a/ui/pages/confirmations/hooks/useConfirmationAlerts.test.ts
++++ b/ui/pages/confirmations/hooks/useConfirmationAlerts.test.ts
+@@ -10,6 +10,17 @@ jest.mock('react-router-dom', () => {
+   };
+ });
+ 
++// Mock async hooks used by useSpenderAlerts to prevent React Act warnings
++jest.mock('../components/confirm/info/approve/hooks/use-is-nft', () => ({
++  ...jest.requireActual('../components/confirm/info/approve/hooks/use-is-nft'),
++  useIsNFT: () => ({ isNFT: false, pending: false }),
++}));
++
++jest.mock('../../../hooks/useAsync', () => ({
++  ...jest.requireActual('../../../hooks/useAsync'),
++  useAsyncResult: () => ({ value: null, pending: false, error: undefined }),
++}));
++
+ describe('useConfirmationAlerts', () => {
+   it('returns empty array if no alerts', () => {
+     const { result } = renderHookWithConfirmContextProvider(

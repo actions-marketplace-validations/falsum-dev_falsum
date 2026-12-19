@@ -1,0 +1,1213 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: ithacaxyz/porto (608 stars, license=Apache-2.0)
+# PR: https://github.com/ithacaxyz/porto/pull/587
+# Title: refactor: resolve key permissions within dialog
+# Agent: Claude_Code | Merged: true | TriageBucket: RANDOM_MERGED_AGENT
+# TriageMatch: src/core/internal/feeTokens.test.ts (14 changed test lines)
+# Files: prod=23, test=1
+diff --git a/.changeset/brown-hairs-post.md b/.changeset/brown-hairs-post.md
+new file mode 100644
+index 000000000..7bce554b5
+--- /dev/null
++++ b/.changeset/brown-hairs-post.md
+@@ -0,0 +1,5 @@
++---
++"porto": patch
++---
++
++Removed extraneous background RPC requests that occurred outside of the dialog.
+diff --git a/apps/dialog/package.json b/apps/dialog/package.json
+index 4e8990f44..e066f2b97 100644
+--- a/apps/dialog/package.json
++++ b/apps/dialog/package.json
+@@ -23,6 +23,7 @@
+     "@wagmi/core": "catalog:",
+     "cuer": "^0.0.2",
+     "cva": "catalog:",
++    "effect": "^3.16.3",
+     "ox": "catalog:",
+     "porto": "workspace:*",
+     "react": "catalog:",
+diff --git a/apps/dialog/src/components/CheckBalance.tsx b/apps/dialog/src/components/CheckBalance.tsx
+index 89c91e7e3..1fd1aed34 100644
+--- a/apps/dialog/src/components/CheckBalance.tsx
++++ b/apps/dialog/src/components/CheckBalance.tsx
+@@ -3,7 +3,7 @@ import type { UseQueryResult } from '@tanstack/react-query'
+ import type { Address } from 'ox'
+ import type * as FeeToken_schema from 'porto/core/internal/schema/feeToken.js'
+ import * as React from 'react'
+-import * as FeeToken from '~/lib/FeeToken'
++import * as FeeTokens from '~/lib/FeeTokens'
+ import { AddFunds } from '~/routes/-components/AddFunds'
+ 
+ export function CheckBalance(props: CheckBalance.Props) {
+@@ -11,9 +11,10 @@ export function CheckBalance(props: CheckBalance.Props) {
+ 
+   const [step, setStep] = React.useState<'default' | 'success'>('default')
+ 
+-  const feeToken = FeeToken.useFetch({
++  const feeTokens = FeeTokens.fetch.useQuery({
+     addressOrSymbol: props.feeToken,
+   })
++  const feeToken = feeTokens.data?.[0]
+ 
+   const hasInsufficientBalance = query.error?.message?.includes('PaymentError')
+ 
+@@ -35,7 +36,7 @@ export function CheckBalance(props: CheckBalance.Props) {
+         setStep('success')
+       }}
+       onReject={onReject}
+-      tokenAddress={feeToken.data?.address!}
++      tokenAddress={feeToken?.address}
+     />
+   )
+ }
+diff --git a/apps/dialog/src/lib/FeeToken.ts b/apps/dialog/src/lib/FeeToken.ts
+deleted file mode 100644
+index 827430c04..000000000
+--- a/apps/dialog/src/lib/FeeToken.ts
++++ /dev/null
+@@ -1,55 +0,0 @@
+-import { useQuery } from '@tanstack/react-query'
+-import { Address } from 'ox'
+-import { ServerActions } from 'porto'
+-import type * as FeeToken_schema from 'porto/core/internal/schema/feeToken.js'
+-import { Hooks } from 'porto/remote'
+-import { porto } from './Porto.js'
+-
+-export type FeeToken = {
+-  address: Address.Address
+-  decimals: number
+-  kind: string
+-  nativeRate?: bigint | undefined
+-  symbol: string
+-}
+-
+-export function useFetch(parameters: useFetch.Parameters) {
+-  const { addressOrSymbol } = parameters
+-
+-  const activeFeeToken = Hooks.usePortoStore(porto, (state) => state.feeToken)
+-  const client = Hooks.useServerClient(porto)
+-
+-  return useQuery<FeeToken>({
+-    async queryFn() {
+-      const feeTokens = await ServerActions.getCapabilities(client).then(
+-        (capabilities) => capabilities.fees.tokens,
+-      )
+-
+-      let feeToken = feeTokens?.find((feeToken) => {
+-        if (addressOrSymbol) {
+-          if (Address.validate(addressOrSymbol))
+-            return Address.isEqual(feeToken.address, addressOrSymbol)
+-          return addressOrSymbol === feeToken.symbol
+-        }
+-        if (activeFeeToken) return activeFeeToken === feeToken.symbol
+-        return feeToken.symbol === 'ETH'
+-      })
+-
+-      if (!feeToken) {
+-        feeToken = feeTokens?.[0]!
+-        console.warn(
+-          `Fee token ${addressOrSymbol} not found. Falling back to ${feeToken.symbol} (${feeToken.address}).`,
+-        )
+-      }
+-
+-      return feeToken ?? null
+-    },
+-    queryKey: ['FeeToken.current', activeFeeToken, addressOrSymbol, client.uid],
+-  })
+-}
+-
+-export declare namespace useFetch {
+-  export type Parameters = {
+-    addressOrSymbol?: FeeToken_schema.Symbol | Address.Address | undefined
+-  }
+-}
+diff --git a/apps/dialog/src/lib/FeeTokens.ts b/apps/dialog/src/lib/FeeTokens.ts
+new file mode 100644
+index 000000000..f694b79ff
+--- /dev/null
++++ b/apps/dialog/src/lib/FeeTokens.ts
+@@ -0,0 +1,48 @@
++import * as Query from '@tanstack/react-query'
++import * as FeeTokens from 'porto/core/internal/feeTokens.js'
++import { Hooks } from 'porto/remote'
++import type { ServerClient } from 'porto/viem'
++import { porto } from './Porto.js'
++
++export namespace fetch {
++  export function queryOptions(
++    client: ServerClient.ServerClient,
++    parameters: queryOptions.Parameters = {},
++  ) {
++    const { addressOrSymbol, enabled } = parameters
++
++    return Query.queryOptions({
++      enabled,
++      async queryFn() {
++        return await FeeTokens.fetch(client, {
++          addressOrSymbol,
++          store: porto._internal.store,
++        })
++      },
++      queryKey: [
++        'feeTokens',
++        client.uid,
++        addressOrSymbol,
++        porto._internal.store,
++      ],
++    })
++  }
++
++  export declare namespace queryOptions {
++    export type Parameters = FeeTokens.fetch.Parameters & {
++      enabled?: boolean | undefined
++    }
++  }
++
++  export function useQuery(parameters: useQuery.Parameters) {
++    const { chainId } = parameters
++    const client = Hooks.useServerClient(porto, { chainId })
++    return Query.useQuery(queryOptions(client, parameters))
++  }
++
++  export namespace useQuery {
++    export type Parameters = queryOptions.Parameters & {
++      chainId?: number | undefined
++    }
++  }
++}
+diff --git a/apps/dialog/src/lib/PermissionsRequest.ts b/apps/dialog/src/lib/PermissionsRequest.ts
+new file mode 100644
+index 000000000..b44c86e65
+--- /dev/null
++++ b/apps/dialog/src/lib/PermissionsRequest.ts
+@@ -0,0 +1,51 @@
++import { Query } from '@porto/apps'
++import { useQuery } from '@tanstack/react-query'
++import * as Schema from 'effect/Schema'
++import * as PermissionsRequest from 'porto/core/internal/permissionsRequest.js'
++import { Hooks } from 'porto/remote'
++import * as FeeTokens from './FeeTokens.js'
++import { porto } from './Porto.js'
++
++export function useResolve(
++  request: typeof PermissionsRequest.Schema.Encoded | undefined,
++) {
++  const client = Hooks.useServerClient(porto)
++
++  return useQuery({
++    enabled: !!request,
++    async queryFn() {
++      if (!request) throw new Error('no request found.')
++
++      const grantPermissions = Schema.decodeSync(PermissionsRequest.Schema)(
++        request,
++      )
++
++      const feeTokens = await Query.client.ensureQueryData(
++        FeeTokens.fetch.queryOptions(client),
++      )
++      const permissions = PermissionsRequest.resolvePermissions(
++        grantPermissions,
++        {
++          feeTokens,
++        },
++      )
++      const decoded = {
++        ...grantPermissions,
++        feeLimit: undefined,
++        permissions,
++      }
++      const _encoded = Schema.encodeSync(PermissionsRequest.Schema)(decoded)
++      return {
++        ...decoded,
++        _encoded,
++      }
++    },
++    queryKey: ['permissionsRequest', client.uid, request],
++  })
++}
++
++export declare namespace useFetch {
++  export type Parameters = FeeTokens.fetch.queryOptions.Parameters & {
++    enabled?: boolean | undefined
++  }
++}
+diff --git a/apps/dialog/src/lib/RpcServer.ts b/apps/dialog/src/lib/RpcServer.ts
+index 5bf44de9b..3f678cf2c 100644
+--- a/apps/dialog/src/lib/RpcServer.ts
++++ b/apps/dialog/src/lib/RpcServer.ts
+@@ -4,7 +4,7 @@ import { Account, ServerActions } from 'porto'
+ import type * as FeeToken_schema from 'porto/core/internal/schema/feeToken'
+ import { Hooks } from 'porto/remote'
+ 
+-import * as FeeToken from './FeeToken'
++import * as FeeTokens from './FeeTokens'
+ import { porto } from './Porto'
+ 
+ // TODO: consider using EIP-1193 Provider + `wallet_prepareCalls` in the future
+@@ -24,12 +24,14 @@ export function usePrepareCalls<const calls extends readonly unknown[]>(
+ 
+   const account = Hooks.useAccount(porto, { address })
+   const client = Hooks.useServerClient(porto, { chainId })
+-  const feeToken = FeeToken.useFetch({
++  const feeTokens = FeeTokens.fetch.useQuery({
+     addressOrSymbol: props.feeToken,
++    chainId,
+   })
++  const feeToken = feeTokens.data?.[0]
+ 
+   return useQuery({
+-    enabled: enabled && feeToken.isFetched && !!account,
++    enabled: enabled && feeTokens.isFetched && !!account,
+     async queryFn() {
+       if (!account) throw new Error('account is required.')
+ 
+@@ -40,7 +42,7 @@ export function usePrepareCalls<const calls extends readonly unknown[]>(
+         account,
+         authorizeKeys,
+         calls,
+-        feeToken: feeToken.data?.address,
++        feeToken: feeToken?.address,
+         key,
+         merchantRpcUrl,
+         revokeKeys,
+@@ -56,7 +58,7 @@ export function usePrepareCalls<const calls extends readonly unknown[]>(
+         revokeKeys,
+       }),
+       client.uid,
+-      feeToken.data?.address,
++      feeToken?.address,
+     ],
+     refetchInterval: 15_000,
+   })
+diff --git a/apps/dialog/src/routes/-components/ActionRequest.tsx b/apps/dialog/src/routes/-components/ActionRequest.tsx
+index d9dc3f145..151a3b318 100644
+--- a/apps/dialog/src/routes/-components/ActionRequest.tsx
++++ b/apps/dialog/src/routes/-components/ActionRequest.tsx
+@@ -11,7 +11,7 @@ import * as React from 'react'
+ import type { Call } from 'viem'
+ import { useCapabilities } from 'wagmi'
+ import { CheckBalance } from '~/components/CheckBalance'
+-import * as FeeToken from '~/lib/FeeToken'
++import * as FeeTokens from '~/lib/FeeTokens'
+ import { porto } from '~/lib/Porto'
+ import * as Price from '~/lib/Price'
+ import * as RpcServer from '~/lib/RpcServer'
+@@ -478,17 +478,13 @@ export namespace ActionRequest {
+ 
+     const chain = Hooks.useChain(porto, { chainId })!
+     const capabilities = useCapabilities({ chainId: chain.id })
+-    const feeToken = FeeToken.useFetch({
++    const feeTokens = FeeTokens.fetch.useQuery({
+       addressOrSymbol: paymentToken,
+     })
++    const feeToken = feeTokens.data?.[0]
+ 
+     const fee = React.useMemo(() => {
+-      if (
+-        !nativeFeeEstimate ||
+-        !txGas ||
+-        !totalPaymentMaxAmount ||
+-        !feeToken.data
+-      )
++      if (!nativeFeeEstimate || !txGas || !totalPaymentMaxAmount || !feeToken)
+         return undefined
+ 
+       const nativeConfig = {
+@@ -503,7 +499,7 @@ export namespace ActionRequest {
+       const tokenConfig = (() => {
+         if (paymentToken && paymentToken !== nativeConfig.address) {
+           return {
+-            ...feeToken.data,
++            ...feeToken,
+             value: totalPaymentMaxAmount,
+           }
+         }
+@@ -535,7 +531,7 @@ export namespace ActionRequest {
+       capabilities.data?.feeToken.tokens,
+       chain.nativeCurrency.decimals,
+       chain.nativeCurrency.symbol,
+-      feeToken.data,
++      feeToken,
+       nativeFeeEstimate,
+       txGas,
+       paymentToken,
+diff --git a/apps/dialog/src/routes/-components/AddFunds.tsx b/apps/dialog/src/routes/-components/AddFunds.tsx
+index 05ab44845..3ec9cb664 100644
+--- a/apps/dialog/src/routes/-components/AddFunds.tsx
++++ b/apps/dialog/src/routes/-components/AddFunds.tsx
+@@ -9,7 +9,7 @@ import { Actions, Hooks } from 'porto/remote'
+ import * as React from 'react'
+ import { useBalance, useWatchBlockNumber, useWatchContractEvent } from 'wagmi'
+ import { PayButton } from '~/components/PayButton'
+-import * as FeeToken from '~/lib/FeeToken'
++import * as FeeTokens from '~/lib/FeeTokens'
+ import { enableOnramp, stripeOnrampUrl } from '~/lib/Onramp'
+ import { porto } from '~/lib/Porto'
+ import { Layout } from '~/routes/-components/Layout'
+@@ -33,9 +33,10 @@ export function AddFunds(props: AddFunds.Props) {
+ 
+   const account = Hooks.useAccount(porto)
+   const chain = Hooks.useChain(porto)
+-  const { data: feeToken } = FeeToken.useFetch({
++  const feeTokens = FeeTokens.fetch.useQuery({
+     addressOrSymbol: tokenAddress,
+   })
++  const feeToken = feeTokens.data?.[0]
+ 
+   const address = props.address ?? account?.address
+ 
+diff --git a/apps/dialog/src/routes/-components/GrantPermissions.tsx b/apps/dialog/src/routes/-components/GrantPermissions.tsx
+index 359c10876..e9edb127e 100644
+--- a/apps/dialog/src/routes/-components/GrantPermissions.tsx
++++ b/apps/dialog/src/routes/-components/GrantPermissions.tsx
+@@ -1,6 +1,6 @@
+ import { Button } from '@porto/apps/components'
+-import type { RpcSchema } from 'ox'
+-import type { RpcSchema as porto_RpcSchema } from 'porto'
++import type { Address } from 'ox'
++import type * as PermissionsRequest from 'porto/core/internal/permissionsRequest'
+ import { Hooks } from 'porto/remote'
+ 
+ import { porto } from '~/lib/Porto'
+@@ -9,7 +9,7 @@ import LucideDiamondPlus from '~icons/lucide/diamond-plus'
+ import { Permissions } from './Permissions'
+ 
+ export function GrantPermissions(props: GrantPermissions.Props) {
+-  const { address, permissions, loading, onApprove, onReject } = props
++  const { address, loading, onApprove, onReject, request } = props
+ 
+   const account = Hooks.useAccount(porto, { address })
+ 
+@@ -27,8 +27,8 @@ export function GrantPermissions(props: GrantPermissions.Props) {
+       </Layout.Header>
+       <Layout.Content className="pl-0">
+         <Permissions
+-          calls={permissions.calls ?? []}
+-          spend={permissions.spend}
++          calls={request?.permissions.calls ?? []}
++          spend={request?.permissions.spend ?? []}
+           title="Permissions requested"
+         />
+       </Layout.Content>
+@@ -64,12 +64,11 @@ export function GrantPermissions(props: GrantPermissions.Props) {
+ }
+ 
+ export declare namespace GrantPermissions {
+-  type Props = RpcSchema.ExtractParams<
+-    porto_RpcSchema.Schema,
+-    'wallet_grantPermissions'
+-  >['0'] & {
++  type Props = {
++    address?: Address.Address | undefined
+     loading: boolean
+     onApprove: () => void
+     onReject: () => void
++    request?: PermissionsRequest.PermissionsRequest | undefined
+   }
+ }
+diff --git a/apps/dialog/src/routes/-components/Permissions.tsx b/apps/dialog/src/routes/-components/Permissions.tsx
+index 1e59c765e..842f23f4d 100644
+--- a/apps/dialog/src/routes/-components/Permissions.tsx
++++ b/apps/dialog/src/routes/-components/Permissions.tsx
+@@ -1,5 +1,4 @@
+ import { Spinner } from '@porto/apps/components'
+-import { Hex } from 'ox'
+ import { useMemo } from 'react'
+ import { erc20Abi } from 'viem'
+ import { useReadContract } from 'wagmi'
+@@ -68,7 +67,7 @@ function SpendPermission(props: SpendPermission.Props) {
+ 
+   const displayAmount = useMemo(() => {
+     if (!decimals.data && token) return null
+-    return ValueFormatter.format(Hex.toBigInt(limit), decimals.data)
++    return ValueFormatter.format(limit, decimals.data)
+   }, [limit, decimals.data, token])
+ 
+   const isLoading = token && !displayAmount
+@@ -97,7 +96,7 @@ function SpendPermission(props: SpendPermission.Props) {
+ 
+ declare namespace SpendPermission {
+   type Props = {
+-    limit: `0x${string}`
++    limit: bigint
+     period: 'minute' | 'hour' | 'day' | 'week' | 'month' | 'year'
+     token?: `0x${string}`
+   }
+diff --git a/apps/dialog/src/routes/-components/RevokePermissions.tsx b/apps/dialog/src/routes/-components/RevokePermissions.tsx
+index 7695515dd..f04c15e46 100644
+--- a/apps/dialog/src/routes/-components/RevokePermissions.tsx
++++ b/apps/dialog/src/routes/-components/RevokePermissions.tsx
+@@ -1,5 +1,5 @@
+ import { Button } from '@porto/apps/components'
+-import { Hex, type RpcSchema } from 'ox'
++import type { RpcSchema } from 'ox'
+ import type { RpcSchema as porto_RpcSchema } from 'porto'
+ import { Hooks } from 'porto/wagmi'
+ import { CheckBalance } from '~/components/CheckBalance'
+@@ -47,7 +47,7 @@ export function RevokePermissions(props: RevokePermissions.Props) {
+               calls={permissions.calls ?? []}
+               spend={permissions.spend?.map((x) => ({
+                 ...x,
+-                limit: Hex.fromNumber(x.limit),
++                limit: x.limit,
+               }))}
+             />
+           </Layout.Content>
+diff --git a/apps/dialog/src/routes/dialog/wallet_connect.tsx b/apps/dialog/src/routes/dialog/wallet_connect.tsx
+index 7bf73e93b..d5b378fb3 100644
+--- a/apps/dialog/src/routes/dialog/wallet_connect.tsx
++++ b/apps/dialog/src/routes/dialog/wallet_connect.tsx
+@@ -5,6 +5,7 @@ import { Actions, Hooks } from 'porto/remote'
+ import * as React from 'react'
+ 
+ import * as Dialog from '~/lib/Dialog'
++import * as PermissionsRequest from '~/lib/PermissionsRequest'
+ import { porto } from '~/lib/Porto'
+ import * as Router from '~/lib/Router'
+ import { Email } from '../-components/Email'
+@@ -38,6 +39,11 @@ function RouteComponent() {
+     return ['sign-in', 'sign-up']
+   }, [capabilities?.createAccount, address])
+ 
++  const grantPermissionsQuery = PermissionsRequest.useResolve(
++    capabilities?.grantPermissions,
++  )
++  const grantPermissions = grantPermissionsQuery.data
++
+   const respond = useMutation({
+     async mutationFn({
+       email,
+@@ -97,6 +103,7 @@ function RouteComponent() {
+                     }
+                   : capabilities?.createAccount || !signIn,
+                 email: Boolean(email),
++                grantPermissions: grantPermissions?._encoded,
+                 selectAccount,
+                 ...(capabilities?.signInWithEthereum && {
+                   signInWithEthereum: {
+@@ -169,7 +176,7 @@ function RouteComponent() {
+         }
+         loading={respond.isPending}
+         onApprove={(options) => respond.mutate(options)}
+-        permissions={capabilities?.grantPermissions?.permissions}
++        permissions={grantPermissions?.permissions}
+       />
+     )
+ 
+@@ -180,7 +187,7 @@ function RouteComponent() {
+         loading={respond.isPending}
+         onApprove={(options) => respond.mutate(options)}
+         onReject={() => Actions.reject(porto, request)}
+-        permissions={capabilities?.grantPermissions?.permissions}
++        permissions={grantPermissions?.permissions}
+       />
+     )
+ 
+@@ -188,7 +195,7 @@ function RouteComponent() {
+     <SignIn
+       loading={respond.isPending}
+       onApprove={(options) => respond.mutate(options)}
+-      permissions={capabilities?.grantPermissions?.permissions}
++      permissions={grantPermissions?.permissions}
+     />
+   )
+ }
+diff --git a/apps/dialog/src/routes/dialog/wallet_grantPermissions.tsx b/apps/dialog/src/routes/dialog/wallet_grantPermissions.tsx
+index 989478903..37a8cb0ae 100644
+--- a/apps/dialog/src/routes/dialog/wallet_grantPermissions.tsx
++++ b/apps/dialog/src/routes/dialog/wallet_grantPermissions.tsx
+@@ -2,6 +2,7 @@ import { useMutation } from '@tanstack/react-query'
+ import { createFileRoute } from '@tanstack/react-router'
+ import { Actions } from 'porto/remote'
+ 
++import * as PermissionsRequest from '~/lib/PermissionsRequest'
+ import { porto } from '~/lib/Porto'
+ import * as Router from '~/lib/Router'
+ import { GrantPermissions } from '../-components/GrantPermissions'
+@@ -19,20 +20,25 @@ function RouteComponent() {
+   const request = Route.useSearch()
+   const parameters = request.params[0]
+ 
++  const grantPermissionsQuery = PermissionsRequest.useResolve(parameters)
++  const grantPermissions = grantPermissionsQuery.data
++
+   const respond = useMutation({
+     mutationFn() {
+-      return Actions.respond(porto, request)
++      return Actions.respond(porto, {
++        ...request,
++        params: [grantPermissions?._encoded],
++      })
+     },
+   })
+ 
+   return (
+     <GrantPermissions
+-      {...parameters}
+       address={undefined}
+-      key={parameters.key as never}
+       loading={respond.isPending}
+       onApprove={() => respond.mutate()}
+       onReject={() => Actions.reject(porto, request)}
++      request={grantPermissions}
+     />
+   )
+ }
+diff --git a/apps/dialog/src/routes/dialog/wallet_prepareUpgradeAccount.tsx b/apps/dialog/src/routes/dialog/wallet_prepareUpgradeAccount.tsx
+index 14dcfee9e..f86361871 100644
+--- a/apps/dialog/src/routes/dialog/wallet_prepareUpgradeAccount.tsx
++++ b/apps/dialog/src/routes/dialog/wallet_prepareUpgradeAccount.tsx
+@@ -1,7 +1,7 @@
+ import { useMutation } from '@tanstack/react-query'
+ import { createFileRoute } from '@tanstack/react-router'
+ import { Actions } from 'porto/remote'
+-
++import * as PermissionsRequest from '~/lib/PermissionsRequest'
+ import { porto } from '~/lib/Porto'
+ import * as Router from '~/lib/Router'
+ import { Email } from '../-components/Email'
+@@ -22,6 +22,11 @@ function RouteComponent() {
+   const { params = [] } = request
+   const { capabilities } = params[0] ?? {}
+ 
++  const grantPermissionsQuery = PermissionsRequest.useResolve(
++    capabilities?.grantPermissions,
++  )
++  const grantPermissions = grantPermissionsQuery.data
++
+   const respond = useMutation({
+     async mutationFn({ email }: { email?: string | undefined } = {}) {
+       if (!request) throw new Error('no request found.')
+@@ -40,6 +45,7 @@ function RouteComponent() {
+             capabilities: {
+               ...params[0]?.capabilities,
+               email: Boolean(email),
++              grantPermissions: grantPermissions?._encoded,
+               label: email,
+             },
+           },
+@@ -54,7 +60,7 @@ function RouteComponent() {
+         actions={['sign-up']}
+         loading={respond.isPending}
+         onApprove={(options) => respond.mutate(options)}
+-        permissions={capabilities?.grantPermissions?.permissions}
++        permissions={grantPermissions?.permissions}
+       />
+     )
+ 
+@@ -64,7 +70,7 @@ function RouteComponent() {
+       loading={respond.isPending}
+       onApprove={() => respond.mutate({})}
+       onReject={() => Actions.reject(porto, request)}
+-      permissions={capabilities?.grantPermissions?.permissions}
++      permissions={grantPermissions?.permissions}
+     />
+   )
+ }
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 5e1d9b33c..b44b08b79 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -271,6 +271,9 @@ importers:
+       cva:
+         specifier: 'catalog:'
+         version: class-variance-authority@0.7.1
++      effect:
++        specifier: ^3.16.3
++        version: 3.16.12
+       ox:
+         specifier: 'catalog:'
+         version: 0.8.4(typescript@5.8.3)(zod@3.25.28)
+diff --git a/src/core/internal/feeTokens.test.ts b/src/core/internal/feeTokens.test.ts
+index 34bd9c19f..db94c61be 100644
+--- a/src/core/internal/feeTokens.test.ts
++++ b/src/core/internal/feeTokens.test.ts
+@@ -7,7 +7,7 @@ describe.runIf(Anvil.enabled)('resolve', () => {
+   test('default', async () => {
+     const { client } = getPorto()
+ 
+-    const feeTokens = await FeeTokens.resolve(client)
++    const feeTokens = await FeeTokens.fetch(client)
+ 
+     expect(feeTokens).toMatchInlineSnapshot(`
+       [
+@@ -32,7 +32,7 @@ describe.runIf(Anvil.enabled)('resolve', () => {
+   test('behavior: with store', async () => {
+     const { porto, client } = getPorto()
+ 
+-    const feeTokens = await FeeTokens.resolve(client, {
++    const feeTokens = await FeeTokens.fetch(client, {
+       store: porto._internal.store,
+     })
+ 
+@@ -59,8 +59,8 @@ describe.runIf(Anvil.enabled)('resolve', () => {
+   test('param: feeToken (as symbol)', async () => {
+     const { porto, client } = getPorto()
+ 
+-    const feeTokens = await FeeTokens.resolve(client, {
+-      feeToken: 'ETH',
++    const feeTokens = await FeeTokens.fetch(client, {
++      addressOrSymbol: 'ETH',
+       store: porto._internal.store,
+     })
+ 
+@@ -87,8 +87,8 @@ describe.runIf(Anvil.enabled)('resolve', () => {
+   test('param: feeToken (as address)', async () => {
+     const { porto, client } = getPorto()
+ 
+-    const feeTokens = await FeeTokens.resolve(client, {
+-      feeToken: '0x0000000000000000000000000000000000000000',
++    const feeTokens = await FeeTokens.fetch(client, {
++      addressOrSymbol: '0x0000000000000000000000000000000000000000',
+       store: porto._internal.store,
+     })
+ 
+@@ -119,7 +119,7 @@ describe.runIf(Anvil.enabled)('resolve', () => {
+       feeToken: 'ETH',
+     })
+ 
+-    const feeTokens = await FeeTokens.resolve(client, {
++    const feeTokens = await FeeTokens.fetch(client, {
+       store: porto._internal.store,
+     })
+ 
+diff --git a/src/core/internal/feeTokens.ts b/src/core/internal/feeTokens.ts
+index 33a21daec..9b57c46d4 100644
+--- a/src/core/internal/feeTokens.ts
++++ b/src/core/internal/feeTokens.ts
+@@ -8,13 +8,13 @@ import type * as FeeToken_schema from './schema/feeToken.js'
+ export type FeeToken = FeeToken_schema.FeeToken
+ export type FeeTokens = readonly FeeToken[]
+ 
+-export async function resolve<
++export async function fetch<
+   const chains extends readonly [Chains.Chain, ...Chains.Chain[]],
+ >(
+   client: ServerClient.ServerClient,
+-  parameters?: resolve.Parameters<chains> | undefined,
+-): Promise<resolve.ReturnType> {
+-  const { feeToken: overrideFeeToken, store } = parameters ?? {}
++  parameters?: fetch.Parameters<chains> | undefined,
++): Promise<fetch.ReturnType> {
++  const { addressOrSymbol: overrideFeeToken, store } = parameters ?? {}
+   const { feeToken: defaultFeeToken } = store?.getState() ?? {}
+ 
+   const feeTokens = await ServerActions_internal.getCapabilities(client).then(
+@@ -39,7 +39,7 @@ export async function resolve<
+   return [feeToken, ...feeTokens.toSpliced(index, 1)]
+ }
+ 
+-export declare namespace resolve {
++export declare namespace fetch {
+   export type Parameters<
+     chains extends readonly [Chains.Chain, ...Chains.Chain[]] = readonly [
+       Chains.Chain,
+@@ -50,7 +50,7 @@ export declare namespace resolve {
+      * Fee token to use. If provided, and the token exists, it will take precedence over
+      * the fee token stored in state, and will be returned as first fee token.
+      */
+-    feeToken?: FeeToken_schema.Symbol | Address.Address | undefined
++    addressOrSymbol?: FeeToken_schema.Symbol | Address.Address | undefined
+     /**
+      * Porto store. If provided, the fee token stored in state will take precedence
+      * and will be returned as first fee token.
+diff --git a/src/core/internal/modes/dialog.ts b/src/core/internal/modes/dialog.ts
+index a17e31945..57a40c718 100644
+--- a/src/core/internal/modes/dialog.ts
++++ b/src/core/internal/modes/dialog.ts
+@@ -5,12 +5,10 @@ import * as RpcSchema from 'ox/RpcSchema'
+ import { waitForCallsStatus } from 'viem/actions'
+ import * as Account from '../../../viem/Account.js'
+ import * as Key from '../../../viem/Key.js'
+-import * as ServerClient from '../../../viem/ServerClient.js'
+ import * as Dialog from '../../Dialog.js'
+ import type { QueuedRequest } from '../../Porto.js'
+ import * as RpcSchema_porto from '../../RpcSchema.js'
+ import type { Storage } from '../../Storage.js'
+-import * as FeeTokens from '../feeTokens.js'
+ import * as Mode from '../mode.js'
+ import * as Permissions from '../permissions.js'
+ import * as PermissionsRequest from '../permissionsRequest.js'
+@@ -32,8 +30,6 @@ export function dialog(parameters: dialog.Parameters = {}) {
+   const listeners = new Set<(requestQueue: readonly QueuedRequest[]) => void>()
+   const requestStore = RpcRequest.createStore()
+ 
+-  let feeTokens: FeeTokens.FeeTokens | undefined
+-
+   // Function to instantiate a provider for the dialog. This
+   // will be used to queue up requests for the dialog and
+   // handle responses.
+@@ -151,9 +147,6 @@ export function dialog(parameters: dialog.Parameters = {}) {
+             // Parse the authorize key into a structured key.
+             const key = await PermissionsRequest.toKey(
+               capabilities?.grantPermissions,
+-              {
+-                feeTokens,
+-              },
+             )
+ 
+             // Convert the key into a permission.
+@@ -193,11 +186,13 @@ export function dialog(parameters: dialog.Parameters = {}) {
+ 
+             const sessionKeys = account.capabilities?.permissions
+               ?.map((permission) => {
+-                if (permission.id === key?.id) return key
+                 try {
+-                  return Permissions.toKey(
++                  const key_permission = Permissions.toKey(
+                     Schema.decodeSync(Permissions.Schema)(permission),
+                   )
++                  if (key_permission.id === key?.id)
++                    return { ...key_permission, ...key }
++                  return key_permission
+                 } catch {
+                   return undefined
+                 }
+@@ -385,9 +380,7 @@ export function dialog(parameters: dialog.Parameters = {}) {
+         const [{ address, ...permissions }] = request._decoded.params
+ 
+         // Parse permissions request into a structured key.
+-        const key = await PermissionsRequest.toKey(permissions, {
+-          feeTokens,
+-        })
++        const key = await PermissionsRequest.toKey(permissions)
+         if (!key) throw new Error('no key found.')
+ 
+         const permissionsRequest = Schema.encodeSync(PermissionsRequest.Schema)(
+@@ -396,19 +389,25 @@ export function dialog(parameters: dialog.Parameters = {}) {
+ 
+         // Send a request off to the dialog to grant the permissions.
+         const provider = getProvider(store)
+-        const { capabilities } = await provider.request({
++        const response = await provider.request({
+           method: 'wallet_grantPermissions',
+           params: [permissionsRequest],
+         })
+ 
+-        const { preCalls } = capabilities ?? {}
++        const { preCalls } = response.capabilities ?? {}
+         if (preCalls)
+           await PreCalls.add(preCalls as PreCalls.PreCalls, {
+             address: account.address,
+             storage,
+           })
+ 
+-        return { key }
++        const key_response = await PermissionsRequest.toKey(
++          Schema.decodeSync(PermissionsRequest.Schema)(response),
++        )
++
++        return {
++          key: { ...key_response, ...key } as Key.Key,
++        }
+       },
+ 
+       async loadAccounts(parameters) {
+@@ -438,9 +437,6 @@ export function dialog(parameters: dialog.Parameters = {}) {
+           // Parse provided (RPC) key into a structured key.
+           const key = await PermissionsRequest.toKey(
+             capabilities?.grantPermissions,
+-            {
+-              feeTokens,
+-            },
+           )
+ 
+           // Convert the key into a permissions request.
+@@ -490,11 +486,12 @@ export function dialog(parameters: dialog.Parameters = {}) {
+               const sessionKeys = account.capabilities?.permissions
+                 ?.map((permission) => {
+                   try {
+-                    const key_ = Permissions.toKey(
++                    const key_permission = Permissions.toKey(
+                       Schema.decodeSync(Permissions.Schema)(permission),
+                     )
+-                    if (key_.id === key?.id) return key
+-                    return key_
++                    if (key_permission.id === key?.id)
++                      return { ...key_permission, ...key }
++                    return key_permission
+                   } catch {
+                     return undefined
+                   }
+@@ -596,9 +593,6 @@ export function dialog(parameters: dialog.Parameters = {}) {
+         // Parse the authorize key into a structured key.
+         const key = await PermissionsRequest.toKey(
+           capabilities?.grantPermissions,
+-          {
+-            feeTokens,
+-          },
+         )
+ 
+         // Convert the key into a permission.
+@@ -625,7 +619,7 @@ export function dialog(parameters: dialog.Parameters = {}) {
+ 
+         type Context = { account: Account.Account }
+         const keys = (context as Context).account.keys?.map((k) => {
+-          if (k.id === key?.id) return key
++          if (k.id === key?.id) return { ...k, ...key }
+           return k
+         })
+ 
+@@ -945,31 +939,7 @@ export function dialog(parameters: dialog.Parameters = {}) {
+         internal,
+       })
+ 
+-      const unsubscribe_1 = store.subscribe(
+-        ({ chainId, feeToken }) => ({
+-          chainId,
+-          feeToken,
+-        }),
+-        async ({ chainId, feeToken }) => {
+-          if (!feeToken) return
+-
+-          const client = ServerClient.fromPorto(
+-            { _internal: internal },
+-            { chainId },
+-          )
+-          feeTokens = await FeeTokens.resolve(client, {
+-            feeToken,
+-            store: internal.store,
+-          })
+-        },
+-        {
+-          equalityFn: (a, b) =>
+-            a.chainId === b.chainId && a.feeToken === b.feeToken,
+-          fireImmediately: true,
+-        },
+-      )
+-
+-      const unsubscribe_2 = store.subscribe(
++      const unsubscribe = store.subscribe(
+         (x) => x.requestQueue,
+         (requestQueue) => {
+           for (const listener of listeners) listener(requestQueue)
+@@ -983,8 +953,7 @@ export function dialog(parameters: dialog.Parameters = {}) {
+       )
+ 
+       return () => {
+-        unsubscribe_1()
+-        unsubscribe_2()
++        unsubscribe()
+         dialog.destroy()
+       }
+     },
+diff --git a/src/core/internal/modes/rpcServer.ts b/src/core/internal/modes/rpcServer.ts
+index de184ce13..678825fa1 100644
+--- a/src/core/internal/modes/rpcServer.ts
++++ b/src/core/internal/modes/rpcServer.ts
+@@ -68,7 +68,7 @@ export function rpcServer(parameters: rpcServer.Parameters = {}) {
+ 
+         const eoa = Account.fromPrivateKey(Secp256k1.randomPrivateKey())
+ 
+-        const feeTokens = await FeeTokens.resolve(client, {
++        const feeTokens = await FeeTokens.fetch(client, {
+           store: internal.store,
+         })
+ 
+@@ -243,8 +243,8 @@ export function rpcServer(parameters: rpcServer.Parameters = {}) {
+ 
+         const authorizeKey = Key.from(parameters.key)
+ 
+-        const [feeToken] = await FeeTokens.resolve(client, {
+-          feeToken: parameters.feeToken,
++        const [feeToken] = await FeeTokens.fetch(client, {
++          addressOrSymbol: parameters.feeToken,
+           store: internal.store,
+         })
+         const { id } = await ServerActions.sendCalls(client, {
+@@ -267,7 +267,7 @@ export function rpcServer(parameters: rpcServer.Parameters = {}) {
+           config: { storage },
+         } = internal
+ 
+-        const feeTokens = await FeeTokens.resolve(client, {
++        const feeTokens = await FeeTokens.fetch(client, {
+           store: internal.store,
+         })
+ 
+@@ -298,7 +298,7 @@ export function rpcServer(parameters: rpcServer.Parameters = {}) {
+           config: { storage },
+         } = internal
+ 
+-        const feeTokens = await FeeTokens.resolve(client, {
++        const feeTokens = await FeeTokens.fetch(client, {
+           store: internal.store,
+         })
+         const authorizeKey = await PermissionsRequest.toKey(permissions, {
+@@ -496,8 +496,8 @@ export function rpcServer(parameters: rpcServer.Parameters = {}) {
+             storage,
+           }))
+ 
+-        const [feeToken] = await FeeTokens.resolve(client, {
+-          feeToken: parameters.feeToken,
++        const [feeToken] = await FeeTokens.fetch(client, {
++          addressOrSymbol: parameters.feeToken,
+           store: internal.store,
+         })
+ 
+@@ -534,7 +534,7 @@ export function rpcServer(parameters: rpcServer.Parameters = {}) {
+         const { address, email, label, internal, permissions } = parameters
+         const { client } = internal
+ 
+-        const feeTokens = await FeeTokens.resolve(client, {
++        const feeTokens = await FeeTokens.fetch(client, {
+           store: internal.store,
+         })
+ 
+@@ -583,8 +583,8 @@ export function rpcServer(parameters: rpcServer.Parameters = {}) {
+           throw new Error('revoke the only WebAuthn key left.')
+ 
+         try {
+-          const [feeToken] = await FeeTokens.resolve(client, {
+-            feeToken: parameters.feeToken,
++          const [feeToken] = await FeeTokens.fetch(client, {
++            addressOrSymbol: parameters.feeToken,
+             store: internal.store,
+           })
+           const { id } = await ServerActions.sendCalls(client, {
+@@ -617,8 +617,8 @@ export function rpcServer(parameters: rpcServer.Parameters = {}) {
+         if (key.role === 'admin') throw new Error('cannot revoke admins.')
+ 
+         try {
+-          const [feeToken] = await FeeTokens.resolve(client, {
+-            feeToken: parameters.feeToken,
++          const [feeToken] = await FeeTokens.fetch(client, {
++            addressOrSymbol: parameters.feeToken,
+             store: internal.store,
+           })
+           const { id } = await ServerActions.sendCalls(client, {
+@@ -664,8 +664,8 @@ export function rpcServer(parameters: rpcServer.Parameters = {}) {
+           }))
+ 
+         // Resolve fee token to use.
+-        const [feeToken] = await FeeTokens.resolve(client, {
+-          feeToken: parameters.feeToken,
++        const [feeToken] = await FeeTokens.fetch(client, {
++          addressOrSymbol: parameters.feeToken,
+           store: internal.store,
+         })
+ 
+@@ -772,7 +772,7 @@ export function rpcServer(parameters: rpcServer.Parameters = {}) {
+         if (!accountImplementation)
+           throw new Error('accountImplementation not found.')
+ 
+-        const [feeToken] = await FeeTokens.resolve(client, {
++        const [feeToken] = await FeeTokens.fetch(client, {
+           store: internal.store,
+         })
+ 
+diff --git a/src/core/internal/permissionsRequest.ts b/src/core/internal/permissionsRequest.ts
+index e7f8b395c..3a5743037 100644
+--- a/src/core/internal/permissionsRequest.ts
++++ b/src/core/internal/permissionsRequest.ts
+@@ -11,9 +11,10 @@ export const Schema = Permissions.Request
+ export type PermissionsRequest = typeof Schema.Type
+ 
+ export function fromKey(key: Key.Key): PermissionsRequest {
+-  const { expiry, permissions, publicKey, type } = key
++  const { expiry, feeLimit, permissions, publicKey, type } = key
+   return {
+     expiry,
++    feeLimit,
+     key: {
+       publicKey,
+       type,
+@@ -38,6 +39,7 @@ export async function toKey(
+   const { feeTokens = [] } = options
+ 
+   const expiry = request.expiry ?? 0
++  const feeLimit = request.feeLimit
+   const type = request.key?.type ?? 'secp256k1'
+   const permissions = resolvePermissions(request, {
+     feeTokens,
+@@ -46,6 +48,7 @@ export async function toKey(
+ 
+   const key = Key.from({
+     expiry,
++    feeLimit,
+     permissions,
+     publicKey,
+     role: 'session',
+diff --git a/src/core/internal/schema/key.ts b/src/core/internal/schema/key.ts
+index 5f7c3a3ec..a0a683271 100644
+--- a/src/core/internal/schema/key.ts
++++ b/src/core/internal/schema/key.ts
+@@ -1,4 +1,5 @@
+ import * as Schema from 'effect/Schema'
++import * as FeeToken from './feeToken.js'
+ import * as Primitive from './primitive.js'
+ import { OneOf } from './schema.js'
+ 
+@@ -36,6 +37,15 @@ export const CallPermissions = Schema.Array(
+ ).pipe(Schema.minItems(1))
+ export type CallPermissions = typeof CallPermissions.Type
+ 
++export const FeeLimit = Schema.Struct({
++  currency: Schema.Union(FeeToken.Kind, Schema.Literal('USD')),
++  value: Schema.Union(
++    Schema.TemplateLiteral(Schema.Number, '.', Schema.Number),
++    Schema.TemplateLiteral(Schema.Number),
++  ).pipe(Schema.pattern(/^\d+(\.\d+)?$/)),
++})
++export type FeeLimit = typeof FeeLimit.Type
++
+ export const SignatureVerificationPermission = Schema.Struct({
+   addresses: Schema.Array(Primitive.Address),
+ })
+@@ -61,6 +71,7 @@ export type Permissions = typeof Permissions.Type
+ export const WithPermissions = Schema.extend(
+   Base,
+   Schema.Struct({
++    feeLimit: Schema.optional(FeeLimit),
+     permissions: Schema.optional(Permissions),
+   }),
+ )
+diff --git a/src/core/internal/schema/permissions.ts b/src/core/internal/schema/permissions.ts
+index 517961a05..15b9aaa0d 100644
+--- a/src/core/internal/schema/permissions.ts
++++ b/src/core/internal/schema/permissions.ts
+@@ -1,17 +1,7 @@
+ import * as Schema from 'effect/Schema'
+-import * as FeeToken from './feeToken.js'
+ import * as Key from './key.js'
+ import * as Primitive from './primitive.js'
+ 
+-export const FeeLimit = Schema.Struct({
+-  currency: Schema.Union(FeeToken.Kind, Schema.Literal('USD')),
+-  value: Schema.Union(
+-    Schema.TemplateLiteral(Schema.Number, '.', Schema.Number),
+-    Schema.TemplateLiteral(Schema.Number),
+-  ).pipe(Schema.pattern(/^\d+(\.\d+)?$/)),
+-})
+-export type FeeLimit = typeof FeeLimit.Type
+-
+ export const Permissions = Schema.Struct({
+   address: Primitive.Address,
+   chainId: Schema.optional(Primitive.Number),
+@@ -30,7 +20,7 @@ export const Request = Schema.Struct({
+   address: Schema.optional(Primitive.Address),
+   chainId: Schema.optional(Primitive.Number),
+   expiry: Schema.Number.pipe(Schema.greaterThanOrEqualTo(1)),
+-  feeLimit: Schema.optional(FeeLimit),
++  feeLimit: Schema.optional(Key.FeeLimit),
+   key: Schema.optional(Key.Base.pick('publicKey', 'type')),
+   permissions: Schema.Struct({
+     calls: Key.CallPermissions,
+diff --git a/src/viem/Key.ts b/src/viem/Key.ts
+index 45307d118..1cf24a274 100644
+--- a/src/viem/Key.ts
++++ b/src/viem/Key.ts
+@@ -492,12 +492,13 @@ export declare namespace from {
+  * @returns P256 key.
+  */
+ export function fromP256(parameters: fromP256.Parameters) {
+-  const { expiry, permissions, privateKey, role } = parameters
++  const { expiry, feeLimit, permissions, privateKey, role } = parameters
+   const publicKey = PublicKey.toHex(P256.getPublicKey({ privateKey }), {
+     includePrefix: false,
+   })
+   return from({
+     expiry,
++    feeLimit,
+     permissions,
+     privateKey() {
+       return privateKey
+@@ -509,7 +510,10 @@ export function fromP256(parameters: fromP256.Parameters) {
+ }
+ 
+ export declare namespace fromP256 {
+-  type Parameters = Pick<from.Value, 'expiry' | 'permissions' | 'role'> & {
++  type Parameters = Pick<
++    from.Value,
++    'expiry' | 'feeLimit' | 'permissions' | 'role'
++  > & {
+     /** P256 private key. */
+     privateKey: Hex.Hex
+   }
+@@ -591,6 +595,7 @@ export function fromSecp256k1(parameters: fromSecp256k1.Parameters) {
+   })()
+   return from({
+     expiry: parameters.expiry ?? 0,
++    feeLimit: parameters.feeLimit,
+     permissions: parameters.permissions,
+     privateKey: privateKey ? () => privateKey : undefined,
+     publicKey,
+@@ -600,7 +605,10 @@ export function fromSecp256k1(parameters: fromSecp256k1.Parameters) {
+ }
+ 
+ export declare namespace fromSecp256k1 {
+-  type Parameters = Pick<from.Value, 'expiry' | 'permissions' | 'role'> &
++  type Parameters = Pick<
++    from.Value,
++    'expiry' | 'feeLimit' | 'permissions' | 'role'
++  > &
+     OneOf<
+       | {
+           /** Ethereum address. */
+@@ -650,6 +658,7 @@ export function fromWebAuthnP256(parameters: fromWebAuthnP256.Parameters) {
+   })
+   return from({
+     expiry: parameters.expiry ?? 0,
++    feeLimit: parameters.feeLimit,
+     id,
+     permissions: parameters.permissions,
+     privateKey: {
+@@ -665,7 +674,7 @@ export function fromWebAuthnP256(parameters: fromWebAuthnP256.Parameters) {
+ export declare namespace fromWebAuthnP256 {
+   type Parameters = Pick<
+     from.Value,
+-    'expiry' | 'id' | 'permissions' | 'role'
++    'expiry' | 'feeLimit' | 'id' | 'permissions' | 'role'
+   > & {
+     /** WebAuthnP256 Credential. */
+     credential: Pick<WebAuthnP256.P256Credential, 'id' | 'publicKey'>
+@@ -709,6 +718,7 @@ export function fromHeadlessWebAuthnP256(
+   })
+   return from({
+     expiry: parameters.expiry ?? 0,
++    feeLimit: parameters.feeLimit,
+     permissions: parameters.permissions,
+     privateKey: {
+       privateKey() {
+@@ -722,7 +732,10 @@ export function fromHeadlessWebAuthnP256(
+ }
+ 
+ export declare namespace fromHeadlessWebAuthnP256 {
+-  type Parameters = Pick<from.Value, 'expiry' | 'permissions' | 'role'> & {
++  type Parameters = Pick<
++    from.Value,
++    'expiry' | 'feeLimit' | 'permissions' | 'role'
++  > & {
+     /** P256 private key. */
+     privateKey: Hex.Hex
+   }
+@@ -755,13 +768,14 @@ export declare namespace fromHeadlessWebAuthnP256 {
+  * @returns WebCryptoP256 key.
+  */
+ export function fromWebCryptoP256(parameters: fromWebCryptoP256.Parameters) {
+-  const { expiry, keyPair, permissions, role } = parameters
++  const { expiry, feeLimit, keyPair, permissions, role } = parameters
+   const { privateKey } = keyPair
+   const publicKey = PublicKey.toHex(keyPair.publicKey, {
+     includePrefix: false,
+   })
+   return from({
+     expiry,
++    feeLimit,
+     permissions,
+     prehash: true,
+     privateKey,
+@@ -772,7 +786,10 @@ export function fromWebCryptoP256(parameters: fromWebCryptoP256.Parameters) {
+ }
+ 
+ export declare namespace fromWebCryptoP256 {
+-  type Parameters = Pick<from.Value, 'expiry' | 'permissions' | 'role'> & {
++  type Parameters = Pick<
++    from.Value,
++    'expiry' | 'feeLimit' | 'permissions' | 'role'
++  > & {
+     /** P256 private key. */
+     keyPair: Awaited<ReturnType<typeof WebCryptoP256.createKeyPair>>
+   }

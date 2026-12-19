@@ -1,0 +1,386 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: PostHog/posthog (32527 stars, license=NOASSERTION)
+# PR: https://github.com/PostHog/posthog/pull/34721
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_DETERMINISM_MOCK
+# TriageMatch: products/error_tracking/frontend/queries.test.ts (fake timers)
+# Files: prod=16, test=1
+diff --git a/frontend/__snapshots__/lemon-ui-lemon-select--flat--dark.png b/frontend/__snapshots__/lemon-ui-lemon-select--flat--dark.png
+index f51f257279a3..5b12510b2ebc 100644
+Binary files a/frontend/__snapshots__/lemon-ui-lemon-select--flat--dark.png and b/frontend/__snapshots__/lemon-ui-lemon-select--flat--dark.png differ
+diff --git a/frontend/__snapshots__/lemon-ui-lemon-select--mixed-values-types--dark.png b/frontend/__snapshots__/lemon-ui-lemon-select--mixed-values-types--dark.png
+index f51f257279a3..5b12510b2ebc 100644
+Binary files a/frontend/__snapshots__/lemon-ui-lemon-select--mixed-values-types--dark.png and b/frontend/__snapshots__/lemon-ui-lemon-select--mixed-values-types--dark.png differ
+diff --git a/frontend/__snapshots__/lemon-ui-lemon-select--nested-select--dark.png b/frontend/__snapshots__/lemon-ui-lemon-select--nested-select--dark.png
+index f51f257279a3..5b12510b2ebc 100644
+Binary files a/frontend/__snapshots__/lemon-ui-lemon-select--nested-select--dark.png and b/frontend/__snapshots__/lemon-ui-lemon-select--nested-select--dark.png differ
+diff --git a/frontend/__snapshots__/lemon-ui-lemon-select--sectioned-options--dark.png b/frontend/__snapshots__/lemon-ui-lemon-select--sectioned-options--dark.png
+index f51f257279a3..5b12510b2ebc 100644
+Binary files a/frontend/__snapshots__/lemon-ui-lemon-select--sectioned-options--dark.png and b/frontend/__snapshots__/lemon-ui-lemon-select--sectioned-options--dark.png differ
+diff --git a/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--anthropic--dark.png b/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--anthropic--dark.png
+index 205703cc070c..25a23c46782a 100644
+Binary files a/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--anthropic--dark.png and b/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--anthropic--dark.png differ
+diff --git a/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--anthropic--light.png b/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--anthropic--light.png
+index 7391b7c7ace1..c1b5512bba03 100644
+Binary files a/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--anthropic--light.png and b/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--anthropic--light.png differ
+diff --git a/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--basic--dark.png b/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--basic--dark.png
+index 8ed41cff6f93..77af624569ce 100644
+Binary files a/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--basic--dark.png and b/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--basic--dark.png differ
+diff --git a/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--basic--light.png b/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--basic--light.png
+index 77b44845784b..2959953172d6 100644
+Binary files a/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--basic--light.png and b/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--basic--light.png differ
+diff --git a/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--error--dark.png b/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--error--dark.png
+index 939c527bc6b9..8c99e41273c9 100644
+Binary files a/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--error--dark.png and b/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--error--dark.png differ
+diff --git a/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--error--light.png b/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--error--light.png
+index f674c9d1da17..e97008766c3f 100644
+Binary files a/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--error--light.png and b/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--error--light.png differ
+diff --git a/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--markdown--dark.png b/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--markdown--dark.png
+index 8b472d155654..b325a804e40b 100644
+Binary files a/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--markdown--dark.png and b/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--markdown--dark.png differ
+diff --git a/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--markdown--light.png b/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--markdown--light.png
+index cfaee1185cb3..c5db9b11a9f9 100644
+Binary files a/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--markdown--light.png and b/frontend/__snapshots__/scenes-app-llm-observability-conversation-display--markdown--light.png differ
+diff --git a/frontend/src/lib/components/DateFilter/rollingDateRangeFilterLogic.ts b/frontend/src/lib/components/DateFilter/rollingDateRangeFilterLogic.ts
+index 1ddfbc8dd19f..a22648eaaf6c 100644
+--- a/frontend/src/lib/components/DateFilter/rollingDateRangeFilterLogic.ts
++++ b/frontend/src/lib/components/DateFilter/rollingDateRangeFilterLogic.ts
+@@ -69,8 +69,14 @@ export const rollingDateRangeFilterLogic = kea<rollingDateRangeFilterLogicType>(
+                     }
+                     return 0
+                 },
+-                setCounter: (prevCounter, { counter }) =>
+-                    counter ? (!props.max || counter <= props.max ? counter : prevCounter) : null,
++                setCounter: (prevCounter, { counter }) => {
++                    if (counter) {
++                        /** Relative dates must be expressed as integers
++                         * @see {isStringDateRegex} */
++                        counter = Math.round(counter)
++                    }
++                    return counter ? (!props.max || counter <= props.max ? counter : prevCounter) : null
++                },
+             },
+         ],
+         dateOption: [
+diff --git a/frontend/src/lib/utils.tsx b/frontend/src/lib/utils.tsx
+index b1598fd71d13..dd99c9fbc9b4 100644
+--- a/frontend/src/lib/utils.tsx
++++ b/frontend/src/lib/utils.tsx
+@@ -1145,6 +1145,19 @@ export function dateStringToDayJs(date: string | null): dayjs.Dayjs | null {
+     return response
+ }
+ 
++export function isValidRelativeOrAbsoluteDate(date: string): boolean {
++    if (isStringDateRegex.test(date)) {
++        return true
++    }
++    if (dayjs(date).isValid()) {
++        return true
++    }
++    if (date === 'all') {
++        return true
++    }
++    return false
++}
++
+ export const getDefaultInterval = (dateFrom: string | null, dateTo: string | null): IntervalType => {
+     // use the default mapping if we can
+     for (const mapping of dateMapping) {
+diff --git a/frontend/src/scenes/web-analytics/webAnalyticsLogic.tsx b/frontend/src/scenes/web-analytics/webAnalyticsLogic.tsx
+index 5e2b552cfbb6..c8dfbdeb3406 100644
+--- a/frontend/src/scenes/web-analytics/webAnalyticsLogic.tsx
++++ b/frontend/src/scenes/web-analytics/webAnalyticsLogic.tsx
+@@ -12,7 +12,14 @@ import { LemonButton } from 'lib/lemon-ui/LemonButton'
+ import { lemonToast } from 'lib/lemon-ui/LemonToast/LemonToast'
+ import { Link, PostHogComDocsURL } from 'lib/lemon-ui/Link/Link'
+ import { featureFlagLogic } from 'lib/logic/featureFlagLogic'
+-import { getDefaultInterval, isNotNil, objectsEqual, UnexpectedNeverError, updateDatesWithInterval } from 'lib/utils'
++import {
++    getDefaultInterval,
++    isNotNil,
++    isValidRelativeOrAbsoluteDate,
++    objectsEqual,
++    UnexpectedNeverError,
++    updateDatesWithInterval,
++} from 'lib/utils'
+ import { isDefinitionStale } from 'lib/utils/definitions'
+ import { dataWarehouseSettingsLogic } from 'scenes/data-warehouse/settings/dataWarehouseSettingsLogic'
+ import { preflightLogic } from 'scenes/PreflightCheck/preflightLogic'
+@@ -680,11 +687,19 @@ export const webAnalyticsLogic = kea<webAnalyticsLogicType>([
+             },
+             persistConfig,
+             {
+-                setDates: (_, { dateTo, dateFrom }) => ({
+-                    dateTo,
+-                    dateFrom,
+-                    interval: getDefaultInterval(dateFrom, dateTo),
+-                }),
++                setDates: (_, { dateTo, dateFrom }) => {
++                    if (dateTo && !isValidRelativeOrAbsoluteDate(dateTo)) {
++                        dateTo = INITIAL_DATE_TO
++                    }
++                    if (dateFrom && !isValidRelativeOrAbsoluteDate(dateFrom)) {
++                        dateFrom = INITIAL_DATE_FROM
++                    }
++                    return {
++                        dateTo,
++                        dateFrom,
++                        interval: getDefaultInterval(dateFrom, dateTo),
++                    }
++                },
+                 setInterval: ({ dateFrom: oldDateFrom, dateTo: oldDateTo }, { interval }) => {
+                     const { dateFrom, dateTo } = updateDatesWithInterval(interval, oldDateFrom, oldDateTo)
+                     return {
+@@ -698,6 +713,12 @@ export const webAnalyticsLogic = kea<webAnalyticsLogicType>([
+                         dateFrom = INITIAL_DATE_FROM
+                         dateTo = INITIAL_DATE_TO
+                     }
++                    if (dateTo && !isValidRelativeOrAbsoluteDate(dateTo)) {
++                        dateTo = INITIAL_DATE_TO
++                    }
++                    if (dateFrom && !isValidRelativeOrAbsoluteDate(dateFrom)) {
++                        dateFrom = INITIAL_DATE_FROM
++                    }
+                     return {
+                         dateTo,
+                         dateFrom,
+diff --git a/products/error_tracking/frontend/__snapshots__/queries.test.ts.snap b/products/error_tracking/frontend/__snapshots__/queries.test.ts.snap
+new file mode 100644
+index 000000000000..978770e3baf1
+--- /dev/null
++++ b/products/error_tracking/frontend/__snapshots__/queries.test.ts.snap
+@@ -0,0 +1,43 @@
++// Jest Snapshot v1, https://goo.gl/fbAQLP
++
++exports[`queries errorTrackingQuery usage in web analytics should return a query with the correct properties 1`] = `
++{
++  "columns": [
++    "error",
++    "users",
++    "occurrences",
++  ],
++  "kind": "DataTableNode",
++  "showActions": false,
++  "showTimings": false,
++  "source": {
++    "assignee": undefined,
++    "dateRange": {
++      "date_from": "2023-01-03T17:22:08.000Z",
++      "date_to": "2023-01-10T17:22:08.000Z",
++    },
++    "filterGroup": {
++      "type": "AND",
++      "values": [
++        {
++          "type": "AND",
++          "values": [],
++        },
++      ],
++    },
++    "filterTestAccounts": true,
++    "kind": "ErrorTrackingQuery",
++    "limit": 4,
++    "orderBy": "users",
++    "orderDirection": undefined,
++    "searchQuery": undefined,
++    "status": undefined,
++    "tags": {
++      "productKey": "error_tracking",
++    },
++    "volumeResolution": 0,
++    "withAggregations": true,
++    "withFirstEvent": false,
++  },
++}
++`;
+diff --git a/products/error_tracking/frontend/queries.test.ts b/products/error_tracking/frontend/queries.test.ts
+index c1d4700e9306..9c8dcb4a0488 100644
+--- a/products/error_tracking/frontend/queries.test.ts
++++ b/products/error_tracking/frontend/queries.test.ts
+@@ -1,6 +1,8 @@
+ import { dayjs } from 'lib/dayjs'
+ 
+ import { generateSparklineLabels } from './utils'
++import { errorTrackingQuery } from './queries'
++import { FilterLogicalOperator } from '../../../frontend/src/types'
+ 
+ function getSparklineLabels(timeAgo: string, resolution: number): string[] {
+     const dateRange = { date_from: timeAgo }
+@@ -9,82 +11,108 @@ function getSparklineLabels(timeAgo: string, resolution: number): string[] {
+     })
+ }
+ 
+-describe('generateSparklineProps', () => {
+-    beforeAll(() => {
+-        jest.useFakeTimers().setSystemTime(new Date('2023-01-10 17:22:08'))
+-    })
++describe('queries', () => {
++    describe('generateSparklineProps', () => {
++        beforeAll(() => {
++            jest.useFakeTimers().setSystemTime(new Date('2023-01-10 17:22:08'))
++        })
+ 
+-    it('resolution', async () => {
+-        new Array(5)
+-            .fill(0)
+-            .map((_, idx) => idx)
+-            .map((value) => getSparklineLabels(`-${value}h`, 10))
+-            .map((labels) => expect(labels.length).toEqual(10))
+-    })
++        it('resolution', async () => {
++            new Array(5)
++                .fill(0)
++                .map((_, idx) => idx)
++                .map((value) => getSparklineLabels(`-${value}h`, 10))
++                .map((labels) => expect(labels.length).toEqual(10))
++        })
+ 
+-    it('1h', async () => {
+-        const labels = getSparklineLabels('-1h', 4)
+-        expect(labels).toEqual([
+-            '10 Jan, 2023 16:22 (UTC)',
+-            '10 Jan, 2023 16:37 (UTC)',
+-            '10 Jan, 2023 16:52 (UTC)',
+-            '10 Jan, 2023 17:07 (UTC)',
+-        ])
+-    })
++        it('1h', async () => {
++            const labels = getSparklineLabels('-1h', 4)
++            expect(labels).toEqual([
++                '10 Jan, 2023 16:22 (UTC)',
++                '10 Jan, 2023 16:37 (UTC)',
++                '10 Jan, 2023 16:52 (UTC)',
++                '10 Jan, 2023 17:07 (UTC)',
++            ])
++        })
+ 
+-    it('24h', async () => {
+-        const labels = getSparklineLabels('-24h', 4)
+-        expect(labels).toEqual([
+-            '9 Jan, 2023 17:22 (UTC)',
+-            '9 Jan, 2023 23:22 (UTC)',
+-            '10 Jan, 2023 05:22 (UTC)',
+-            '10 Jan, 2023 11:22 (UTC)',
+-        ])
+-    })
++        it('24h', async () => {
++            const labels = getSparklineLabels('-24h', 4)
++            expect(labels).toEqual([
++                '9 Jan, 2023 17:22 (UTC)',
++                '9 Jan, 2023 23:22 (UTC)',
++                '10 Jan, 2023 05:22 (UTC)',
++                '10 Jan, 2023 11:22 (UTC)',
++            ])
++        })
+ 
+-    it('7d', async () => {
+-        const labels = getSparklineLabels('-7d', 4)
+-        expect(labels).toEqual([
+-            '3 Jan, 2023 17:22 (UTC)',
+-            '5 Jan, 2023 11:22 (UTC)',
+-            '7 Jan, 2023 05:22 (UTC)',
+-            '8 Jan, 2023 23:22 (UTC)',
+-        ])
+-    })
++        it('7d', async () => {
++            const labels = getSparklineLabels('-7d', 4)
++            expect(labels).toEqual([
++                '3 Jan, 2023 17:22 (UTC)',
++                '5 Jan, 2023 11:22 (UTC)',
++                '7 Jan, 2023 05:22 (UTC)',
++                '8 Jan, 2023 23:22 (UTC)',
++            ])
++        })
+ 
+-    it('14d', async () => {
+-        const labels = getSparklineLabels('-14d', 4)
+-        expect(labels).toEqual([
+-            '27 Dec, 2022 17:22 (UTC)',
+-            '31 Dec, 2022 05:22 (UTC)',
+-            '3 Jan, 2023 17:22 (UTC)',
+-            '7 Jan, 2023 05:22 (UTC)',
+-        ])
+-    })
++        it('14d', async () => {
++            const labels = getSparklineLabels('-14d', 4)
++            expect(labels).toEqual([
++                '27 Dec, 2022 17:22 (UTC)',
++                '31 Dec, 2022 05:22 (UTC)',
++                '3 Jan, 2023 17:22 (UTC)',
++                '7 Jan, 2023 05:22 (UTC)',
++            ])
++        })
++
++        it('mStart', async () => {
++            const labels = getSparklineLabels('-mStart', 10)
++            expect(labels).toEqual([
++                '1 Jan, 2023 00:00 (UTC)',
++                '1 Jan, 2023 23:20 (UTC)',
++                '2 Jan, 2023 22:40 (UTC)',
++                '3 Jan, 2023 22:00 (UTC)',
++                '4 Jan, 2023 21:20 (UTC)',
++                '5 Jan, 2023 20:41 (UTC)',
++                '6 Jan, 2023 20:01 (UTC)',
++                '7 Jan, 2023 19:21 (UTC)',
++                '8 Jan, 2023 18:41 (UTC)',
++                '9 Jan, 2023 18:01 (UTC)',
++            ])
++        })
+ 
+-    it('mStart', async () => {
+-        const labels = getSparklineLabels('-mStart', 10)
+-        expect(labels).toEqual([
+-            '1 Jan, 2023 00:00 (UTC)',
+-            '1 Jan, 2023 23:20 (UTC)',
+-            '2 Jan, 2023 22:40 (UTC)',
+-            '3 Jan, 2023 22:00 (UTC)',
+-            '4 Jan, 2023 21:20 (UTC)',
+-            '5 Jan, 2023 20:41 (UTC)',
+-            '6 Jan, 2023 20:01 (UTC)',
+-            '7 Jan, 2023 19:21 (UTC)',
+-            '8 Jan, 2023 18:41 (UTC)',
+-            '9 Jan, 2023 18:01 (UTC)',
+-        ])
++        it('yStart', async () => {
++            const labels = getSparklineLabels('yStart', 4)
++            expect(labels).toEqual([
++                '1 Jan, 2023 00:00 (UTC)',
++                '3 Jan, 2023 10:20 (UTC)',
++                '5 Jan, 2023 20:41 (UTC)',
++                '8 Jan, 2023 07:01 (UTC)',
++            ])
++        })
+     })
+ 
+-    it('yStart', async () => {
+-        const labels = getSparklineLabels('yStart', 4)
+-        expect(labels).toEqual([
+-            '1 Jan, 2023 00:00 (UTC)',
+-            '3 Jan, 2023 10:20 (UTC)',
+-            '5 Jan, 2023 20:41 (UTC)',
+-            '8 Jan, 2023 07:01 (UTC)',
+-        ])
++    describe('errorTrackingQuery', () => {
++        describe('usage in web analytics', () => {
++            it('should return a query with the correct properties', () => {
++                const actual = errorTrackingQuery({
++                    orderBy: 'users',
++                    dateRange: { date_from: '-7d', date_to: null },
++                    filterTestAccounts: true,
++                    filterGroup: {
++                        type: FilterLogicalOperator.And,
++                        values: [
++                            {
++                                type: FilterLogicalOperator.And,
++                                values: [],
++                            },
++                        ],
++                    },
++                    columns: ['error', 'users', 'occurrences'],
++                    limit: 4,
++                })
++                expect(actual).toMatchSnapshot()
++            })
++        })
+     })
+ })

@@ -1,0 +1,818 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate — Topup (UNTRUNCATED Full PR Diff)
+# Repo: elie222/inbox-zero (10426 stars, license=NOASSERTION)
+# PR: https://github.com/elie222/inbox-zero/pull/909
+# Title: Fix outlook search
+# Agent: Cursor | Merged: true | TriageBucket: SILENT_CATCH
+# TriageMatch: } catch (_error) { console.log("   ⚠️  Could not find old message, using default");
+# Files: prod=5, test=5
+diff --git a/apps/web/__tests__/e2e/gmail-operations.test.ts b/apps/web/__tests__/e2e/gmail-operations.test.ts
+index 8eeba78cfde..239f61c7b7c 100644
+--- a/apps/web/__tests__/e2e/gmail-operations.test.ts
++++ b/apps/web/__tests__/e2e/gmail-operations.test.ts
+@@ -74,7 +74,7 @@ describe.skipIf(!RUN_E2E_TESTS)("Gmail Webhook Payload", () => {
+         console.log(
+           `   ✅ Using message from account: ${TEST_GMAIL_MESSAGE_ID}`,
+         );
+-      } catch (error) {
++      } catch (_error) {
+         console.log("   ⚠️  Could not find old message, using default");
+       }
+     }
+diff --git a/apps/web/__tests__/e2e/outlook-operations.test.ts b/apps/web/__tests__/e2e/outlook-operations.test.ts
+index 170ca30bdd2..ed1a45013d4 100644
+--- a/apps/web/__tests__/e2e/outlook-operations.test.ts
++++ b/apps/web/__tests__/e2e/outlook-operations.test.ts
+@@ -266,14 +266,14 @@ describe.skipIf(!RUN_E2E_TESTS)("Outlook Operations Integration Tests", () => {
+ 
+     test("should handle special characters in search queries", async () => {
+       // Test various special characters
+-      // Note: Outlook KQL has restrictions - some chars like ? and : cause syntax errors
++      // Note: Outlook KQL has restrictions - some chars like : cause syntax errors
+       const validQueries = [
+         "lunch tomorrow", // Plain text (should work)
+         "test example", // Multiple words (should work)
++        "can we meet tomorrow?", // Question mark should be sanitized
+       ];
+ 
+       const invalidQueries = [
+-        "meeting?", // Question mark causes syntax error
+         "test:query", // Colon causes syntax error
+       ];
+ 
+diff --git a/apps/web/__tests__/e2e/outlook-search.test.ts b/apps/web/__tests__/e2e/outlook-search.test.ts
+new file mode 100644
+index 00000000000..bf7f7318aad
+--- /dev/null
++++ b/apps/web/__tests__/e2e/outlook-search.test.ts
+@@ -0,0 +1,76 @@
++/**
++ * E2E tests focusing on Outlook search behaviour with special characters
++ *
++ * Usage:
++ * pnpm test-e2e outlook-search
++ *
++ * Required env vars:
++ * - RUN_E2E_TESTS=true
++ * - TEST_OUTLOOK_EMAIL=<your outlook email>
++ */
++
++import { beforeAll, describe, expect, test, vi } from "vitest";
++import prisma from "@/utils/prisma";
++import { createEmailProvider } from "@/utils/email/provider";
++import type { EmailProvider } from "@/utils/email/types";
++
++const RUN_E2E_TESTS = process.env.RUN_E2E_TESTS;
++const TEST_OUTLOOK_EMAIL = process.env.TEST_OUTLOOK_EMAIL;
++
++vi.mock("server-only", () => ({}));
++
++describe.skipIf(!RUN_E2E_TESTS)("Outlook Search Edge Cases", () => {
++  let provider: EmailProvider | undefined;
++
++  beforeAll(async () => {
++    if (!TEST_OUTLOOK_EMAIL) {
++      console.warn(
++        "\n⚠️  Set TEST_OUTLOOK_EMAIL env var to run these tests (Outlook search)",
++      );
++      console.warn(
++        "   Example: TEST_OUTLOOK_EMAIL=your@email.com pnpm test-e2e outlook-search\n",
++      );
++      return;
++    }
++
++    const emailAccount = await prisma.emailAccount.findFirst({
++      where: {
++        email: TEST_OUTLOOK_EMAIL,
++        account: {
++          provider: "microsoft",
++        },
++      },
++      include: {
++        account: true,
++      },
++    });
++
++    if (!emailAccount) {
++      throw new Error(`No Outlook account found for ${TEST_OUTLOOK_EMAIL}`);
++    }
++
++    provider = await createEmailProvider({
++      emailAccountId: emailAccount.id,
++      provider: "microsoft",
++    });
++
++    console.log(`\n✅ Using account for search tests: ${emailAccount.email}`);
++  });
++
++  test("should handle search queries containing a question mark", async () => {
++    if (!provider) {
++      throw new Error(
++        "Email provider not initialized. Did you set TEST_OUTLOOK_EMAIL?",
++      );
++    }
++
++    const query = "can we meet tomorrow?";
++
++    await expect(
++      provider.getMessagesWithPagination({
++        query,
++        maxResults: 5,
++      }),
++    ).resolves.toHaveProperty("messages");
++  }, 30_000);
++});
+diff --git a/apps/web/__tests__/helpers.ts b/apps/web/__tests__/helpers.ts
+index 24fb4b65602..8b22ac5ca98 100644
+--- a/apps/web/__tests__/helpers.ts
++++ b/apps/web/__tests__/helpers.ts
+@@ -1,6 +1,6 @@
+ import type { EmailAccountWithAI } from "@/utils/llms/types";
+ import type { EmailForLLM } from "@/utils/types";
+-import { type Action, LogicalOperator } from "@prisma/client";
++import { ActionType, type Action, LogicalOperator } from "@prisma/client";
+ import type { Prisma } from "@prisma/client";
+ 
+ export function getEmailAccount(
+@@ -87,6 +87,28 @@ export function getRule(
+   };
+ }
+ 
++export function getAction(overrides: Partial<Action> = {}): Action {
++  return {
++    id: "action-id",
++    createdAt: new Date(),
++    updatedAt: new Date(),
++    type: overrides.type ?? ActionType.LABEL,
++    ruleId: "rule-id",
++    to: null,
++    subject: null,
++    label: null,
++    labelId: null,
++    content: null,
++    cc: null,
++    bcc: null,
++    url: null,
++    folderName: null,
++    folderId: null,
++    delayInMinutes: null,
++    ...overrides,
++  };
++}
++
+ export function getMockMessage({
+   id = "msg1",
+   threadId = "thread1",
+diff --git a/apps/web/app/(app)/[emailAccountId]/assistant/ResultDisplay.tsx b/apps/web/app/(app)/[emailAccountId]/assistant/ResultDisplay.tsx
+index 1005ab757c8..2b6bd45e30d 100644
+--- a/apps/web/app/(app)/[emailAccountId]/assistant/ResultDisplay.tsx
++++ b/apps/web/app/(app)/[emailAccountId]/assistant/ResultDisplay.tsx
+@@ -11,7 +11,6 @@ import {
+   LogicalOperator,
+ } from "@prisma/client";
+ import { Button } from "@/components/ui/button";
+-import { conditionsToString } from "@/utils/condition";
+ import { MessageText } from "@/components/Typography";
+ import { EyeIcon } from "lucide-react";
+ import { useRuleDialog } from "@/app/(app)/[emailAccountId]/assistant/RuleDialog";
+@@ -34,18 +33,22 @@ export function ResultsDisplay({ results }: { results: RunRulesResult[] }) {
+     },
+   );
+ 
+-  return sortedBatches.map(([date, batchResults], batchIndex) => (
+-    <div key={date}>
+-      {batchIndex === 1 && sortedBatches.length > 1 && (
+-        <div className="mb-1 text-xs text-muted-foreground">Previous:</div>
+-      )}
+-      <div className="flex gap-1">
+-        {batchResults.map((result, resultIndex) => (
+-          <ResultDisplay key={`${date}-${resultIndex}`} result={result} />
+-        ))}
+-      </div>
++  return (
++    <div className="flex flex-col gap-2">
++      {sortedBatches.map(([date, batchResults], batchIndex) => (
++        <div key={date}>
++          {batchIndex === 1 && sortedBatches.length > 1 && (
++            <div className="my-1 text-xs text-muted-foreground">Previous:</div>
++          )}
++          <div className="flex gap-1">
++            {batchResults.map((result, resultIndex) => (
++              <ResultDisplay key={`${date}-${resultIndex}`} result={result} />
++            ))}
++          </div>
++        </div>
++      ))}
+     </div>
+-  ));
++  );
+ }
+ 
+ function ResultDisplay({ result }: { result: RunRulesResult }) {
+diff --git a/apps/web/app/(landing)/components/page.tsx b/apps/web/app/(landing)/components/page.tsx
+index 7ae2b587ccf..a806fb78e9a 100644
+--- a/apps/web/app/(landing)/components/page.tsx
++++ b/apps/web/app/(landing)/components/page.tsx
+@@ -362,6 +362,121 @@ export default function Components() {
+               ]}
+             />
+ 
++            <div className="mt-8">
++              <p className="mb-2 text-sm text-muted-foreground">
++                Complex example with multiple batches:
++              </p>
++              <ResultsDisplay
++                results={[
++                  // Batch 1 (most recent): 2 rules
++                  {
++                    createdAt: new Date("2025-01-05T10:00:00"),
++                    actionItems: [
++                      {
++                        type: ActionType.LABEL,
++                        label: "Urgent",
++                        id: "label1",
++                      },
++                    ],
++                    reason: "Matches urgent criteria",
++                    rule: getRuleWithName("Urgent Handler"),
++                    status: ExecutedRuleStatus.APPLIED,
++                  },
++                  {
++                    createdAt: new Date("2025-01-05T10:00:00"),
++                    actionItems: [
++                      {
++                        type: ActionType.ARCHIVE,
++                        id: "archive1",
++                      },
++                    ],
++                    reason: "Matches archive criteria",
++                    rule: getRuleWithName("Auto Archive"),
++                    status: ExecutedRuleStatus.APPLIED,
++                  },
++                  // Batch 2 (previous): 2 rules - will show "Previous:"
++                  {
++                    createdAt: new Date("2025-01-04T10:00:00"),
++                    actionItems: [
++                      {
++                        type: ActionType.LABEL,
++                        label: "Important",
++                        id: "label2",
++                      },
++                    ],
++                    reason: "Matches important criteria",
++                    rule: getRuleWithName("Important Filter"),
++                    status: ExecutedRuleStatus.APPLIED,
++                  },
++                  {
++                    createdAt: new Date("2025-01-04T10:00:00"),
++                    actionItems: [
++                      {
++                        type: ActionType.MARK_READ,
++                        id: "mark_read1",
++                      },
++                    ],
++                    reason: "Matches read criteria",
++                    rule: getRuleWithName("Mark as Read"),
++                    status: ExecutedRuleStatus.APPLIED,
++                  },
++                  // Batch 3: 3 rules
++                  {
++                    createdAt: new Date("2025-01-03T10:00:00"),
++                    actionItems: [
++                      {
++                        type: ActionType.LABEL,
++                        label: "Newsletter",
++                        id: "label3",
++                      },
++                    ],
++                    reason: "Matches newsletter criteria",
++                    rule: getRuleWithName("Newsletter Handler"),
++                    status: ExecutedRuleStatus.APPLIED,
++                  },
++                  {
++                    createdAt: new Date("2025-01-03T10:00:00"),
++                    actionItems: [
++                      {
++                        type: ActionType.MOVE_FOLDER,
++                        folderName: "Marketing",
++                        id: "move1",
++                      },
++                    ],
++                    reason: "Matches marketing criteria",
++                    rule: getRuleWithName("Marketing Folder"),
++                    status: ExecutedRuleStatus.APPLIED,
++                  },
++                  {
++                    createdAt: new Date("2025-01-03T10:00:00"),
++                    actionItems: [
++                      {
++                        type: ActionType.DIGEST,
++                        id: "digest1",
++                      },
++                    ],
++                    reason: "Matches digest criteria",
++                    rule: getRuleWithName("Weekly Digest"),
++                    status: ExecutedRuleStatus.APPLIED,
++                  },
++                  // Batch 4: 1 rule
++                  {
++                    createdAt: new Date("2025-01-02T10:00:00"),
++                    actionItems: [
++                      {
++                        type: ActionType.LABEL,
++                        label: "Follow Up",
++                        id: "label4",
++                      },
++                    ],
++                    reason: "Matches follow-up criteria",
++                    rule: getRuleWithName("Follow Up Tracker"),
++                    status: ExecutedRuleStatus.APPLIED,
++                  },
++                ]}
++              />
++            </div>
++
+             <div className="p-4 border border-border rounded mt-4">
+               <ResultDisplayContent
+                 result={{
+@@ -590,3 +705,11 @@ function getRule(): Rule {
+     systemType: null,
+   };
+ }
++
++function getRuleWithName(name: string): Rule {
++  return {
++    ...getRule(),
++    id: name.toLowerCase().replace(/\s+/g, "-"),
++    name,
++  };
++}
+diff --git a/apps/web/utils/ai/choose-rule/run-rules.test.ts b/apps/web/utils/ai/choose-rule/run-rules.test.ts
+index 9e7b93ff636..0967a844f0b 100644
+--- a/apps/web/utils/ai/choose-rule/run-rules.test.ts
++++ b/apps/web/utils/ai/choose-rule/run-rules.test.ts
+@@ -2,52 +2,60 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
+ import {
+   ensureConversationRuleContinuity,
+   CONVERSATION_TRACKING_META_RULE_ID,
++  limitDraftEmailActions,
+ } from "./run-rules";
+-import { ExecutedRuleStatus, SystemType } from "@prisma/client";
++import {
++  type Action,
++  ActionType,
++  ExecutedRuleStatus,
++  SystemType,
++} from "@prisma/client";
+ import { ConditionType } from "@/utils/config";
+ import prisma from "@/utils/__mocks__/prisma";
+ import type { RuleWithActions } from "@/utils/types";
++import { getAction } from "@/__tests__/helpers";
+ 
+ vi.mock("@/utils/prisma");
+ vi.mock("server-only", () => ({}));
+ 
++const emailAccountId = "account-1";
++const threadId = "thread-1";
++
++const createRule = (
++  id: string,
++  systemType: SystemType | null = null,
++  actions: Action[] = [],
++): RuleWithActions => ({
++  id,
++  name: `Rule ${id}`,
++  instructions: `Instructions for ${id}`,
++  enabled: true,
++  emailAccountId,
++  createdAt: new Date(),
++  updatedAt: new Date(),
++  actions,
++  runOnThreads: false,
++  from: null,
++  to: null,
++  subject: null,
++  body: null,
++  groupId: null,
++  conditionalOperator: "AND" as const,
++  systemType,
++  automate: true,
++  promptText: null,
++  categoryFilterType: null,
++});
++
++const conversationMetaRule = createRule(CONVERSATION_TRACKING_META_RULE_ID);
++const toReplyRule = createRule("to-reply-rule", SystemType.TO_REPLY);
++const regularRule = createRule("regular-rule");
++
+ describe("ensureConversationRuleContinuity", () => {
+   beforeEach(() => {
+     vi.clearAllMocks();
+   });
+ 
+-  const emailAccountId = "account-1";
+-  const threadId = "thread-1";
+-
+-  const createRule = (
+-    id: string,
+-    systemType: SystemType | null = null,
+-  ): RuleWithActions => ({
+-    id,
+-    name: `Rule ${id}`,
+-    instructions: `Instructions for ${id}`,
+-    enabled: true,
+-    emailAccountId,
+-    createdAt: new Date(),
+-    updatedAt: new Date(),
+-    actions: [],
+-    runOnThreads: false,
+-    from: null,
+-    to: null,
+-    subject: null,
+-    body: null,
+-    groupId: null,
+-    conditionalOperator: "AND" as const,
+-    systemType,
+-    automate: true,
+-    promptText: null,
+-    categoryFilterType: null,
+-  });
+-
+-  const conversationMetaRule = createRule(CONVERSATION_TRACKING_META_RULE_ID);
+-  const toReplyRule = createRule("to-reply-rule", SystemType.TO_REPLY);
+-  const regularRule = createRule("regular-rule");
+-
+   it("returns matches unchanged when there are no conversation rules", async () => {
+     const matches = [{ rule: regularRule }];
+ 
+@@ -204,3 +212,178 @@ describe("ensureConversationRuleContinuity", () => {
+     });
+   });
+ });
++
++describe("limitDraftEmailActions", () => {
++  it("returns original matches when there are no draft actions", () => {
++    const matches = [
++      {
++        rule: createRule("rule-1", null, [
++          getAction({
++            id: "label-1",
++            type: ActionType.LABEL,
++            label: "Important",
++            ruleId: "rule-1",
++          }),
++        ]),
++      },
++      {
++        rule: createRule("rule-2", null, [
++          getAction({
++            id: "move-1",
++            type: ActionType.LABEL,
++            label: "Handled",
++            ruleId: "rule-2",
++          }),
++        ]),
++      },
++    ];
++
++    const result = limitDraftEmailActions(matches);
++
++    expect(result).toBe(matches);
++  });
++
++  it("returns original matches when there are fewer than two draft actions", () => {
++    const matches = [
++      {
++        rule: createRule("rule-1", null, [
++          getAction({ id: "draft-1", type: ActionType.DRAFT_EMAIL }),
++        ]),
++      },
++    ];
++
++    const result = limitDraftEmailActions(matches);
++
++    expect(result).toBe(matches);
++  });
++
++  it("keeps only the draft action with fixed content when multiple drafts exist", () => {
++    const matches = [
++      {
++        rule: createRule("rule-1", null, [
++          getAction({
++            id: "draft-1",
++            type: ActionType.DRAFT_EMAIL,
++            content: null,
++            ruleId: "rule-1",
++          }),
++        ]),
++      },
++      {
++        rule: createRule("rule-2", null, [
++          getAction({
++            id: "draft-2",
++            type: ActionType.DRAFT_EMAIL,
++            content: "Hello {{name}}",
++            ruleId: "rule-2",
++          }),
++        ]),
++      },
++    ];
++
++    const result = limitDraftEmailActions(matches);
++
++    expect(result[0].rule.actions).toEqual([]);
++    expect(result[1].rule.actions).toHaveLength(1);
++    expect(result[1].rule.actions[0].id).toBe("draft-2");
++  });
++
++  it("retains non-draft actions when removing extra drafts", () => {
++    const matches = [
++      {
++        rule: createRule("rule-1", null, [
++          getAction({
++            id: "draft-1",
++            type: ActionType.DRAFT_EMAIL,
++            content: null,
++            ruleId: "rule-1",
++          }),
++          getAction({
++            id: "label-1",
++            type: ActionType.LABEL,
++            label: "Important",
++            ruleId: "rule-1",
++          }),
++        ]),
++      },
++      {
++        rule: createRule("rule-2", null, [
++          getAction({
++            id: "draft-2",
++            type: ActionType.DRAFT_EMAIL,
++            content: "Template",
++            ruleId: "rule-2",
++          }),
++        ]),
++      },
++    ];
++
++    const result = limitDraftEmailActions(matches);
++
++    expect(result[0].rule.actions).toHaveLength(1);
++    expect(result[0].rule.actions[0].type).toBe(ActionType.LABEL);
++    expect(result[1].rule.actions[0].id).toBe("draft-2");
++  });
++
++  it("keeps the first draft when multiple drafts share identical fixed content", () => {
++    const matches = [
++      {
++        rule: createRule("rule-1", null, [
++          getAction({
++            id: "draft-1",
++            type: ActionType.DRAFT_EMAIL,
++            content: "Hello there",
++            ruleId: "rule-1",
++          }),
++        ]),
++      },
++      {
++        rule: createRule("rule-2", null, [
++          getAction({
++            id: "draft-2",
++            type: ActionType.DRAFT_EMAIL,
++            content: "Hello there",
++            ruleId: "rule-2",
++          }),
++        ]),
++      },
++    ];
++
++    const result = limitDraftEmailActions(matches);
++
++    expect(result[0].rule.actions).toHaveLength(1);
++    expect(result[0].rule.actions[0].id).toBe("draft-1");
++    expect(result[1].rule.actions).toEqual([]);
++  });
++
++  it("keeps the first draft when none have fixed content", () => {
++    const matches = [
++      {
++        rule: createRule("rule-1", null, [
++          getAction({
++            id: "draft-1",
++            type: ActionType.DRAFT_EMAIL,
++            content: null,
++            ruleId: "rule-1",
++          }),
++        ]),
++      },
++      {
++        rule: createRule("rule-2", null, [
++          getAction({
++            id: "draft-2",
++            type: ActionType.DRAFT_EMAIL,
++            content: null,
++            ruleId: "rule-2",
++          }),
++        ]),
++      },
++    ];
++
++    const result = limitDraftEmailActions(matches);
++
++    expect(result[0].rule.actions).toHaveLength(1);
++    expect(result[0].rule.actions[0].id).toBe("draft-1");
++    expect(result[1].rule.actions).toEqual([]);
++  });
++});
+diff --git a/apps/web/utils/ai/choose-rule/run-rules.ts b/apps/web/utils/ai/choose-rule/run-rules.ts
+index 792a3fe02cf..ddc18d9a326 100644
+--- a/apps/web/utils/ai/choose-rule/run-rules.ts
++++ b/apps/web/utils/ai/choose-rule/run-rules.ts
+@@ -1,7 +1,12 @@
+ import { after } from "next/server";
+ import type { ParsedMessage, RuleWithActions } from "@/utils/types";
+ import type { EmailAccountWithAI } from "@/utils/llms/types";
+-import { ExecutedRuleStatus, SystemType, type Rule } from "@prisma/client";
++import {
++  ActionType,
++  ExecutedRuleStatus,
++  SystemType,
++  type Rule,
++} from "@prisma/client";
+ import type { ActionItem } from "@/utils/ai/types";
+ import { findMatchingRules } from "@/utils/ai/choose-rule/match-rules";
+ import { getActionItemsWithAiArgs } from "@/utils/ai/choose-rule/choose-args";
+@@ -86,7 +91,7 @@ export async function runRules({
+   });
+ 
+   // Auto-reapply conversation tracking for thread continuity
+-  const finalMatches = await ensureConversationRuleContinuity({
++  const conversationAwareMatches = await ensureConversationRuleContinuity({
+     emailAccountId: emailAccount.id,
+     threadId: message.threadId,
+     conversationRules,
+@@ -94,6 +99,8 @@ export async function runRules({
+     matches: results.matches,
+   });
+ 
++  const finalMatches = limitDraftEmailActions(conversationAwareMatches);
++
+   logger.trace("Matching rule", () => ({
+     results: finalMatches.map(filterNullProperties),
+   }));
+@@ -524,3 +531,71 @@ export async function ensureConversationRuleContinuity({
+ function isConversationRule(ruleId: string): boolean {
+   return ruleId === CONVERSATION_TRACKING_META_RULE_ID;
+ }
++
++/**
++ * Limits the number of draft email actions to a single selection.
++ * If there are multiple draft email actions, we select the one with the most fixed content.
++ * If there are no draft email actions, we return the matches as is.
++ * If there is only one draft email action, we return the matches as is.
++ * If there are multiple draft email actions with the same fixed content, we select the first one.
++ * If there are multiple draft email actions with no fixed content, we select the first one.
++ */
++export function limitDraftEmailActions(
++  matches: {
++    rule: RuleWithActions;
++    matchReasons?: MatchReason[];
++  }[],
++): {
++  rule: RuleWithActions;
++  matchReasons?: MatchReason[];
++}[] {
++  const draftCandidates = matches.flatMap((match) =>
++    match.rule.actions
++      .filter((action) => action.type === ActionType.DRAFT_EMAIL)
++      .map((action) => ({
++        action,
++        hasFixedContent: Boolean(action.content?.trim()),
++      })),
++  );
++
++  if (draftCandidates.length <= 1) {
++    return matches;
++  }
++
++  const preferredCandidate =
++    draftCandidates.find((candidate) => candidate.hasFixedContent) ||
++    draftCandidates[0];
++
++  if (!preferredCandidate) {
++    return matches;
++  }
++
++  const selectedDraftId = preferredCandidate.action.id;
++
++  logger.info("Limiting draft actions to a single selection", {
++    selectedDraftId,
++  });
++
++  return matches.map((match) => {
++    const hasExtraDrafts = match.rule.actions.some(
++      (action) =>
++        action.type === ActionType.DRAFT_EMAIL && action.id !== selectedDraftId,
++    );
++
++    if (!hasExtraDrafts) {
++      return match;
++    }
++
++    return {
++      ...match,
++      rule: {
++        ...match.rule,
++        actions: match.rule.actions.filter(
++          (action) =>
++            action.type !== ActionType.DRAFT_EMAIL ||
++            action.id === selectedDraftId,
++        ),
++      },
++    };
++  });
++}
+diff --git a/apps/web/utils/outlook/message.ts b/apps/web/utils/outlook/message.ts
+index 44447b3f69f..f8d2886859b 100644
+--- a/apps/web/utils/outlook/message.ts
++++ b/apps/web/utils/outlook/message.ts
+@@ -162,6 +162,28 @@ function getOutlookLabels(
+   return [...new Set(labels)];
+ }
+ 
++const OUTLOOK_SEARCH_DISALLOWED_CHARS = /[?]/g;
++
++function sanitizeOutlookSearchQuery(query: string): {
++  sanitized: string;
++  wasSanitized: boolean;
++} {
++  const normalized = query.trim();
++  if (!normalized) {
++    return { sanitized: "", wasSanitized: false };
++  }
++
++  const sanitized = normalized
++    .replace(OUTLOOK_SEARCH_DISALLOWED_CHARS, " ")
++    .replace(/\s+/g, " ")
++    .trim();
++
++  return {
++    sanitized,
++    wasSanitized: sanitized !== normalized,
++  };
++}
++
+ export async function queryBatchMessages(
+   client: OutlookClient,
+   options: {
+@@ -190,12 +212,18 @@ export async function queryBatchMessages(
+ 
+   const folderIds = await getFolderIds(client);
+ 
++  const rawSearchQuery = searchQuery?.trim() || "";
++  const { sanitized: cleanedSearchQuery, wasSanitized } =
++    sanitizeOutlookSearchQuery(rawSearchQuery);
++  const effectiveSearchQuery = cleanedSearchQuery || undefined;
++
+   logger.info("Building Outlook request", {
+     maxResults,
+-    hasSearchQuery: !!searchQuery,
++    hasSearchQuery: !!effectiveSearchQuery,
+     hasDateFilters: !!(dateFilters && dateFilters.length > 0),
+     pageToken,
+     folderId,
++    queryWasSanitized: wasSanitized,
+   });
+ 
+   // Build the base request
+@@ -210,7 +238,7 @@ export async function queryBatchMessages(
+   let nextPageToken: string | undefined;
+ 
+   // Determine if we have a search query vs pure filters
+-  const hasSearchQuery = !!searchQuery?.trim();
++  const hasSearchQuery = !!effectiveSearchQuery;
+   const hasDateFilters = !!(dateFilters && dateFilters.length > 0);
+ 
+   // Always filter to only include inbox and archive folders
+@@ -232,11 +260,13 @@ export async function queryBatchMessages(
+   if (hasSearchQuery) {
+     // Search path - use $search parameter
+     logger.info("Using search path", {
+-      searchQuery,
++      rawSearchQuery,
++      effectiveSearchQuery,
++      queryWasSanitized: wasSanitized,
+       folderFilter,
+     });
+ 
+-    request = request.search(searchQuery!.trim());
++    request = request.search(effectiveSearchQuery!);
+ 
+     // Apply folder filtering via post-processing since $search can't be combined with $filter
+     if (pageToken) {
+diff --git a/version.txt b/version.txt
+index 37a1d00fe88..817b37591bc 100644
+--- a/version.txt
++++ b/version.txt
+@@ -1 +1 @@
+-v2.17.36
++v2.17.37

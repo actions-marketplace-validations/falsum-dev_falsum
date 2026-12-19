@@ -1,0 +1,955 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: scalar/scalar (14585 stars, license=MIT)
+# PR: https://github.com/scalar/scalar/pull/7519
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_DETERMINISM_MOCK
+# TriageMatch: packages/api-client/src/v2/blocks/request-block/RequestBlock.test.ts (fake timers)
+# Files: prod=10, test=4
+diff --git a/.changeset/yellow-lizards-hope.md b/.changeset/yellow-lizards-hope.md
+new file mode 100644
+index 00000000000..dbf663d5990
+--- /dev/null
++++ b/.changeset/yellow-lizards-hope.md
+@@ -0,0 +1,6 @@
++---
++'@scalar/workspace-store': patch
++'@scalar/api-client': patch
++---
++
++fix: client request param issues
+diff --git a/packages/api-client/src/v2/blocks/request-block/RequestBlock.test.ts b/packages/api-client/src/v2/blocks/request-block/RequestBlock.test.ts
+index 91cce6e2c22..a42303c591d 100644
+--- a/packages/api-client/src/v2/blocks/request-block/RequestBlock.test.ts
++++ b/packages/api-client/src/v2/blocks/request-block/RequestBlock.test.ts
+@@ -211,21 +211,25 @@ describe('RequestBlock', () => {
+         expect(fn).toHaveBeenCalledTimes(1)
+         expect(fn).toHaveBeenCalledWith({
+           type: expectedType,
+-          payload: { key: 'k', value: 'v', isEnabled: true },
++          payload: { key: 'k', value: 'v', isDisabled: false },
+           meta: { method: 'get', path: 'http://example.com/foo', exampleKey: 'example-1' },
+         })
+         fn.mockReset()
+       }
+ 
+-      p.vm.$emit('update', { index: 1, payload: { key: 'x', value: 'y', isEnabled: true } })
++      // Update events are debounced, so we need to use fake timers
++      vi.useFakeTimers()
++      p.vm.$emit('update', { index: 1, payload: { key: 'x', value: 'y', isDisabled: false } })
++      vi.advanceTimersByTime(400)
+       expect(fn).toHaveBeenCalledTimes(1)
+       expect(fn).toHaveBeenCalledWith({
+         type: expectedType,
+         index: 1,
+-        payload: { key: 'x', value: 'y', isEnabled: true },
++        payload: { key: 'x', value: 'y', isDisabled: false },
+         meta: { method: 'get', path: 'http://example.com/foo', exampleKey: 'example-1' },
+       })
+       fn.mockReset()
++      vi.useRealTimers()
+ 
+       p.vm.$emit('delete', { index: 2 })
+       expect(fn).toHaveBeenCalledTimes(1)
+@@ -311,8 +315,11 @@ describe('RequestBlock', () => {
+     })
+     fn.mockReset()
+ 
++    // Update form row events are debounced, so we need to use fake timers
++    vi.useFakeTimers()
+     const updateFormRowPayload = { index: 1, data: { key: 'x', value: 'y' }, contentType: 'application/json' }
+     body.vm.$emit('update:formRow', updateFormRowPayload)
++    vi.advanceTimersByTime(400)
+     expect(fn).toHaveBeenCalledTimes(1)
+     expect(fn).toHaveBeenCalledWith({
+       index: 1,
+@@ -321,6 +328,7 @@ describe('RequestBlock', () => {
+       meta: { method: 'post', path: 'http://example.com/foo', exampleKey: 'example-1' },
+     })
+     fn.mockReset()
++    vi.useRealTimers()
+   })
+ 
+   it('renders plugin component when provided', () => {
+diff --git a/packages/api-client/src/v2/blocks/request-block/RequestBlock.vue b/packages/api-client/src/v2/blocks/request-block/RequestBlock.vue
+index 6c3c9c1eddd..cd231224f74 100644
+--- a/packages/api-client/src/v2/blocks/request-block/RequestBlock.vue
++++ b/packages/api-client/src/v2/blocks/request-block/RequestBlock.vue
+@@ -224,18 +224,25 @@ const handleUpdateContentType = (payload: { value: string }): void =>
+ /** Handle request body form row update */
+ const handleUpdateFormRow = (payload: {
+   index: number
+-  data: Partial<{ key: string; value: string | File | null }>
++  data: Partial<{
++    key: string
++    value: string | File | null
++    isDisabled: boolean
++  }>
+   contentType: string
+ }): void =>
+-  eventBus.emit('operation:update:requestBody:formRow', {
+-    contentType: payload.contentType,
+-    meta: meta.value,
+-    index: payload.index,
+-    payload: {
+-      key: payload.data.key ?? '',
+-      value: payload.data.value ?? '',
++  eventBus.emit(
++    'operation:update:requestBody:formRow',
++    {
++      contentType: payload.contentType,
++      meta: meta.value,
++      index: payload.index,
++      payload: payload.data,
+     },
+-  })
++    {
++      debounceKey: `update:requestBody:formRow-${payload.index}-${Object.keys(payload.data).join('-')}`,
++    },
++  )
+ 
+ /** Handle request body value update */
+ const handleUpdateBodyValue = (payload: {
+@@ -278,85 +285,90 @@ const labelRequestNameId = useId()
+         :filters="filters" />
+     </template>
+ 
+-    <!-- Auth Selector -->
+-    <AuthSelector
+-      v-show="isSectionVisible('Auth') && !isAuthHidden"
+-      :id="filterIds.Auth"
+-      :environment
+-      :eventBus
+-      :meta="authMeta"
+-      :security
+-      :securitySchemes
+-      :selectedSecurity
+-      :server
+-      title="Authorization" />
++    <div
++      :id="filterIds.All"
++      class="request-section-content custom-scroll relative flex flex-1 flex-col"
++      :role="selectedFilter === 'All' ? 'tabpanel' : 'none'">
++      <!-- Auth Selector -->
++      <AuthSelector
++        v-show="isSectionVisible('Auth') && !isAuthHidden"
++        :id="filterIds.Auth"
++        :environment
++        :eventBus
++        :meta="authMeta"
++        :security
++        :securitySchemes
++        :selectedSecurity
++        :server
++        title="Authorization" />
+ 
+-    <!-- Variables (Path Parameters) -->
+-    <RequestParams
+-      v-show="isSectionVisible('Variables') && sections.path?.length"
+-      :id="filterIds.Variables"
+-      :environment
+-      :exampleKey
+-      :parameters="sections.path ?? []"
+-      :showAddRowPlaceholder="false"
+-      title="Variables"
+-      v-on="parameterHandlers.path" />
++      <!-- Variables (Path Parameters) -->
++      <RequestParams
++        v-show="isSectionVisible('Variables') && sections.path?.length"
++        :id="filterIds.Variables"
++        :environment
++        :exampleKey
++        :parameters="sections.path ?? []"
++        :showAddRowPlaceholder="false"
++        title="Variables"
++        v-on="parameterHandlers.path" />
+ 
+-    <!-- Cookies -->
+-    <RequestParams
+-      v-show="isSectionVisible('Cookies')"
+-      :id="filterIds.Cookies"
+-      :environment
+-      :exampleKey
+-      :parameters="sections.cookie ?? []"
+-      :showAddRowPlaceholder="true"
+-      title="Cookies"
+-      v-on="parameterHandlers.cookie" />
++      <!-- Cookies -->
++      <RequestParams
++        v-show="isSectionVisible('Cookies')"
++        :id="filterIds.Cookies"
++        :environment
++        :exampleKey
++        :parameters="sections.cookie ?? []"
++        :showAddRowPlaceholder="true"
++        title="Cookies"
++        v-on="parameterHandlers.cookie" />
+ 
+-    <!-- Headers -->
+-    <RequestParams
+-      v-show="isSectionVisible('Headers')"
+-      :id="filterIds.Headers"
+-      :environment
+-      :exampleKey
+-      :parameters="sections.header ?? []"
+-      title="Headers"
+-      v-on="parameterHandlers.header" />
++      <!-- Headers -->
++      <RequestParams
++        v-show="isSectionVisible('Headers')"
++        :id="filterIds.Headers"
++        :environment
++        :exampleKey
++        :parameters="sections.header ?? []"
++        title="Headers"
++        v-on="parameterHandlers.header" />
+ 
+-    <!-- Query Parameters -->
+-    <RequestParams
+-      v-show="isSectionVisible('Query')"
+-      :id="filterIds.Query"
+-      :environment
+-      :exampleKey
+-      :parameters="sections.query ?? []"
+-      title="Query Parameters"
+-      v-on="parameterHandlers.query" />
++      <!-- Query Parameters -->
++      <RequestParams
++        v-show="isSectionVisible('Query')"
++        :id="filterIds.Query"
++        :environment
++        :exampleKey
++        :parameters="sections.query ?? []"
++        title="Query Parameters"
++        v-on="parameterHandlers.query" />
+ 
+-    <!-- Request Body -->
+-    <RequestBody
+-      v-show="isSectionVisible('Body') && canMethodHaveBody(method)"
+-      :id="filterIds.Body"
+-      :environment
+-      :exampleKey
+-      :requestBody="getResolvedRef(operation.requestBody)"
+-      title="Request Body"
+-      @add:formRow="handleAddFormRow"
+-      @delete:fromRow="handleDeleteFormRow"
+-      @update:contentType="handleUpdateContentType"
+-      @update:formRow="handleUpdateFormRow"
+-      @update:value="handleUpdateBodyValue" />
++      <!-- Request Body -->
++      <RequestBody
++        v-show="isSectionVisible('Body') && canMethodHaveBody(method)"
++        :id="filterIds.Body"
++        :environment
++        :exampleKey
++        :requestBody="getResolvedRef(operation.requestBody)"
++        title="Request Body"
++        @add:formRow="handleAddFormRow"
++        @delete:fromRow="handleDeleteFormRow"
++        @update:contentType="handleUpdateContentType"
++        @update:formRow="handleUpdateFormRow"
++        @update:value="handleUpdateBodyValue" />
+ 
+-    <!-- Inject request section plugin components -->
+-    <ScalarErrorBoundary
+-      v-for="(plugin, index) in plugins"
+-      :key="index">
+-      <component
+-        :is="plugin.components.request"
+-        v-if="plugin?.components?.request"
+-        :operation
+-        :selectedExample="exampleKey" />
+-    </ScalarErrorBoundary>
++      <!-- Inject request section plugin components -->
++      <ScalarErrorBoundary
++        v-for="(plugin, index) in plugins"
++        :key="index">
++        <component
++          :is="plugin.components.request"
++          v-if="plugin?.components?.request"
++          :operation
++          :selectedExample="exampleKey" />
++      </ScalarErrorBoundary>
++    </div>
+   </ViewLayoutSection>
+ </template>
+ <style scoped>
+diff --git a/packages/api-client/src/v2/blocks/request-block/components/RequestBody.vue b/packages/api-client/src/v2/blocks/request-block/components/RequestBody.vue
+index e4fa0b1abae..32f509236ed 100644
+--- a/packages/api-client/src/v2/blocks/request-block/components/RequestBody.vue
++++ b/packages/api-client/src/v2/blocks/request-block/components/RequestBody.vue
+@@ -48,7 +48,11 @@ const emits = defineEmits<{
+     e: 'update:formRow',
+     payload: {
+       index: number
+-      data: Partial<{ key: string; value: string | File | null }>
++      data: Partial<{
++        key: string
++        value: string | File | null
++        isDisabled: boolean
++      }>
+       contentType: string
+     },
+   ): void
+@@ -249,7 +253,7 @@ const tableRows = computed(() => {
+                   contentType: selectedContentType,
+                   index,
+                   data: {
+-                    value: null,
++                    value: undefined,
+                   },
+                 })
+             "
+diff --git a/packages/api-client/src/v2/blocks/request-block/components/RequestParams.vue b/packages/api-client/src/v2/blocks/request-block/components/RequestParams.vue
+index 4dbe601c143..57bf0700671 100644
+--- a/packages/api-client/src/v2/blocks/request-block/components/RequestParams.vue
++++ b/packages/api-client/src/v2/blocks/request-block/components/RequestParams.vue
+@@ -35,7 +35,7 @@ const emits = defineEmits<{
+     e: 'update',
+     payload: {
+       index: number
+-      payload: Partial<{ key: string; value: string; isEnabled: boolean }>
++      payload: Partial<{ key: string; value: string; isDisabled: boolean }>
+     },
+   ): void
+   (e: 'delete', payload: { index: number }): void
+diff --git a/packages/api-client/src/v2/blocks/request-block/components/RequestTable.vue b/packages/api-client/src/v2/blocks/request-block/components/RequestTable.vue
+index 91c8f646e72..7f5349bc5c8 100644
+--- a/packages/api-client/src/v2/blocks/request-block/components/RequestTable.vue
++++ b/packages/api-client/src/v2/blocks/request-block/components/RequestTable.vue
+@@ -35,14 +35,11 @@ const {
+  */
+ 
+ const emits = defineEmits<{
+-  (
+-    e: 'addRow',
+-    payload: Partial<{ key: string; value: string; isEnabled: boolean }>,
+-  ): void
++  (e: 'addRow', payload: Partial<{ key: string; value: string }>): void
+   (
+     e: 'updateRow',
+     index: number,
+-    payload: Partial<{ key: string; value: string; isEnabled: boolean }>,
++    payload: Partial<{ key: string; value: string; isDisabled: boolean }>,
+   ): void
+   (e: 'deleteRow', index: number): void
+ 
+@@ -91,7 +88,7 @@ const updateOrAdd = ({
+   payload,
+ }: {
+   index: number
+-  payload: Partial<{ key: string; value: string; isEnabled: boolean }>
++  payload: Partial<{ key: string; value: string; isDisabled: boolean }>
+ }) => {
+   /** If the update happen on the last row, it means we need to add a new row */
+   if (index >= data.length) {
+diff --git a/packages/api-client/src/v2/blocks/request-block/components/RequestTableRow.test.ts b/packages/api-client/src/v2/blocks/request-block/components/RequestTableRow.test.ts
+index ba152a4ad9e..f9e9ec9cae6 100644
+--- a/packages/api-client/src/v2/blocks/request-block/components/RequestTableRow.test.ts
++++ b/packages/api-client/src/v2/blocks/request-block/components/RequestTableRow.test.ts
+@@ -81,7 +81,7 @@ describe('RequestTableRow', () => {
+     await checkbox.vm.$emit('update:modelValue', false)
+ 
+     expect(wrapper.emitted('updateRow')).toBeTruthy()
+-    expect(wrapper.emitted('updateRow')?.[0]?.[0]).toEqual({ isEnabled: false })
++    expect(wrapper.emitted('updateRow')?.[0]?.[0]).toEqual({ isDisabled: true })
+   })
+ 
+   it('disables checkbox when hasCheckboxDisabled is true', () => {
+diff --git a/packages/api-client/src/v2/blocks/request-block/components/RequestTableRow.vue b/packages/api-client/src/v2/blocks/request-block/components/RequestTableRow.vue
+index cf78ef199d8..9786dea72d5 100644
+--- a/packages/api-client/src/v2/blocks/request-block/components/RequestTableRow.vue
++++ b/packages/api-client/src/v2/blocks/request-block/components/RequestTableRow.vue
+@@ -37,7 +37,7 @@ const {
+ const emits = defineEmits<{
+   (
+     e: 'updateRow',
+-    payload: Partial<{ key: string; value: string; isEnabled: boolean }>,
++    payload: Partial<{ key: string; value: string; isDisabled: boolean }>,
+   ): void
+   (e: 'deleteRow'): void
+   (e: 'uploadFile'): void
+@@ -122,7 +122,7 @@ const valueModel = computed({
+         class="!border-r"
+         :disabled="hasCheckboxDisabled ?? false"
+         :modelValue="!data.isDisabled"
+-        @update:modelValue="(v) => emits('updateRow', { isEnabled: v })" />
++        @update:modelValue="(v) => emits('updateRow', { isDisabled: !v })" />
+     </template>
+     <!-- Key -->
+     <DataTableCell>
+diff --git a/packages/api-client/src/v2/blocks/request-block/helpers/create-parameter-handlers.test.ts b/packages/api-client/src/v2/blocks/request-block/helpers/create-parameter-handlers.test.ts
+index 53ed728ebc5..8ef06a3ab69 100644
+--- a/packages/api-client/src/v2/blocks/request-block/helpers/create-parameter-handlers.test.ts
++++ b/packages/api-client/src/v2/blocks/request-block/helpers/create-parameter-handlers.test.ts
+@@ -26,7 +26,7 @@ describe('createParameterHandlers', () => {
+       payload: {
+         key: 'foo',
+         value: 'bar',
+-        isEnabled: true,
++        isDisabled: false,
+       },
+       meta: mockMeta,
+     })
+@@ -42,7 +42,7 @@ describe('createParameterHandlers', () => {
+       payload: {
+         key: '',
+         value: '',
+-        isEnabled: true,
++        isDisabled: false,
+       },
+       meta: mockMeta,
+     })
+@@ -56,7 +56,7 @@ describe('createParameterHandlers', () => {
+       payload: {
+         key: 'Authorization',
+         value: '',
+-        isEnabled: true,
++        isDisabled: false,
+       },
+       meta: mockMeta,
+     })
+@@ -93,50 +93,74 @@ describe('createParameterHandlers', () => {
+     // Update only key
+     handlers.update({ index: 1, payload: { key: 'updated-key' } })
+ 
+-    expect(mockEventBus.emit).toHaveBeenCalledWith('operation:update:parameter', {
+-      type: 'query',
+-      index: 1,
+-      payload: { key: 'updated-key' },
+-      meta: mockMeta,
+-    })
++    expect(mockEventBus.emit).toHaveBeenCalledWith(
++      'operation:update:parameter',
++      {
++        type: 'query',
++        index: 1,
++        payload: { key: 'updated-key' },
++        meta: mockMeta,
++      },
++      {
++        debounceKey: 'update:parameter-query-1-key',
++      },
++    )
+ 
+     vi.clearAllMocks()
+ 
+     // Update only value
+     handlers.update({ index: 0, payload: { value: 'new-value' } })
+ 
+-    expect(mockEventBus.emit).toHaveBeenCalledWith('operation:update:parameter', {
+-      type: 'query',
+-      index: 0,
+-      payload: { value: 'new-value' },
+-      meta: mockMeta,
+-    })
++    expect(mockEventBus.emit).toHaveBeenCalledWith(
++      'operation:update:parameter',
++      {
++        type: 'query',
++        index: 0,
++        payload: { value: 'new-value' },
++        meta: mockMeta,
++      },
++      {
++        debounceKey: 'update:parameter-query-0-value',
++      },
++    )
+ 
+     vi.clearAllMocks()
+ 
+-    // Update only isEnabled
+-    handlers.update({ index: 3, payload: { isEnabled: false } })
++    // Update only isDisabled
++    handlers.update({ index: 3, payload: { isDisabled: true } })
+ 
+-    expect(mockEventBus.emit).toHaveBeenCalledWith('operation:update:parameter', {
+-      type: 'query',
+-      index: 3,
+-      payload: { isEnabled: false },
+-      meta: mockMeta,
+-    })
++    expect(mockEventBus.emit).toHaveBeenCalledWith(
++      'operation:update:parameter',
++      {
++        type: 'query',
++        index: 3,
++        payload: { isDisabled: true },
++        meta: mockMeta,
++      },
++      {
++        debounceKey: 'update:parameter-query-3-isDisabled',
++      },
++    )
+ 
+     vi.clearAllMocks()
+ 
+     // Update all fields at once
+     handlers.update({
+       index: 2,
+-      payload: { key: 'complete', value: 'update', isEnabled: true },
++      payload: { key: 'complete', value: 'update', isDisabled: false },
+     })
+ 
+-    expect(mockEventBus.emit).toHaveBeenCalledWith('operation:update:parameter', {
+-      type: 'query',
+-      index: 2,
+-      payload: { key: 'complete', value: 'update', isEnabled: true },
+-      meta: mockMeta,
+-    })
++    expect(mockEventBus.emit).toHaveBeenCalledWith(
++      'operation:update:parameter',
++      {
++        type: 'query',
++        index: 2,
++        payload: { key: 'complete', value: 'update', isDisabled: false },
++        meta: mockMeta,
++      },
++      {
++        debounceKey: 'update:parameter-query-2-key-value-isDisabled',
++      },
++    )
+   })
+ })
+diff --git a/packages/api-client/src/v2/blocks/request-block/helpers/create-parameter-handlers.ts b/packages/api-client/src/v2/blocks/request-block/helpers/create-parameter-handlers.ts
+index 87ae8d9d0b3..c7df629538c 100644
+--- a/packages/api-client/src/v2/blocks/request-block/helpers/create-parameter-handlers.ts
++++ b/packages/api-client/src/v2/blocks/request-block/helpers/create-parameter-handlers.ts
+@@ -15,7 +15,7 @@ export const createParameterHandlers = (
+       payload: {
+         key: payload.key ?? '',
+         value: payload.value ?? '',
+-        isEnabled: true,
++        isDisabled: false,
+       },
+       meta,
+     }),
+@@ -30,11 +30,17 @@ export const createParameterHandlers = (
+       type,
+       meta,
+     }),
+-  update: (payload: { index: number; payload: Partial<{ key: string; value: string; isEnabled: boolean }> }) =>
+-    eventBus.emit('operation:update:parameter', {
+-      type,
+-      index: payload.index,
+-      payload: payload.payload,
+-      meta,
+-    }),
++  update: (payload: { index: number; payload: Partial<{ key: string; value: string; isDisabled: boolean }> }) =>
++    eventBus.emit(
++      'operation:update:parameter',
++      {
++        type,
++        index: payload.index,
++        payload: payload.payload,
++        meta,
++      },
++      {
++        debounceKey: `update:parameter-${type}-${payload.index}-${Object.keys(payload.payload).join('-')}`,
++      },
++    ),
+ })
+diff --git a/packages/helpers/src/object/prevent-pollution.ts b/packages/helpers/src/object/prevent-pollution.ts
+index afc081256d8..44c6a0d749a 100644
+--- a/packages/helpers/src/object/prevent-pollution.ts
++++ b/packages/helpers/src/object/prevent-pollution.ts
+@@ -1,8 +1,8 @@
+ /**
+- * List of dangerous keys that can be used for prototype pollution attacks.
++ * Set of dangerous keys that can be used for prototype pollution attacks.
+  * These keys should never be used as property names in dynamic object operations.
+  */
+-const PROTOTYPE_POLLUTION_KEYS = ['__proto__', 'prototype', 'constructor'] as const
++const PROTOTYPE_POLLUTION_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
+ 
+ /**
+  * Validates that a key is safe to use and does not pose a prototype pollution risk.
+@@ -20,7 +20,7 @@ const PROTOTYPE_POLLUTION_KEYS = ['__proto__', 'prototype', 'constructor'] as co
+  * ```
+  */
+ export const preventPollution = (key: string, context?: string): void => {
+-  if (PROTOTYPE_POLLUTION_KEYS.includes(key as never)) {
++  if (PROTOTYPE_POLLUTION_KEYS.has(key)) {
+     const errorMessage = context
+       ? `Prototype pollution key detected: "${key}" in ${context}`
+       : `Prototype pollution key detected: "${key}"`
+diff --git a/packages/workspace-store/src/events/definitions/operation.ts b/packages/workspace-store/src/events/definitions/operation.ts
+index 96a00362837..6cc2f2d62ba 100644
+--- a/packages/workspace-store/src/events/definitions/operation.ts
++++ b/packages/workspace-store/src/events/definitions/operation.ts
+@@ -112,7 +112,7 @@ export type OperationEvents = {
+       /** The example value for the parameter to add */
+       value: string
+       /** Whether the parameter is enabled */
+-      isEnabled: boolean
++      isDisabled: boolean
+     }
+     /** Identifies the target operation and example variant for the added parameter */
+     meta: OperationExampleMeta
+@@ -135,12 +135,12 @@ export type OperationEvents = {
+      * Partial payload with new properties for the parameter (optional).
+      * - key: The new name of the parameter (if being renamed).
+      * - value: The new example value for the parameter.
+-     * - isEnabled: Whether the parameter is marked as enabled.
++     * - isDisabled: Whether the parameter is marked as disabled.
+      */
+     payload: Partial<{
+       key: string
+       value: string
+-      isEnabled: boolean
++      isDisabled: boolean
+     }>
+     /**
+      * Identifies the target operation and example variant for the updated parameter.
+@@ -224,7 +224,7 @@ export type OperationEvents = {
+     /** The zero-based index of the form-data row to update within the operation. */
+     index: number
+     /** The payload containing the details of the form-data row to update */
+-    payload: Partial<{ key: string; value?: string | File | null }>
++    payload: Partial<{ key: string; value: string | File | null; isDisabled: boolean }>
+     /** The content type of the request body */
+     contentType: string
+     /** Identifies the target operation and example variant for the updated form-data row */
+diff --git a/packages/workspace-store/src/mutators/operation.test.ts b/packages/workspace-store/src/mutators/operation.test.ts
+index 7252e0e37be..a05066b2e3f 100644
+--- a/packages/workspace-store/src/mutators/operation.test.ts
++++ b/packages/workspace-store/src/mutators/operation.test.ts
+@@ -810,7 +810,7 @@ describe('addOperationParameter', () => {
+     addOperationParameter(document, {
+       type: 'query',
+       meta: { method: 'get', path: '/search', exampleKey: 'default' },
+-      payload: { key: 'q', value: 'john', isEnabled: true },
++      payload: { key: 'q', value: 'john', isDisabled: false },
+     })
+ 
+     const op = getResolvedRef(document.paths?.['/search']?.get)
+@@ -836,7 +836,7 @@ describe('addOperationParameter', () => {
+     addOperationParameter(document, {
+       type: 'path',
+       meta: { method: 'get', path: '/users/{id}', exampleKey: 'default' },
+-      payload: { key: 'id', value: '123', isEnabled: false },
++      payload: { key: 'id', value: '123', isDisabled: true },
+     })
+ 
+     const op = getResolvedRef(document.paths?.['/users/{id}']?.get)
+@@ -855,7 +855,7 @@ describe('addOperationParameter', () => {
+       addOperationParameter(null, {
+         type: 'query',
+         meta: { method: 'get', path: '/search', exampleKey: 'default' },
+-        payload: { key: 'q', value: 'x', isEnabled: true },
++        payload: { key: 'q', value: 'x', isDisabled: false },
+       }),
+     ).not.toThrow()
+   })
+@@ -870,7 +870,7 @@ describe('addOperationParameter', () => {
+     addOperationParameter(document, {
+       type: 'query',
+       meta: { method: 'get', path: '/missing', exampleKey: 'default' },
+-      payload: { key: 'q', value: 'x', isEnabled: true },
++      payload: { key: 'q', value: 'x', isDisabled: false },
+     })
+ 
+     expect(document.paths?.['/missing']).toEqual({})
+@@ -893,20 +893,20 @@ describe('updateOperationParameter', () => {
+     addOperationParameter(document, {
+       type: 'query',
+       meta: { method: 'get', path: '/search', exampleKey: 'default' },
+-      payload: { key: 'q', value: 'one', isEnabled: true },
++      payload: { key: 'q', value: 'one', isDisabled: false },
+     })
+ 
+     addOperationParameter(document, {
+       type: 'query',
+       meta: { method: 'get', path: '/search', exampleKey: 'default' },
+-      payload: { key: 'p', value: 'two', isEnabled: false },
++      payload: { key: 'p', value: 'two', isDisabled: false },
+     })
+ 
+     updateOperationParameter(document, {
+       type: 'query',
+       index: 1,
+       meta: { method: 'get', path: '/search', exampleKey: 'default' },
+-      payload: { key: 'page', value: '2', isEnabled: true },
++      payload: { key: 'page', value: '2', isDisabled: false },
+     })
+ 
+     const op = getResolvedRef(document.paths?.['/search']?.get)
+@@ -940,7 +940,7 @@ describe('updateOperationParameter', () => {
+     addOperationParameter(document, {
+       type: 'query',
+       meta: { method: 'get', path: '/search', exampleKey: 'default' },
+-      payload: { key: 'q', value: 'one', isEnabled: true },
++      payload: { key: 'q', value: 'one', isDisabled: false },
+     })
+ 
+     updateOperationParameter(document, {
+@@ -971,14 +971,14 @@ describe('updateOperationParameter', () => {
+     addOperationParameter(document, {
+       type: 'query',
+       meta: { method: 'get', path: '/search', exampleKey: 'default' },
+-      payload: { key: 'q', value: 'one', isEnabled: true },
++      payload: { key: 'q', value: 'one', isDisabled: false },
+     })
+ 
+     updateOperationParameter(document, {
+       type: 'query',
+       index: 0,
+       meta: { method: 'get', path: '/search', exampleKey: 'other' },
+-      payload: { key: 'query', value: 'new value', isEnabled: false },
++      payload: { key: 'query', value: 'new value', isDisabled: false },
+     })
+ 
+     const op = getResolvedRef(document.paths?.['/search']?.get)
+@@ -1004,12 +1004,12 @@ describe('updateOperationParameter', () => {
+     addOperationParameter(document, {
+       type: 'header',
+       meta: { method: 'get', path: '/search', exampleKey: 'default' },
+-      payload: { key: 'X-Trace', value: 'abc', isEnabled: true },
++      payload: { key: 'X-Trace', value: 'abc', isDisabled: false },
+     })
+     addOperationParameter(document, {
+       type: 'query',
+       meta: { method: 'get', path: '/search', exampleKey: 'default' },
+-      payload: { key: 'q', value: 'one', isEnabled: true },
++      payload: { key: 'q', value: 'one', isDisabled: false },
+     })
+ 
+     // index 0 for type 'query' refers to the second element in the raw array
+@@ -1073,17 +1073,17 @@ describe('deleteOperationParameter', () => {
+     addOperationParameter(document, {
+       type: 'header',
+       meta: { method: 'get', path: '/search', exampleKey: 'default' },
+-      payload: { key: 'X-Trace', value: 'a', isEnabled: true },
++      payload: { key: 'X-Trace', value: 'a', isDisabled: false },
+     })
+     addOperationParameter(document, {
+       type: 'query',
+       meta: { method: 'get', path: '/search', exampleKey: 'default' },
+-      payload: { key: 'q', value: 'one', isEnabled: true },
++      payload: { key: 'q', value: 'one', isDisabled: false },
+     })
+     addOperationParameter(document, {
+       type: 'query',
+       meta: { method: 'get', path: '/search', exampleKey: 'default' },
+-      payload: { key: 'page', value: '2', isEnabled: true },
++      payload: { key: 'page', value: '2', isDisabled: false },
+     })
+ 
+     // Delete the second query (index 1 within filtered query params)
+@@ -1142,22 +1142,22 @@ describe('deleteAllOperationParameters', () => {
+     addOperationParameter(document, {
+       type: 'header',
+       meta: { method: 'get', path: '/users/{id}', exampleKey: 'default' },
+-      payload: { key: 'X-Trace', value: 'a', isEnabled: true },
++      payload: { key: 'X-Trace', value: 'a', isDisabled: false },
+     })
+     addOperationParameter(document, {
+       type: 'query',
+       meta: { method: 'get', path: '/users/{id}', exampleKey: 'default' },
+-      payload: { key: 'q', value: 'one', isEnabled: true },
++      payload: { key: 'q', value: 'one', isDisabled: false },
+     })
+     addOperationParameter(document, {
+       type: 'query',
+       meta: { method: 'get', path: '/users/{id}', exampleKey: 'default' },
+-      payload: { key: 'page', value: '2', isEnabled: true },
++      payload: { key: 'page', value: '2', isDisabled: false },
+     })
+     addOperationParameter(document, {
+       type: 'path',
+       meta: { method: 'get', path: '/users/{id}', exampleKey: 'default' },
+-      payload: { key: 'id', value: '123', isEnabled: true },
++      payload: { key: 'id', value: '123', isDisabled: false },
+     })
+ 
+     deleteAllOperationParameters(document, {
+@@ -1422,7 +1422,7 @@ describe('addOperationRequestBodyFormRow', () => {
+     assert(examples)
+     const ex = getResolvedRef(examples.default)
+     assert(ex && Array.isArray(ex.value))
+-    expect(ex.value).toEqual([{ name: 'file', value: expect.any(File) }])
++    expect(ex.value).toEqual([{ name: 'file', value: expect.any(File), isDisabled: false }])
+   })
+ 
+   it('appends a new row when example value is already an array', () => {
+@@ -1452,7 +1452,7 @@ describe('addOperationRequestBodyFormRow', () => {
+     const ex = getResolvedRef(rb.content?.['multipart/form-data']?.examples?.default)
+     assert(ex && Array.isArray(ex.value))
+     expect(ex.value).toHaveLength(2)
+-    expect(ex.value[1]).toEqual({ name: 'description', value: 'Profile picture' })
++    expect(ex.value[1]).toEqual({ name: 'description', value: 'Profile picture', isDisabled: false })
+   })
+ 
+   it('no-ops when document is null', () => {
+@@ -1479,7 +1479,7 @@ describe('addOperationRequestBodyFormRow', () => {
+ })
+ 
+ describe('updateOperationRequestBodyFormRow', () => {
+-  it('updates an existing row by index; null value clears to undefined', () => {
++  it('updates an existing row by index; undefined value clears to undefined', () => {
+     const document = createDocument({
+       paths: {
+         '/upload': {
+@@ -1503,7 +1503,7 @@ describe('updateOperationRequestBodyFormRow', () => {
+       index: 1,
+       contentType: 'multipart/form-data',
+       meta: { method: 'post', path: '/upload', exampleKey: 'default' },
+-      payload: { key: 'desc', value: null },
++      payload: { key: 'desc', value: undefined },
+     })
+ 
+     const op = getResolvedRef(document.paths?.['/upload']?.post)
+@@ -1511,7 +1511,7 @@ describe('updateOperationRequestBodyFormRow', () => {
+     const rb2 = getResolvedRef(op.requestBody)
+     const ex = getResolvedRef(rb2?.content?.['multipart/form-data']?.examples?.default)
+     assert(ex && Array.isArray(ex.value))
+-    expect(ex.value[1]).toEqual({ name: 'desc', value: undefined })
++    expect(ex.value[1]).toEqual({ name: 'desc', value: undefined, isDisabled: false })
+   })
+ 
+   it('no-ops when content type or example array is missing', () => {
+@@ -1598,7 +1598,7 @@ describe('deleteOperationRequestBodyFormRow', () => {
+     const ex = getResolvedRef(rb4?.content?.['multipart/form-data']?.examples?.default)
+     assert(ex && Array.isArray(ex.value))
+     expect(ex.value).toHaveLength(1)
+-    expect(ex.value[0]).toEqual({ name: 'b', value: '2' })
++    expect(ex.value[0]).toEqual({ name: 'b', value: '2', isDisabled: false })
+   })
+ 
+   it('no-ops when document is null or operation does not exist', () => {
+diff --git a/packages/workspace-store/src/mutators/operation.ts b/packages/workspace-store/src/mutators/operation.ts
+index 348b6224caa..b3d3d4bc8cc 100644
+--- a/packages/workspace-store/src/mutators/operation.ts
++++ b/packages/workspace-store/src/mutators/operation.ts
+@@ -1,5 +1,6 @@
+ import type { HttpMethod } from '@scalar/helpers/http/http-methods'
+ import { isHttpMethod } from '@scalar/helpers/http/is-http-method'
++import { objectKeys } from '@scalar/helpers/object/object-keys'
+ import { preventPollution } from '@scalar/helpers/object/prevent-pollution'
+ import { findVariables } from '@scalar/helpers/regex/find-variables'
+ 
+@@ -504,7 +505,7 @@ export const deleteOperationExample = (
+  *   document,
+  *   type: 'query',
+  *   meta: { method: 'get', path: '/search', exampleKey: 'default' },
+- *   payload: { key: 'q', value: 'john', isEnabled: true },
++ *   payload: { key: 'q', value: 'john', isDisabled: false },
+  * })
+  * ```
+  */
+@@ -536,7 +537,7 @@ export const addOperationParameter = (
+     examples: {
+       [meta.exampleKey]: {
+         value: payload.value,
+-        'x-disabled': !payload.isEnabled,
++        'x-disabled': Boolean(payload.isDisabled),
+       },
+     },
+   })
+@@ -555,7 +556,7 @@ export const addOperationParameter = (
+  *   type: 'query',
+  *   index: 0,
+  *   meta: { method: 'get', path: '/search', exampleKey: 'default' },
+- *   payload: { value: 'alice', isEnabled: true },
++ *   payload: { value: 'alice', isDisabled: false },
+  * })
+  * ```
+  */
+@@ -599,14 +600,14 @@ export const updateOperationParameter = (
+   if (!example) {
+     parameter.examples[meta.exampleKey] = {
+       value: payload.value ?? '',
+-      'x-disabled': payload.isEnabled === undefined ? false : !payload.isEnabled,
++      'x-disabled': Boolean(payload.isDisabled),
+     }
+     return
+   }
+ 
+   // Update existing example value
+   example.value = payload.value ?? example?.value ?? ''
+-  example['x-disabled'] = payload.isEnabled === undefined ? example['x-disabled'] : !payload.isEnabled
++  example['x-disabled'] = Boolean(payload.isDisabled ?? example['x-disabled'])
+ }
+ 
+ /**
+@@ -648,8 +649,11 @@ export const deleteOperationParameter = (
+ 
+   const actualIndex = operation.parameters?.findIndex((it) => getResolvedRef(it) === parameter) as number
+ 
+-  // Remove the parameter from the operation
+-  operation.parameters?.splice(actualIndex, 1)
++  // We cannot call splice on a proxy object, so we unwrap the array and filter it
++  operation.parameters = unpackProxyObject(
++    operation.parameters?.filter((_, i) => i !== actualIndex),
++    { depth: 1 },
++  )
+ }
+ 
+ /**
+@@ -810,14 +814,11 @@ export const addOperationRequestBodyFormRow = (
+   }
+ 
+   const operation = getResolvedRef(document.paths?.[meta.path]?.[meta.method])
+-
+-  // Don't proceed if operation doesn't exist
+   if (!operation) {
+     return
+   }
+ 
+   let requestBody = getResolvedRef(operation.requestBody)
+-
+   if (!requestBody) {
+     operation.requestBody = {
+       content: {},
+@@ -836,7 +837,6 @@ export const addOperationRequestBodyFormRow = (
+   }
+ 
+   const examples = getResolvedRef(requestBody!.content[contentType]!.examples)
+-
+   const example = getResolvedRef(examples[meta.exampleKey])
+ 
+   if (!example || !Array.isArray(example.value)) {
+@@ -845,6 +845,7 @@ export const addOperationRequestBodyFormRow = (
+         {
+           name: payload.key,
+           value: payload.value,
++          isDisabled: false,
+         },
+       ],
+     }
+@@ -855,6 +856,7 @@ export const addOperationRequestBodyFormRow = (
+   example.value.push({
+     name: payload.key ?? '',
+     value: payload.value ?? '',
++    isDisabled: false,
+   })
+ }
+ 
+@@ -909,9 +911,12 @@ export const updateOperationRequestBodyFormRow = (
+     return
+   }
+ 
+-  example.value[index] = {
+-    name: payload.key ?? example.value[index]?.name ?? '',
+-    value: payload.value === null ? undefined : (payload.value ?? example.value[index]?.value ?? ''),
++  // Only set the properties that are present in the payload
++  for (const key of objectKeys(payload)) {
++    if (example.value[index]) {
++      preventPollution(key, 'updateOperationRequestBodyFormRow')
++      example.value[index][key === 'key' ? 'name' : key] = payload[key]
++    }
+   }
+ }
+ 
+@@ -962,7 +967,11 @@ export const deleteOperationRequestBodyFormRow = (
+     return
+   }
+ 
+-  example.value.splice(index, 1)
++  // We cannot call splice on a proxy object, so we unwrap the array and filter it
++  example.value = unpackProxyObject(
++    example.value.filter((_, i) => i !== index),
++    { depth: 1 },
++  )
+ 
+   if (example.value.length === 0) {
+     delete requestBody.content[contentType]!.examples![meta.exampleKey]

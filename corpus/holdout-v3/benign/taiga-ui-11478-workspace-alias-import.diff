@@ -1,0 +1,312 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: taiga-family/taiga-ui (3955 stars, license=Apache-2.0)
+# PR: https://github.com/taiga-family/taiga-ui/pull/11478
+# Title: fix(experimental): `TuiExpand` double content projection causing duplicate child instantiations
+# Agent: Copilot | Merged: false | TriageBucket: ZERO_SUT_IMPORT
+# TriageMatch: projects/experimental/components/accordion/test/fix-verification.spec.ts (9 expects, no local import)
+# Files: prod=1, test=2
+diff --git a/projects/experimental/components/accordion/test/fix-verification.spec.ts b/projects/experimental/components/accordion/test/fix-verification.spec.ts
+new file mode 100644
+index 0000000000000..6997f5607019b
+--- /dev/null
++++ b/projects/experimental/components/accordion/test/fix-verification.spec.ts
+@@ -0,0 +1,124 @@
++import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
++import type {ComponentFixture} from '@angular/core/testing';
++import {fakeAsync, TestBed, tick} from '@angular/core/testing';
++import {TuiItem} from '@taiga-ui/cdk';
++import {TuiExpand} from '@taiga-ui/experimental/components/expand';
++
++@Component({
++    standalone: true,
++    selector: 'test-child',
++    template: 'child-content',
++    changeDetection: ChangeDetectionStrategy.OnPush,
++})
++class TestChild {
++    public static constructorCallCount = 0;
++
++    constructor() {
++        TestChild.constructorCallCount++;
++    }
++}
++
++@Component({
++    standalone: true,
++    selector: 'test-expand-without-tui-item',
++    imports: [TestChild, TuiExpand],
++    template: `
++        <tui-expand [expanded]="expanded()">
++            <test-child />
++            <div>Regular content without tuiItem</div>
++        </tui-expand>
++    `,
++    changeDetection: ChangeDetectionStrategy.OnPush,
++})
++class TestExpandWithoutTuiItem {
++    public expanded = signal<boolean>(false);
++}
++
++@Component({
++    standalone: true,
++    selector: 'test-expand-with-tui-item',
++    imports: [TestChild, TuiExpand, TuiItem],
++    template: `
++        <tui-expand [expanded]="expanded()">
++            <ng-container *tuiItem>
++                <test-child />
++                <div>Content with tuiItem</div>
++            </ng-container>
++        </tui-expand>
++    `,
++    changeDetection: ChangeDetectionStrategy.OnPush,
++})
++class TestExpandWithTuiItem {
++    public expanded = signal<boolean>(false);
++}
++
++describe('TuiExpand fix verification', () => {
++    describe('Without TuiItem (content projection)', () => {
++        let fixture: ComponentFixture<TestExpandWithoutTuiItem>;
++        let component: TestExpandWithoutTuiItem;
++
++        beforeEach(async () => {
++            TestChild.constructorCallCount = 0;
++
++            await TestBed.configureTestingModule({
++                imports: [TestExpandWithoutTuiItem],
++            }).compileComponents();
++
++            fixture = TestBed.createComponent(TestExpandWithoutTuiItem);
++            component = fixture.componentInstance;
++        });
++
++        it('should use content projection and render immediately', fakeAsync(() => {
++            fixture.detectChanges();
++            tick();
++
++            expect(TestChild.constructorCallCount).toBe(1);
++            expect(fixture.nativeElement.innerHTML).toContain('child-content');
++            expect(fixture.nativeElement.innerHTML).toContain(
++                'Regular content without tuiItem',
++            );
++
++            component.expanded.set(true);
++            fixture.detectChanges();
++            tick();
++
++            expect(TestChild.constructorCallCount).toBe(1);
++        }));
++    });
++
++    describe('With TuiItem (template outlet)', () => {
++        let fixture: ComponentFixture<TestExpandWithTuiItem>;
++        let component: TestExpandWithTuiItem;
++
++        beforeEach(async () => {
++            TestChild.constructorCallCount = 0;
++
++            await TestBed.configureTestingModule({
++                imports: [TestExpandWithTuiItem],
++            }).compileComponents();
++
++            fixture = TestBed.createComponent(TestExpandWithTuiItem);
++            component = fixture.componentInstance;
++        });
++
++        it('should use template outlet and render lazily', fakeAsync(() => {
++            fixture.detectChanges();
++            tick();
++
++            const initialEl = fixture.nativeElement;
++
++            expect(TestChild.constructorCallCount).toBe(0);
++            expect(initialEl.innerHTML).not.toContain('child-content');
++
++            component.expanded.set(true);
++            fixture.detectChanges();
++            tick();
++
++            const expandedEl = fixture.nativeElement;
++
++            expect(TestChild.constructorCallCount).toBe(1);
++            expect(expandedEl.innerHTML).toContain('child-content');
++            expect(expandedEl.innerHTML).toContain('Content with tuiItem');
++        }));
++    });
++});
+diff --git a/projects/experimental/components/accordion/test/tui-expand-double-projection-fix.spec.ts b/projects/experimental/components/accordion/test/tui-expand-double-projection-fix.spec.ts
+new file mode 100644
+index 0000000000000..43b0035dc7985
+--- /dev/null
++++ b/projects/experimental/components/accordion/test/tui-expand-double-projection-fix.spec.ts
+@@ -0,0 +1,146 @@
++import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
++import type {ComponentFixture} from '@angular/core/testing';
++import {fakeAsync, TestBed, tick} from '@angular/core/testing';
++import {TuiItem} from '@taiga-ui/cdk';
++import {
++    TuiAccordion,
++    TuiAccordionDirective,
++} from '@taiga-ui/experimental/components/accordion';
++import {TuiExpand} from '@taiga-ui/experimental/components/expand';
++
++@Component({
++    standalone: true,
++    selector: 'test-child',
++    template: 'child-content',
++    changeDetection: ChangeDetectionStrategy.OnPush,
++})
++class TestChild {
++    public static constructorCallCount = 0;
++
++    constructor() {
++        TestChild.constructorCallCount++;
++    }
++}
++
++@Component({
++    standalone: true,
++    selector: 'test-accordion-with-tui-item',
++    imports: [TestChild, TuiAccordion, TuiAccordionDirective, TuiExpand, TuiItem],
++    template: `
++        <tui-accordion size="s">
++            <button [(tuiAccordion)]="accordionOpen">press</button>
++            <tui-expand>
++                <ng-container *tuiItem>
++                    <test-child />
++                </ng-container>
++            </tui-expand>
++        </tui-accordion>
++    `,
++    changeDetection: ChangeDetectionStrategy.OnPush,
++})
++class TestAccordionWithTuiItem {
++    public accordionOpen = signal<boolean>(false);
++}
++
++@Component({
++    standalone: true,
++    selector: 'test-expand-scenarios',
++    imports: [TestChild, TuiExpand, TuiItem],
++    template: `
++        <tui-expand [expanded]="expandedWithTuiItem()">
++            <ng-container *tuiItem>
++                <test-child />
++                <div>TuiItem content</div>
++            </ng-container>
++        </tui-expand>
++
++        <tui-expand [expanded]="expandedWithoutTuiItem()">
++            <test-child />
++            <div>Regular content</div>
++        </tui-expand>
++    `,
++    changeDetection: ChangeDetectionStrategy.OnPush,
++})
++class TestExpandScenarios {
++    public expandedWithTuiItem = signal<boolean>(false);
++    public expandedWithoutTuiItem = signal<boolean>(false);
++}
++
++describe('TuiExpand double projection fix', () => {
++    beforeEach(() => {
++        TestChild.constructorCallCount = 0;
++    });
++
++    describe('Accordion with TuiItem (issue reproduction)', () => {
++        let fixture: ComponentFixture<TestAccordionWithTuiItem>;
++        let component: TestAccordionWithTuiItem;
++
++        beforeEach(async () => {
++            await TestBed.configureTestingModule({
++                imports: [TestAccordionWithTuiItem],
++            }).compileComponents();
++
++            fixture = TestBed.createComponent(TestAccordionWithTuiItem);
++            component = fixture.componentInstance;
++        });
++
++        it('should create child component only once when accordion opens (issue #11477 fix)', fakeAsync(() => {
++            fixture.detectChanges();
++            tick();
++
++            const initialCount = TestChild.constructorCallCount;
++
++            component.accordionOpen.set(true);
++            fixture.detectChanges();
++            tick();
++
++            expect(TestChild.constructorCallCount).toBeLessThanOrEqual(initialCount + 1);
++            const afterOpenCount = TestChild.constructorCallCount;
++
++            component.accordionOpen.set(false);
++            fixture.detectChanges();
++            tick();
++
++            component.accordionOpen.set(true);
++            fixture.detectChanges();
++            tick();
++
++            expect(TestChild.constructorCallCount).toBeLessThanOrEqual(
++                afterOpenCount + 1,
++            );
++        }));
++    });
++
++    describe('TuiExpand behavior verification', () => {
++        let fixture: ComponentFixture<TestExpandScenarios>;
++        let component: TestExpandScenarios;
++
++        beforeEach(async () => {
++            await TestBed.configureTestingModule({
++                imports: [TestExpandScenarios],
++            }).compileComponents();
++
++            fixture = TestBed.createComponent(TestExpandScenarios);
++            component = fixture.componentInstance;
++        });
++
++        it('should handle both TuiItem and regular content correctly', fakeAsync(() => {
++            fixture.detectChanges();
++            tick();
++
++            expect(TestChild.constructorCallCount).toBe(1);
++
++            component.expandedWithTuiItem.set(true);
++            fixture.detectChanges();
++            tick();
++
++            expect(TestChild.constructorCallCount).toBe(2);
++
++            component.expandedWithoutTuiItem.set(true);
++            fixture.detectChanges();
++            tick();
++
++            expect(TestChild.constructorCallCount).toBe(2);
++        }));
++    });
++});
+diff --git a/projects/experimental/components/expand/expand.component.ts b/projects/experimental/components/expand/expand.component.ts
+index 95947674cd0b9..5c7cc6cdaa1da 100644
+--- a/projects/experimental/components/expand/expand.component.ts
++++ b/projects/experimental/components/expand/expand.component.ts
+@@ -18,11 +18,13 @@ import {tuiInjectElement} from '@taiga-ui/cdk/utils/dom';
+     imports: [NgIf, NgTemplateOutlet],
+     template: `
+         <div class="t-wrapper">
+-            <ng-container
+-                *ngIf="signal() || animating()"
+-                [ngTemplateOutlet]="content || null"
+-            />
+-            <ng-content />
++            <ng-container *ngIf="content">
++                <ng-container
++                    *ngIf="signal() || animating()"
++                    [ngTemplateOutlet]="content"
++                />
++            </ng-container>
++            <ng-content *ngIf="!content" />
+         </div>
+     `,
+     styleUrls: ['./expand.style.less'],

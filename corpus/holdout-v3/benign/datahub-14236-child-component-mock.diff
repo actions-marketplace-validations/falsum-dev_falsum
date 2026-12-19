@@ -1,0 +1,1986 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: datahub-project/datahub (11765 stars, license=Apache-2.0)
+# PR: https://github.com/datahub-project/datahub/pull/14236
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: MOCK_BYPASS
+# TriageMatch: vi.mock('../StructuredReportItemList', () => ({
+# Files: prod=11, test=2
+diff --git a/datahub-web-react/src/app/ingestV2/executions/components/BaseTab.tsx b/datahub-web-react/src/app/ingestV2/executions/components/BaseTab.tsx
+index 849df66cb3b28..31bcf659a1693 100644
+--- a/datahub-web-react/src/app/ingestV2/executions/components/BaseTab.tsx
++++ b/datahub-web-react/src/app/ingestV2/executions/components/BaseTab.tsx
+@@ -1,6 +1,8 @@
+ import { Typography } from 'antd';
+ import styled from 'styled-components';
+ 
++import colors from '@src/alchemy-components/theme/foundations/colors';
++
+ export const SectionBase = styled.div`
+     padding: 16px 30px 0;
+ `;
+@@ -12,3 +14,17 @@ export const SectionHeader = styled(Typography.Title)`
+         margin-bottom: 12px;
+     }
+ `;
++
++export const DetailsContainer = styled.div`
++    margin-top: 12px;
++
++    pre {
++        background-color: ${colors.gray[1500]};
++        border: 1px solid ${colors.gray[1400]};
++        border-radius: 8px;
++        padding: 16px;
++        margin: 0;
++        color: ${colors.gray[1700]};
++        overflow-y: auto;
++    }
++`;
+diff --git a/datahub-web-react/src/app/ingestV2/executions/components/ExecutionDetailsModal.tsx b/datahub-web-react/src/app/ingestV2/executions/components/ExecutionDetailsModal.tsx
+index 8fd90f1490eb2..14a85f2fa96fd 100644
+--- a/datahub-web-react/src/app/ingestV2/executions/components/ExecutionDetailsModal.tsx
++++ b/datahub-web-react/src/app/ingestV2/executions/components/ExecutionDetailsModal.tsx
+@@ -1,7 +1,7 @@
+ import { LoadingOutlined } from '@ant-design/icons';
+ import { Icon, Modal, Pill } from '@components';
+ import { message } from 'antd';
+-import React, { useEffect, useState } from 'react';
++import React, { useEffect, useMemo, useState } from 'react';
+ 
+ import { Tab, Tabs } from '@components/components/Tabs/Tabs';
+ 
+@@ -23,6 +23,7 @@ import { ExecutionRequestResult } from '@types';
+ 
+ const modalBodyStyle = {
+     padding: 0,
++    height: '80vh',
+ };
+ 
+ type Props = {
+@@ -58,35 +59,37 @@ export const ExecutionDetailsModal = ({ urn, open, onClose }: Props) => {
+         const interval = setInterval(() => {
+             if (status === EXECUTION_REQUEST_STATUS_RUNNING) refetch();
+         }, 2000);
+-
+         return () => clearInterval(interval);
+-    });
++    }, [status, refetch]);
+ 
+-    const tabs: Tab[] = [
+-        {
+-            component: (
+-                <SummaryTab
+-                    urn={urn}
+-                    status={status}
+-                    result={result}
+-                    data={data}
+-                    onTabChange={(tab: TabType) => setSelectedTab(tab)}
+-                />
+-            ),
+-            key: TabType.Summary,
+-            name: TabType.Summary,
+-        },
+-        {
+-            component: <LogsTab urn={urn} data={data} />,
+-            key: TabType.Logs,
+-            name: TabType.Logs,
+-        },
+-        {
+-            component: <RecipeTab data={data} />,
+-            key: TabType.Recipe,
+-            name: TabType.Recipe,
+-        },
+-    ];
++    const tabs: Tab[] = useMemo(
++        () => [
++            {
++                component: (
++                    <SummaryTab
++                        urn={urn}
++                        status={status}
++                        result={result}
++                        data={data}
++                        onTabChange={(tab: TabType) => setSelectedTab(tab)}
++                    />
++                ),
++                key: TabType.Summary,
++                name: TabType.Summary,
++            },
++            {
++                component: <LogsTab urn={urn} data={data} />,
++                key: TabType.Logs,
++                name: TabType.Logs,
++            },
++            {
++                component: <RecipeTab urn={urn} data={data} />,
++                key: TabType.Recipe,
++                name: TabType.Recipe,
++            },
++        ],
++        [data, urn, result, status],
++    );
+ 
+     return (
+         <Modal
+@@ -96,7 +99,7 @@ export const ExecutionDetailsModal = ({ urn, open, onClose }: Props) => {
+             titlePill={titlePill}
+             open={open}
+             onCancel={onClose}
+-            buttons={[{ text: 'Close', variant: 'outline', onClick: onClose }]}
++            buttons={[]}
+         >
+             {!data && loading && <Message type="loading" content="Loading execution run details..." />}
+             {error && message.error('Failed to load execution run details :(')}
+diff --git a/datahub-web-react/src/app/ingestV2/executions/components/LogsTab.tsx b/datahub-web-react/src/app/ingestV2/executions/components/LogsTab.tsx
+index 009f42840433a..cd4e7982b9f7d 100644
+--- a/datahub-web-react/src/app/ingestV2/executions/components/LogsTab.tsx
++++ b/datahub-web-react/src/app/ingestV2/executions/components/LogsTab.tsx
+@@ -1,10 +1,10 @@
+ import { DownloadOutlined } from '@ant-design/icons';
+-import { Button, Typography } from 'antd';
+ import React from 'react';
+ import styled from 'styled-components';
+ 
+-import { SectionHeader } from '@app/ingestV2/executions/components/BaseTab';
++import { DetailsContainer, SectionHeader } from '@app/ingestV2/executions/components/BaseTab';
+ import { downloadFile } from '@app/search/utils/csvUtils';
++import { Button, Text, Tooltip } from '@src/alchemy-components';
+ 
+ import { GetIngestionExecutionRequestQuery } from '@graphql/ingestion.generated';
+ 
+@@ -14,7 +14,7 @@ const SectionSubHeader = styled.div`
+     align-items: center;
+ `;
+ 
+-const SubHeaderParagraph = styled(Typography.Paragraph)`
++const SubHeaderParagraph = styled(Text)`
+     margin-bottom: 0px;
+ `;
+ 
+@@ -35,15 +35,20 @@ export const LogsTab = ({ urn, data }: { urn: string; data: GetIngestionExecutio
+         <LogsSection>
+             <SectionHeader level={5}>Logs</SectionHeader>
+             <SectionSubHeader>
+-                <SubHeaderParagraph type="secondary">View logs that were collected during the sync.</SubHeaderParagraph>
+-                <Button type="text" onClick={downloadLogs}>
+-                    <DownloadOutlined />
+-                    Download
+-                </Button>
++                <SubHeaderParagraph color="gray" colorLevel={600}>
++                    View logs that were collected during the sync.
++                </SubHeaderParagraph>
++                <Tooltip title="Download Logs">
++                    <Button variant="text" onClick={downloadLogs}>
++                        <DownloadOutlined />
++                    </Button>
++                </Tooltip>
+             </SectionSubHeader>
+-            <Typography.Paragraph ellipsis>
+-                <pre>{output}</pre>
+-            </Typography.Paragraph>
++            <DetailsContainer>
++                <Text size="sm">
++                    <pre>{output}</pre>
++                </Text>
++            </DetailsContainer>
+         </LogsSection>
+     );
+ };
+diff --git a/datahub-web-react/src/app/ingestV2/executions/components/RecipeTab.tsx b/datahub-web-react/src/app/ingestV2/executions/components/RecipeTab.tsx
+index e5b44f04105c8..2878a108e50c4 100644
+--- a/datahub-web-react/src/app/ingestV2/executions/components/RecipeTab.tsx
++++ b/datahub-web-react/src/app/ingestV2/executions/components/RecipeTab.tsx
+@@ -1,9 +1,11 @@
+-import { Typography } from 'antd';
++import { DownloadOutlined } from '@ant-design/icons';
+ import React from 'react';
+ import styled from 'styled-components';
+ import YAML from 'yamljs';
+ 
+-import { SectionBase, SectionHeader } from '@app/ingestV2/executions/components/BaseTab';
++import { DetailsContainer, SectionBase, SectionHeader } from '@app/ingestV2/executions/components/BaseTab';
++import { downloadFile } from '@app/search/utils/csvUtils';
++import { Button, Text, Tooltip } from '@src/alchemy-components';
+ import colors from '@src/alchemy-components/theme/foundations/colors';
+ 
+ import { GetIngestionExecutionRequestQuery } from '@graphql/ingestion.generated';
+@@ -14,7 +16,7 @@ const SectionSubHeader = styled.div`
+     align-items: center;
+ `;
+ 
+-const SubHeaderParagraph = styled(Typography.Paragraph)`
++const SubHeaderParagraph = styled(Text)`
+     margin-bottom: 0px;
+ `;
+ 
+@@ -22,7 +24,7 @@ const RecipeSection = styled(SectionBase)`
+     border-top: 1px solid ${colors.gray[1400]};
+ `;
+ 
+-export const RecipeTab = ({ data }: { data: GetIngestionExecutionRequestQuery | undefined }) => {
++export const RecipeTab = ({ urn, data }: { urn: string; data: GetIngestionExecutionRequestQuery | undefined }) => {
+     const recipeJson = data?.executionRequest?.input?.arguments?.find((arg) => arg.key === 'recipe')?.value;
+     let recipeYaml: string;
+     try {
+@@ -31,17 +33,28 @@ export const RecipeTab = ({ data }: { data: GetIngestionExecutionRequestQuery |
+         recipeYaml = '';
+     }
+ 
++    const downloadRecipe = () => {
++        downloadFile(recipeYaml, `recipe-${urn}.yaml`);
++    };
++
+     return (
+         <RecipeSection>
+             <SectionHeader level={5}>Recipe</SectionHeader>
+             <SectionSubHeader>
+-                <SubHeaderParagraph type="secondary">
++                <SubHeaderParagraph color="gray" colorLevel={600}>
+                     The configurations used for this sync with the data source.
+                 </SubHeaderParagraph>
++                <Tooltip title="Download Recipe">
++                    <Button variant="text" onClick={downloadRecipe}>
++                        <DownloadOutlined />
++                    </Button>
++                </Tooltip>
+             </SectionSubHeader>
+-            <Typography.Paragraph ellipsis>
+-                <pre>{recipeYaml || 'No recipe found.'}</pre>
+-            </Typography.Paragraph>
++            <DetailsContainer>
++                <Text size="sm">
++                    <pre>{recipeYaml || 'No recipe found.'}</pre>
++                </Text>
++            </DetailsContainer>
+         </RecipeSection>
+     );
+ };
+diff --git a/datahub-web-react/src/app/ingestV2/executions/components/SummaryTab.tsx b/datahub-web-react/src/app/ingestV2/executions/components/SummaryTab.tsx
+index b3929a799c259..3405d93119e05 100644
+--- a/datahub-web-react/src/app/ingestV2/executions/components/SummaryTab.tsx
++++ b/datahub-web-react/src/app/ingestV2/executions/components/SummaryTab.tsx
+@@ -1,10 +1,10 @@
+ import { DownloadOutlined } from '@ant-design/icons';
+-import { Button, Typography } from 'antd';
+-import React, { useState } from 'react';
++import { Typography } from 'antd';
++import React from 'react';
+ import styled from 'styled-components';
+ import YAML from 'yamljs';
+ 
+-import { SectionBase, SectionHeader } from '@app/ingestV2/executions/components/BaseTab';
++import { DetailsContainer, SectionBase, SectionHeader } from '@app/ingestV2/executions/components/BaseTab';
+ import { StructuredReport, hasSomethingToShow } from '@app/ingestV2/executions/components/reporting/StructuredReport';
+ import { EXECUTION_REQUEST_STATUS_SUCCESS } from '@app/ingestV2/executions/constants';
+ import { TabType } from '@app/ingestV2/executions/types';
+@@ -12,7 +12,7 @@ import { getExecutionRequestSummaryText } from '@app/ingestV2/executions/utils';
+ import IngestedAssets from '@app/ingestV2/source/IngestedAssets';
+ import { getStructuredReport } from '@app/ingestV2/source/utils';
+ import { downloadFile } from '@app/search/utils/csvUtils';
+-import colors from '@src/alchemy-components/theme/foundations/colors';
++import { Button, Text, Tooltip } from '@src/alchemy-components';
+ 
+ import { GetIngestionExecutionRequestQuery } from '@graphql/ingestion.generated';
+ import { ExecutionRequestResult } from '@types';
+@@ -35,42 +35,22 @@ const ButtonGroup = styled.div`
+     align-items: center;
+ `;
+ 
+-const SubHeaderParagraph = styled(Typography.Paragraph)`
++const SubHeaderParagraph = styled(Text)`
+     margin-bottom: 0px;
+ `;
+ 
+ const StatusSection = styled.div`
+-    border-bottom: 1px solid ${colors.gray[1400]};
+     padding: 16px;
+     padding-left: 30px;
+     padding-right: 30px;
+ `;
+ 
+-const IngestedAssetsSection = styled.div<{ isFirstSection?: boolean }>`
+-    border-bottom: 1px solid ${colors.gray[1400]};
+-    ${({ isFirstSection }) => !isFirstSection && `border-top: 1px solid ${colors.gray[1400]};`}
++const IngestedAssetsSection = styled.div`
+     padding: 16px;
+     padding-left: 30px;
+     padding-right: 30px;
+ `;
+ 
+-const ShowMoreButton = styled(Button)`
+-    padding: 0px;
+-`;
+-
+-const DetailsContainer = styled.div`
+-    margin-top: 12px;
+-
+-    pre {
+-        background-color: ${colors.gray[1500]};
+-        border: 1px solid ${colors.gray[1400]};
+-        border-radius: 8px;
+-        padding: 16px;
+-        margin: 0;
+-        color: ${colors.gray[1700]};
+-    }
+-`;
+-
+ export const SummaryTab = ({
+     urn,
+     status,
+@@ -84,16 +64,12 @@ export const SummaryTab = ({
+     data: GetIngestionExecutionRequestQuery | undefined;
+     onTabChange: (tab: TabType) => void;
+ }) => {
+-    const [showExpandedLogs] = useState(false);
+-    const [showExpandedRecipe] = useState(false);
+-
+-    const output = data?.executionRequest?.result?.report || 'No output found.';
++    const logs = data?.executionRequest?.result?.report || 'No output found.';
+ 
+     const downloadLogs = () => {
+-        downloadFile(output, `exec-${urn}.log`);
++        downloadFile(logs, `exec-${urn}.log`);
+     };
+ 
+-    const logs = (showExpandedLogs && output) || output?.split('\n')?.slice(0, 14)?.join('\n');
+     const structuredReport = result && getStructuredReport(result);
+     const resultSummaryText =
+         (status && status !== EXECUTION_REQUEST_STATUS_SUCCESS && (
+@@ -101,31 +77,28 @@ export const SummaryTab = ({
+         )) ||
+         undefined;
+     const recipeJson = data?.executionRequest?.input?.arguments?.find((arg) => arg.key === 'recipe')?.value;
+-    let recipeYaml: string;
++    let recipe: string;
+     try {
+-        recipeYaml = recipeJson && YAML.stringify(JSON.parse(recipeJson), 8, 2).trim();
++        recipe = recipeJson && YAML.stringify(JSON.parse(recipeJson), 8, 2).trim();
+     } catch (e) {
+-        recipeYaml = '';
++        recipe = '';
+     }
+-    const recipe = showExpandedRecipe ? recipeYaml : recipeYaml?.split('\n')?.slice(0, 14)?.join('\n');
+-    const areLogsExpandable = output?.split(/\r\n|\r|\n/)?.length > 14;
+-    const isRecipeExpandable = recipeYaml?.split(/\r\n|\r|\n/)?.length > 14;
+ 
+     const downloadRecipe = () => {
+-        downloadFile(recipeYaml, `recipe-${urn}.yaml`);
++        downloadFile(recipe, `recipe-${urn}.yaml`);
+     };
+ 
+     return (
+         <Section>
+             {(resultSummaryText || (structuredReport && hasSomethingToShow(structuredReport))) && (
+                 <StatusSection>
+-                    <SubHeaderParagraph>{resultSummaryText}</SubHeaderParagraph>
+-                    {structuredReport && structuredReport ? <StructuredReport report={structuredReport} /> : null}
++                    {!structuredReport && resultSummaryText && (
++                        <SubHeaderParagraph>{resultSummaryText}</SubHeaderParagraph>
++                    )}
++                    {structuredReport && <StructuredReport report={structuredReport} />}
+                 </StatusSection>
+             )}
+-            <IngestedAssetsSection
+-                isFirstSection={!resultSummaryText && !(structuredReport && hasSomethingToShow(structuredReport))}
+-            >
++            <IngestedAssetsSection>
+                 {data?.executionRequest?.id && (
+                     <IngestedAssets executionResult={result} id={data?.executionRequest?.id} />
+                 )}
+@@ -133,48 +106,48 @@ export const SummaryTab = ({
+             <SectionBase>
+                 <SectionHeader level={5}>Logs</SectionHeader>
+                 <SectionSubHeader>
+-                    <SubHeaderParagraph type="secondary">
++                    <SubHeaderParagraph color="gray" colorLevel={600}>
+                         View logs that were collected during the sync.
+                     </SubHeaderParagraph>
+                     <ButtonGroup>
+-                        {areLogsExpandable && (
+-                            <ShowMoreButton type="text" onClick={() => onTabChange(TabType.Logs)}>
+-                                View More
+-                            </ShowMoreButton>
+-                        )}
+-                        <Button type="text" onClick={downloadLogs}>
+-                            <DownloadOutlined />
++                        <Button variant="text" onClick={() => onTabChange(TabType.Logs)}>
++                            View All
+                         </Button>
++                        <Tooltip title="Download Logs">
++                            <Button variant="text" onClick={downloadLogs}>
++                                <DownloadOutlined />
++                            </Button>
++                        </Tooltip>
+                     </ButtonGroup>
+                 </SectionSubHeader>
+                 <DetailsContainer>
+-                    <Typography.Paragraph ellipsis>
+-                        <pre>{`${logs}${areLogsExpandable ? '...' : ''}`}</pre>
+-                    </Typography.Paragraph>
++                    <Text size="sm">
++                        <pre>{logs}</pre>
++                    </Text>
+                 </DetailsContainer>
+             </SectionBase>
+             {recipe && (
+                 <SectionBase>
+                     <SectionHeader level={5}>Recipe</SectionHeader>
+                     <SectionSubHeader>
+-                        <SubHeaderParagraph type="secondary">
++                        <SubHeaderParagraph color="gray" colorLevel={600}>
+                             The configurations used for this sync with the data source.
+                         </SubHeaderParagraph>
+                         <ButtonGroup>
+-                            {isRecipeExpandable && (
+-                                <ShowMoreButton type="text" onClick={() => onTabChange(TabType.Recipe)}>
+-                                    View More
+-                                </ShowMoreButton>
+-                            )}
+-                            <Button type="text" onClick={downloadRecipe}>
+-                                <DownloadOutlined />
++                            <Button variant="text" onClick={() => onTabChange(TabType.Recipe)}>
++                                View More
+                             </Button>
++                            <Tooltip title="Download Recipe">
++                                <Button variant="text" onClick={downloadRecipe}>
++                                    <DownloadOutlined />
++                                </Button>
++                            </Tooltip>
+                         </ButtonGroup>
+                     </SectionSubHeader>
+                     <DetailsContainer>
+-                        <Typography.Paragraph ellipsis>
+-                            <pre>{`${recipe}${!showExpandedRecipe && isRecipeExpandable ? '...' : ''}`}</pre>
+-                        </Typography.Paragraph>
++                        <Text size="sm">
++                            <pre>{recipe}</pre>
++                        </Text>
+                     </DetailsContainer>
+                 </SectionBase>
+             )}
+diff --git a/datahub-web-react/src/app/ingestV2/executions/components/reporting/StructuredReport.tsx b/datahub-web-react/src/app/ingestV2/executions/components/reporting/StructuredReport.tsx
+index 66f4978512da6..e1846713bc19c 100644
+--- a/datahub-web-react/src/app/ingestV2/executions/components/reporting/StructuredReport.tsx
++++ b/datahub-web-react/src/app/ingestV2/executions/components/reporting/StructuredReport.tsx
+@@ -1,23 +1,59 @@
+-import { CloseCircleOutlined, ExclamationCircleOutlined, InfoCircleOutlined } from '@ant-design/icons';
+-import React from 'react';
++import { Card, Icon, colors } from '@components';
++import React, { useState } from 'react';
+ import styled from 'styled-components';
+ 
+-import { REDESIGN_COLORS } from '@app/entity/shared/constants';
+ import { StructuredReportItemList } from '@app/ingestV2/executions/components/reporting/StructuredReportItemList';
+ import {
+     StructuredReportItemLevel,
++    StructuredReportLogEntry,
+     StructuredReport as StructuredReportType,
+ } from '@app/ingestV2/executions/components/reporting/types';
++import { ShowMoreSection } from '@app/shared/ShowMoreSection';
+ 
+-const Container = styled.div`
++const Container = styled(Card)`
+     display: flex;
+     flex-direction: column;
+     gap: 12px;
+ `;
+ 
+-const ERROR_COLOR = '#F5222D';
+-const WARNING_COLOR = '#FA8C16';
+-const INFO_COLOR = REDESIGN_COLORS.BLUE;
++const TitleContainer = styled.div`
++    display: flex;
++    align-items: center;
++    gap: 8px;
++`;
++
++const StyledPill = styled.div`
++    display: flex;
++    height: 18px;
++    padding: 0 6px;
++    justify-content: center;
++    align-items: center;
++    gap: 4px;
++    border-radius: 200px;
++    background: ${colors.gray[1500]};
++    font-size: 12px;
++    font-weight: 500;
++    color: ${colors.gray[1700]};
++`;
++
++const ChevronButton = styled.div`
++    display: flex;
++    align-items: center;
++    cursor: pointer;
++    gap: 4px;
++`;
++
++const ChevronIcon = styled(Icon)`
++    color: ${colors.gray[1700]};
++    font-size: 12px;
++`;
++
++const ERROR_COLOR = colors.red[0];
++const ERROR_TEXT_COLOR = colors.red[1000];
++const WARNING_COLOR = colors.yellow[0];
++const WARNING_TEXT_COLOR = colors.yellow[1000];
++const INFO_COLOR = colors.gray[1500];
++const INFO_TEXT_COLOR = colors.gray[1700];
+ 
+ interface Props {
+     report: StructuredReportType;
+@@ -30,30 +66,177 @@ export function hasSomethingToShow(report: StructuredReportType): boolean {
+     return warnings.length > 0 || errors.length > 0 || infos.length > 0;
+ }
+ 
+-export function StructuredReport({ report }: Props) {
+-    if (!report.items.length) {
+-        return null;
++export function generateReportTitle(hasErrors: boolean, hasWarnings: boolean, hasInfos: boolean): string {
++    if (hasErrors && hasWarnings && hasInfos) {
++        return 'Errors & Warnings';
++    }
++    if (hasErrors && hasWarnings) {
++        return 'Errors & Warnings';
++    }
++    if (hasErrors && hasInfos) {
++        return 'Errors & Infos';
++    }
++    if (hasWarnings && hasInfos) {
++        return 'Warnings & Infos';
++    }
++    if (hasErrors) {
++        return 'Errors';
++    }
++    if (hasWarnings) {
++        return 'Warnings';
++    }
++    if (hasInfos) {
++        return 'Infos';
+     }
++    return '';
++}
++
++export function generateReportSubtitle(hasErrors: boolean, hasWarnings: boolean, hasInfos: boolean): string {
++    const parts: string[] = [];
++    if (hasErrors) parts.push('errors');
++    if (hasWarnings) parts.push('warnings');
++    if (hasInfos) parts.push('information');
++
++    let subtitle = 'Ingestion ran with ';
++    if (parts.length === 1) {
++        subtitle += parts[0];
++    } else if (parts.length === 2) {
++        subtitle += parts.join(' and ');
++    } else {
++        subtitle += `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}`;
++    }
++    subtitle += '.';
++    return subtitle;
++}
++
++export function distributeVisibleItems(
++    errors: StructuredReportLogEntry[],
++    warnings: StructuredReportLogEntry[],
++    infos: StructuredReportLogEntry[],
++    visibleCount: number,
++) {
++    let remainingCount = visibleCount;
+ 
++    // Priority 1: Errors (show as many as possible up to total errors or remaining count)
++    const visibleErrors = Math.min(errors.length, remainingCount);
++    remainingCount -= visibleErrors;
++
++    // Priority 2: Warnings (show as many as possible up to total warnings or remaining count)
++    const visibleWarnings = Math.min(warnings.length, remainingCount);
++    remainingCount -= visibleWarnings;
++
++    // Priority 3: Infos (show remaining count)
++    const visibleInfos = Math.min(infos.length, remainingCount);
++
++    return {
++        visibleErrors: errors.slice(0, visibleErrors),
++        visibleWarnings: warnings.slice(0, visibleWarnings),
++        visibleInfos: infos.slice(0, visibleInfos),
++        totalVisible: visibleErrors + visibleWarnings + visibleInfos,
++    };
++}
++
++export function StructuredReport({ report }: Props) {
+     const warnings = report.items.filter((item) => item.level === StructuredReportItemLevel.WARN);
+     const errors = report.items.filter((item) => item.level === StructuredReportItemLevel.ERROR);
+     const infos = report.items.filter((item) => item.level === StructuredReportItemLevel.INFO);
++
++    const hasErrors = errors.length > 0;
++    const hasWarnings = warnings.length > 0;
++    const hasInfos = infos.length > 0;
++
++    // Show 0 items by default if only warnings and infos exist, otherwise show 3
++    const defaultVisibleCount = !hasErrors && (hasWarnings || hasInfos) ? 0 : 3;
++    const [visibleCount, setVisibleCount] = useState(defaultVisibleCount);
++    const [isExpanded, setIsExpanded] = useState(false);
++
++    if (!report.items.length) {
++        return null;
++    }
++
++    const title = generateReportTitle(hasErrors, hasWarnings, hasInfos);
++    const subtitle = generateReportSubtitle(hasErrors, hasWarnings, hasInfos);
++    const totalItems = errors.length + warnings.length + infos.length;
++
++    const titleWithPill = (
++        <TitleContainer>
++            {title}
++            <StyledPill>{totalItems}</StyledPill>
++        </TitleContainer>
++    );
++
++    // Determine what items to show based on expand state or visible count
++    const itemsToShow = isExpanded ? totalItems : visibleCount;
++
++    // Distribute items based on priority and items to show
++    const { visibleErrors, visibleWarnings, visibleInfos, totalVisible } = distributeVisibleItems(
++        errors,
++        warnings,
++        infos,
++        itemsToShow,
++    );
++
++    const toggleExpanded = () => {
++        setIsExpanded(!isExpanded);
++        if (!isExpanded) {
++            // When expanding, set visible count to total so "Show more" disappears
++            setVisibleCount(totalItems);
++        } else {
++            // When collapsing, reset to initial page size
++            setVisibleCount(defaultVisibleCount);
++        }
++    };
++
++    // Auto-switch chevron to expanded when "Show more" reaches full expansion
++    const handleSetVisibleCount = (newCount: number) => {
++        setVisibleCount(newCount);
++        if (newCount >= totalItems && !isExpanded) {
++            setIsExpanded(true);
++        }
++    };
++
++    const chevronButton = (
++        <ChevronButton onClick={toggleExpanded}>
++            <ChevronIcon icon={isExpanded ? 'CaretUp' : 'CaretDown'} source="phosphor" size="md" />
++        </ChevronButton>
++    );
++
+     return (
+-        <Container>
+-            {errors.length ? (
+-                <StructuredReportItemList
+-                    items={errors}
+-                    color={ERROR_COLOR}
+-                    icon={CloseCircleOutlined}
+-                    defaultActiveKey="0"
++        <>
++            <Container title={titleWithPill} subTitle={subtitle} button={chevronButton}>
++                {visibleErrors.length ? (
++                    <StructuredReportItemList
++                        items={visibleErrors}
++                        color={ERROR_COLOR}
++                        textColor={ERROR_TEXT_COLOR}
++                        icon="WarningDiamond"
++                    />
++                ) : null}
++                {visibleWarnings.length ? (
++                    <StructuredReportItemList
++                        items={visibleWarnings}
++                        color={WARNING_COLOR}
++                        textColor={WARNING_TEXT_COLOR}
++                        icon="WarningCircle"
++                    />
++                ) : null}
++                {visibleInfos.length ? (
++                    <StructuredReportItemList
++                        items={visibleInfos}
++                        color={INFO_COLOR}
++                        textColor={INFO_TEXT_COLOR}
++                        icon="Info"
++                    />
++                ) : null}
++            </Container>
++            {totalItems > totalVisible && !isExpanded ? (
++                <ShowMoreSection
++                    totalCount={totalItems}
++                    visibleCount={totalVisible}
++                    setVisibleCount={handleSetVisibleCount}
++                    pageSize={3}
+                 />
+             ) : null}
+-            {warnings.length ? (
+-                <StructuredReportItemList items={warnings} color={WARNING_COLOR} icon={ExclamationCircleOutlined} />
+-            ) : null}
+-            {infos.length ? (
+-                <StructuredReportItemList items={infos} color={INFO_COLOR} icon={InfoCircleOutlined} />
+-            ) : null}
+-        </Container>
++        </>
+     );
+ }
+diff --git a/datahub-web-react/src/app/ingestV2/executions/components/reporting/StructuredReportItem.tsx b/datahub-web-react/src/app/ingestV2/executions/components/reporting/StructuredReportItem.tsx
+index afde1cee6ecd9..6208c4f473864 100644
+--- a/datahub-web-react/src/app/ingestV2/executions/components/reporting/StructuredReportItem.tsx
++++ b/datahub-web-react/src/app/ingestV2/executions/components/reporting/StructuredReportItem.tsx
+@@ -1,83 +1,81 @@
+-import { Collapse } from 'antd';
+-import React from 'react';
++import { Card, Icon, Text, colors } from '@components';
++import React, { useState } from 'react';
+ import styled from 'styled-components';
+ 
+-import { ANTD_GRAY } from '@app/entity/shared/constants';
+ import { StructuredReportItemContext } from '@app/ingestV2/executions/components/reporting/StructuredReportItemContext';
+ import { StructuredReportLogEntry } from '@app/ingestV2/executions/components/reporting/types';
+-import { applyOpacity } from '@app/shared/styleUtils';
+ 
+-const StyledCollapse = styled(Collapse)<{ color: string }>`
+-    background-color: ${(props) => applyOpacity(props.color, 8)};
+-    border: 1px solid ${(props) => applyOpacity(props.color, 20)};
+-    display: flex;
+-
+-    && {
+-        .ant-collapse-header {
+-            display: flex;
+-            align-items: center;
+-            overflow: auto;
+-        }
+-
+-        .ant-collapse-item {
+-            border: none;
+-            width: 100%;
+-        }
+-    }
+-`;
+-
+-const Item = styled.div`
+-    display: flex;
+-    align-items: center;
+-    justify-content: start;
+-    gap: 4px;
++const StyledCard = styled(Card)`
++    padding: 8px;
++    width: 100%;
+ `;
+ 
+ const Content = styled.div`
+     border-radius: 8px;
++    margin-top: 8px;
++    background-color: white;
++    padding: 8px;
+ `;
+ 
+-const Text = styled.div`
++const HeaderContainer = styled.div`
+     display: flex;
+-    flex-direction: column;
+-`;
+-
+-const Type = styled.div`
+-    font-weight: bold;
+-    font-size: 14px;
++    align-items: center;
++    cursor: pointer;
++    gap: 8px;
+ `;
+ 
+-const Message = styled.div`
+-    color: ${ANTD_GRAY[8]};
++const ChevronIcon = styled(Icon)`
++    color: ${colors.gray[400]};
++    font-size: 12px;
+ `;
+ 
+ interface Props {
+     item: StructuredReportLogEntry;
+     color: string;
+-    icon?: React.ComponentType<any>;
++    textColor?: string;
++    icon?: string;
+     defaultActiveKey?: string;
+ }
+ 
+-export function StructuredReportItem({ item, color, icon, defaultActiveKey }: Props) {
+-    const Icon = icon;
++export function StructuredReportItem({ item, color, textColor, icon, defaultActiveKey }: Props) {
++    const [isExpanded, setIsExpanded] = useState(defaultActiveKey === '0');
++
++    const toggleExpanded = () => {
++        setIsExpanded(!isExpanded);
++    };
++
+     return (
+-        <StyledCollapse color={color} defaultActiveKey={defaultActiveKey}>
+-            <Collapse.Panel
+-                header={
+-                    <Item>
+-                        {Icon ? <Icon style={{ fontSize: 16, color, marginRight: 12 }} /> : null}
+-                        <Text>
+-                            <Type>{item.title}</Type>
+-                            <Message>{item.message}</Message>
+-                        </Text>
+-                    </Item>
+-                }
+-                key="0"
+-            >
++        <StyledCard
++            style={{ backgroundColor: color }}
++            icon={
++                <HeaderContainer onClick={toggleExpanded}>
++                    {icon && <Icon icon={icon} source="phosphor" style={{ color: textColor }} size="md" />}
++                    <ChevronIcon
++                        icon={isExpanded ? 'CaretUp' : 'CaretDown'}
++                        source="phosphor"
++                        style={{ color: textColor }}
++                        size="md"
++                    />
++                </HeaderContainer>
++            }
++            title={
++                <Text style={{ color: textColor }} weight="semiBold" size="md" lineHeight="normal">
++                    {item.title}
++                </Text>
++            }
++            subTitle={
++                <Text style={{ color: textColor }} size="sm">
++                    {item.message}
++                </Text>
++            }
++            width="100%"
++            isCardClickable={false}
++        >
++            {isExpanded && (
+                 <Content>
+                     <StructuredReportItemContext item={item} />
+                 </Content>
+-            </Collapse.Panel>
+-        </StyledCollapse>
++            )}
++        </StyledCard>
+     );
+ }
+diff --git a/datahub-web-react/src/app/ingestV2/executions/components/reporting/StructuredReportItemList.tsx b/datahub-web-react/src/app/ingestV2/executions/components/reporting/StructuredReportItemList.tsx
+index be97b36f00ac2..894c72568c7b2 100644
+--- a/datahub-web-react/src/app/ingestV2/executions/components/reporting/StructuredReportItemList.tsx
++++ b/datahub-web-react/src/app/ingestV2/executions/components/reporting/StructuredReportItemList.tsx
+@@ -1,9 +1,8 @@
+-import React, { useState } from 'react';
++import React from 'react';
+ import styled from 'styled-components';
+ 
+ import { StructuredReportItem } from '@app/ingestV2/executions/components/reporting/StructuredReportItem';
+ import { StructuredReportLogEntry } from '@app/ingestV2/executions/components/reporting/types';
+-import { ShowMoreSection } from '@app/shared/ShowMoreSection';
+ 
+ const ItemList = styled.div`
+     display: flex;
+@@ -14,37 +13,24 @@ const ItemList = styled.div`
+ interface Props {
+     items: StructuredReportLogEntry[];
+     color: string;
+-    icon?: React.ComponentType<any>;
+-    pageSize?: number;
++    textColor?: string;
++    icon?: string;
+     defaultActiveKey?: string;
+ }
+ 
+-export function StructuredReportItemList({ items, color, icon, pageSize = 3, defaultActiveKey }: Props) {
+-    const [visibleCount, setVisibleCount] = useState(pageSize);
+-    const visibleItems = items.slice(0, visibleCount);
+-    const totalCount = items.length;
+-
++export function StructuredReportItemList({ items, color, textColor, icon, defaultActiveKey }: Props) {
+     return (
+-        <>
+-            <ItemList>
+-                {visibleItems.map((item) => (
+-                    <StructuredReportItem
+-                        item={item}
+-                        color={color}
+-                        icon={icon}
+-                        defaultActiveKey={defaultActiveKey}
+-                        key={`${item.message}-${item.context}`}
+-                    />
+-                ))}
+-            </ItemList>
+-            {totalCount > visibleCount ? (
+-                <ShowMoreSection
+-                    totalCount={totalCount}
+-                    visibleCount={visibleCount}
+-                    setVisibleCount={setVisibleCount}
+-                    pageSize={pageSize}
++        <ItemList>
++            {items.map((item) => (
++                <StructuredReportItem
++                    item={item}
++                    color={color}
++                    textColor={textColor}
++                    icon={icon}
++                    defaultActiveKey={defaultActiveKey}
++                    key={`${item.message}-${item.context}`}
+                 />
+-            ) : null}
+-        </>
++            ))}
++        </ItemList>
+     );
+ }
+diff --git a/datahub-web-react/src/app/ingestV2/executions/components/reporting/__tests__/StructuredReport.test.tsx b/datahub-web-react/src/app/ingestV2/executions/components/reporting/__tests__/StructuredReport.test.tsx
+new file mode 100644
+index 0000000000000..535678537ec5e
+--- /dev/null
++++ b/datahub-web-react/src/app/ingestV2/executions/components/reporting/__tests__/StructuredReport.test.tsx
+@@ -0,0 +1,415 @@
++import { render, screen } from '@testing-library/react';
++import userEvent from '@testing-library/user-event';
++import React from 'react';
++import { vi } from 'vitest';
++
++import {
++    StructuredReport,
++    distributeVisibleItems,
++    generateReportSubtitle,
++    generateReportTitle,
++    hasSomethingToShow,
++} from '@app/ingestV2/executions/components/reporting/StructuredReport';
++import {
++    StructuredReportItemLevel,
++    StructuredReportLogEntry,
++} from '@app/ingestV2/executions/components/reporting/types';
++
++// Mock the ShowMoreSection component
++vi.mock('@app/shared/ShowMoreSection', () => ({
++    ShowMoreSection: ({ totalCount, visibleCount, setVisibleCount }: any) => (
++        <button type="button" onClick={() => setVisibleCount(visibleCount + 3)} data-testid="show-more-button">
++            Show {totalCount - visibleCount} more
++        </button>
++    ),
++}));
++
++// Mock the StructuredReportItemList component
++vi.mock('../StructuredReportItemList', () => ({
++    StructuredReportItemList: ({ items, color, textColor, icon }: any) => (
++        <div data-testid={`item-list-${icon}`} data-color={color} data-text-color={textColor}>
++            {items.map((item: any, _index: number) => (
++                <div key={`item-${item.title}-${item.message}`} data-testid="report-item">
++                    {item.title}: {item.message}
++                </div>
++            ))}
++        </div>
++    ),
++}));
++
++// Mock the components module
++vi.mock('@components', () => ({
++    Card: ({ title, subTitle, button, children }: any) => (
++        <div data-testid="mock-card">
++            <div data-testid="card-title">{title}</div>
++            <div data-testid="card-subtitle">{subTitle}</div>
++            {button && <div data-testid="card-button">{button}</div>}
++            <div data-testid="card-content">{children}</div>
++        </div>
++    ),
++    colors: {
++        red: { 0: '#FBF3EF', 1000: '#C4360B' },
++        yellow: { 0: '#FFFAEB', 1000: '#C77100' },
++        gray: { 1500: '#F9FAFC', 1700: '#5F6685' },
++    },
++    Icon: ({ icon, ...props }: any) => (
++        <span data-testid={`icon-${icon}`} data-icon={icon} {...props}>
++            {icon}
++        </span>
++    ),
++}));
++
++const createMockItem = (
++    level: StructuredReportItemLevel,
++    title: string,
++    message: string,
++): StructuredReportLogEntry => ({
++    level,
++    title,
++    message,
++    context: [],
++});
++
++describe('StructuredReport Utility Functions', () => {
++    describe('generateReportTitle', () => {
++        it('should return "Errors & Warnings" when all three types are present', () => {
++            expect(generateReportTitle(true, true, true)).toBe('Errors & Warnings');
++        });
++
++        it('should return "Errors & Warnings" when errors and warnings are present', () => {
++            expect(generateReportTitle(true, true, false)).toBe('Errors & Warnings');
++        });
++
++        it('should return "Errors & Infos" when errors and infos are present', () => {
++            expect(generateReportTitle(true, false, true)).toBe('Errors & Infos');
++        });
++
++        it('should return "Warnings & Infos" when warnings and infos are present', () => {
++            expect(generateReportTitle(false, true, true)).toBe('Warnings & Infos');
++        });
++
++        it('should return single type names', () => {
++            expect(generateReportTitle(true, false, false)).toBe('Errors');
++            expect(generateReportTitle(false, true, false)).toBe('Warnings');
++            expect(generateReportTitle(false, false, true)).toBe('Infos');
++        });
++
++        it('should return empty string when nothing is present', () => {
++            expect(generateReportTitle(false, false, false)).toBe('');
++        });
++    });
++
++    describe('generateReportSubtitle', () => {
++        it('should generate subtitle for single type', () => {
++            expect(generateReportSubtitle(true, false, false)).toBe('Ingestion ran with errors.');
++            expect(generateReportSubtitle(false, true, false)).toBe('Ingestion ran with warnings.');
++            expect(generateReportSubtitle(false, false, true)).toBe('Ingestion ran with information.');
++        });
++
++        it('should generate subtitle for two types', () => {
++            expect(generateReportSubtitle(true, true, false)).toBe('Ingestion ran with errors and warnings.');
++            expect(generateReportSubtitle(true, false, true)).toBe('Ingestion ran with errors and information.');
++            expect(generateReportSubtitle(false, true, true)).toBe('Ingestion ran with warnings and information.');
++        });
++
++        it('should generate subtitle for all three types', () => {
++            expect(generateReportSubtitle(true, true, true)).toBe(
++                'Ingestion ran with errors, warnings, and information.',
++            );
++        });
++    });
++
++    describe('distributeVisibleItems', () => {
++        const errors = [
++            createMockItem(StructuredReportItemLevel.ERROR, 'Error 1', 'First error'),
++            createMockItem(StructuredReportItemLevel.ERROR, 'Error 2', 'Second error'),
++        ];
++        const warnings = [
++            createMockItem(StructuredReportItemLevel.WARN, 'Warning 1', 'First warning'),
++            createMockItem(StructuredReportItemLevel.WARN, 'Warning 2', 'Second warning'),
++        ];
++        const infos = [createMockItem(StructuredReportItemLevel.INFO, 'Info 1', 'First info')];
++
++        it('should prioritize errors first', () => {
++            const result = distributeVisibleItems(errors, warnings, infos, 2);
++            expect(result.visibleErrors).toHaveLength(2);
++            expect(result.visibleWarnings).toHaveLength(0);
++            expect(result.visibleInfos).toHaveLength(0);
++            expect(result.totalVisible).toBe(2);
++        });
++
++        it('should show warnings after errors are exhausted', () => {
++            const result = distributeVisibleItems(errors, warnings, infos, 4);
++            expect(result.visibleErrors).toHaveLength(2);
++            expect(result.visibleWarnings).toHaveLength(2);
++            expect(result.visibleInfos).toHaveLength(0);
++            expect(result.totalVisible).toBe(4);
++        });
++
++        it('should show infos after errors and warnings are exhausted', () => {
++            const result = distributeVisibleItems(errors, warnings, infos, 5);
++            expect(result.visibleErrors).toHaveLength(2);
++            expect(result.visibleWarnings).toHaveLength(2);
++            expect(result.visibleInfos).toHaveLength(1);
++            expect(result.totalVisible).toBe(5);
++        });
++
++        it('should handle visibleCount larger than total items', () => {
++            const result = distributeVisibleItems(errors, warnings, infos, 10);
++            expect(result.visibleErrors).toHaveLength(2);
++            expect(result.visibleWarnings).toHaveLength(2);
++            expect(result.visibleInfos).toHaveLength(1);
++            expect(result.totalVisible).toBe(5);
++        });
++
++        it('should handle empty arrays', () => {
++            const result = distributeVisibleItems([], [], [], 3);
++            expect(result.visibleErrors).toHaveLength(0);
++            expect(result.visibleWarnings).toHaveLength(0);
++            expect(result.visibleInfos).toHaveLength(0);
++            expect(result.totalVisible).toBe(0);
++        });
++    });
++
++    describe('hasSomethingToShow', () => {
++        it('should return true when there are items to show', () => {
++            const report = {
++                items: [createMockItem(StructuredReportItemLevel.ERROR, 'Error', 'Test error')],
++                infoCount: 0,
++                errorCount: 1,
++                warnCount: 0,
++            };
++            expect(hasSomethingToShow(report)).toBe(true);
++        });
++
++        it('should return false when there are no items', () => {
++            const report = {
++                items: [],
++                infoCount: 0,
++                errorCount: 0,
++                warnCount: 0,
++            };
++            expect(hasSomethingToShow(report)).toBe(false);
++        });
++    });
++});
++
++describe('StructuredReport Component', () => {
++    const mockReport = {
++        items: [
++            createMockItem(StructuredReportItemLevel.ERROR, 'Error 1', 'First error'),
++            createMockItem(StructuredReportItemLevel.ERROR, 'Error 2', 'Second error'),
++            createMockItem(StructuredReportItemLevel.WARN, 'Warning 1', 'First warning'),
++            createMockItem(StructuredReportItemLevel.WARN, 'Warning 2', 'Second warning'),
++            createMockItem(StructuredReportItemLevel.INFO, 'Info 1', 'First info'),
++        ],
++        infoCount: 1,
++        errorCount: 2,
++        warnCount: 2,
++    };
++
++    it('should render nothing when report has no items', () => {
++        const { container } = render(
++            <StructuredReport
++                report={{
++                    items: [],
++                    infoCount: 0,
++                    errorCount: 0,
++                    warnCount: 0,
++                }}
++            />,
++        );
++        expect(container.firstChild).toBeNull();
++    });
++
++    it('should render title with pill showing total count', () => {
++        render(<StructuredReport report={mockReport} />);
++        expect(screen.getByText('Errors & Warnings')).toBeInTheDocument();
++        expect(screen.getByText('5')).toBeInTheDocument();
++    });
++
++    it('should render subtitle describing the issues', () => {
++        render(<StructuredReport report={mockReport} />);
++        expect(screen.getByText('Ingestion ran with errors, warnings, and information.')).toBeInTheDocument();
++    });
++
++    it('should initially show only first 3 items (errors prioritized)', () => {
++        render(<StructuredReport report={mockReport} />);
++
++        // Should show error list with 2 items
++        const errorList = screen.getByTestId('item-list-WarningDiamond');
++        expect(errorList).toBeInTheDocument();
++        expect(errorList.children).toHaveLength(2);
++
++        // Should show warning list with 1 item (remaining from initial 3)
++        const warningList = screen.getByTestId('item-list-WarningCircle');
++        expect(warningList).toBeInTheDocument();
++        expect(warningList.children).toHaveLength(1);
++
++        // Should not show info list initially
++        expect(screen.queryByTestId('item-list-Info')).not.toBeInTheDocument();
++    });
++
++    it('should show 0 items by default when only warnings and infos exist', () => {
++        const warningsAndInfosReport = {
++            items: [
++                createMockItem(StructuredReportItemLevel.WARN, 'Warning 1', 'First warning'),
++                createMockItem(StructuredReportItemLevel.WARN, 'Warning 2', 'Second warning'),
++                createMockItem(StructuredReportItemLevel.INFO, 'Info 1', 'First info'),
++            ],
++            infoCount: 1,
++            errorCount: 0,
++            warnCount: 2,
++        };
++
++        render(<StructuredReport report={warningsAndInfosReport} />);
++
++        // Should not show any item lists initially
++        expect(screen.queryByTestId('item-list-WarningDiamond')).not.toBeInTheDocument();
++        expect(screen.queryByTestId('item-list-WarningCircle')).not.toBeInTheDocument();
++        expect(screen.queryByTestId('item-list-Info')).not.toBeInTheDocument();
++
++        // Should show "Show 3 more" button
++        expect(screen.getByTestId('show-more-button')).toBeInTheDocument();
++        expect(screen.getByText('Show 3 more')).toBeInTheDocument();
++    });
++
++    it('should show 0 items by default when only warnings exist', () => {
++        const warningsOnlyReport = {
++            items: [
++                createMockItem(StructuredReportItemLevel.WARN, 'Warning 1', 'First warning'),
++                createMockItem(StructuredReportItemLevel.WARN, 'Warning 2', 'Second warning'),
++            ],
++            infoCount: 0,
++            errorCount: 0,
++            warnCount: 2,
++        };
++
++        render(<StructuredReport report={warningsOnlyReport} />);
++
++        // Should not show any item lists initially
++        expect(screen.queryByTestId('item-list-WarningDiamond')).not.toBeInTheDocument();
++        expect(screen.queryByTestId('item-list-WarningCircle')).not.toBeInTheDocument();
++        expect(screen.queryByTestId('item-list-Info')).not.toBeInTheDocument();
++
++        // Should show "Show 2 more" button
++        expect(screen.getByTestId('show-more-button')).toBeInTheDocument();
++        expect(screen.getByText('Show 2 more')).toBeInTheDocument();
++    });
++
++    it('should show 0 items by default when only infos exist', () => {
++        const infosOnlyReport = {
++            items: [
++                createMockItem(StructuredReportItemLevel.INFO, 'Info 1', 'First info'),
++                createMockItem(StructuredReportItemLevel.INFO, 'Info 2', 'Second info'),
++            ],
++            infoCount: 2,
++            errorCount: 0,
++            warnCount: 0,
++        };
++
++        render(<StructuredReport report={infosOnlyReport} />);
++
++        // Should not show any item lists initially
++        expect(screen.queryByTestId('item-list-WarningDiamond')).not.toBeInTheDocument();
++        expect(screen.queryByTestId('item-list-WarningCircle')).not.toBeInTheDocument();
++        expect(screen.queryByTestId('item-list-Info')).not.toBeInTheDocument();
++
++        // Should show "Show 2 more" button
++        expect(screen.getByTestId('show-more-button')).toBeInTheDocument();
++        expect(screen.getByText('Show 2 more')).toBeInTheDocument();
++    });
++
++    it('should show "Show X more" button when there are more items', () => {
++        render(<StructuredReport report={mockReport} />);
++        expect(screen.getByTestId('show-more-button')).toBeInTheDocument();
++        expect(screen.getByText('Show 2 more')).toBeInTheDocument();
++    });
++
++    it('should expand to show more items when "Show more" is clicked', async () => {
++        const user = userEvent.setup();
++        render(<StructuredReport report={mockReport} />);
++
++        const showMoreButton = screen.getByTestId('show-more-button');
++        await user.click(showMoreButton);
++
++        // Should now show all items
++        expect(screen.getByTestId('item-list-WarningDiamond').children).toHaveLength(2);
++        expect(screen.getByTestId('item-list-WarningCircle').children).toHaveLength(2);
++        expect(screen.getByTestId('item-list-Info')).toBeInTheDocument();
++        expect(screen.getByTestId('item-list-Info').children).toHaveLength(1);
++
++        // Show more button should be gone
++        expect(screen.queryByTestId('show-more-button')).not.toBeInTheDocument();
++    });
++
++    it('should use correct colors for each item type', () => {
++        render(<StructuredReport report={mockReport} />);
++
++        const errorList = screen.getByTestId('item-list-WarningDiamond');
++        expect(errorList).toHaveAttribute('data-color', '#FBF3EF'); // ERROR_COLOR
++        expect(errorList).toHaveAttribute('data-text-color', '#C4360B'); // ERROR_TEXT_COLOR
++
++        const warningList = screen.getByTestId('item-list-WarningCircle');
++        expect(warningList).toHaveAttribute('data-color', '#FFFAEB'); // WARNING_COLOR
++        expect(warningList).toHaveAttribute('data-text-color', '#C77100'); // WARNING_TEXT_COLOR
++    });
++
++    describe('Chevron Expand/Collapse Functionality', () => {
++        it('should render chevron button with correct initial state', () => {
++            render(<StructuredReport report={mockReport} />);
++
++            // Should have chevron down (collapsed) initially
++            const cardButton = screen.getByTestId('card-button');
++            expect(cardButton).toBeInTheDocument();
++
++            // Check for caret down icon (collapsed state)
++            const caretIcon = screen.getByTestId('icon-CaretDown');
++            expect(caretIcon).toBeInTheDocument();
++        });
++
++        it('should auto-switch chevron to expanded when "Show more" reaches full expansion', async () => {
++            const user = userEvent.setup();
++            render(<StructuredReport report={mockReport} />);
++
++            // Initially chevron should be down (collapsed)
++            expect(screen.getByTestId('icon-CaretDown')).toBeInTheDocument();
++
++            // Click "Show more" to reach full expansion
++            const showMoreButton = screen.getByTestId('show-more-button');
++            await user.click(showMoreButton);
++
++            // Chevron should auto-switch to expanded (up)
++            expect(screen.getByTestId('icon-CaretUp')).toBeInTheDocument();
++
++            // Show more button should be gone
++            expect(screen.queryByTestId('show-more-button')).not.toBeInTheDocument();
++
++            // All items should be visible
++            expect(screen.getByTestId('item-list-WarningDiamond').children).toHaveLength(2);
++            expect(screen.getByTestId('item-list-WarningCircle').children).toHaveLength(2);
++            expect(screen.getByTestId('item-list-Info')).toBeInTheDocument();
++        });
++
++        it('should maintain pill count as total regardless of expansion state', async () => {
++            const user = userEvent.setup();
++            render(<StructuredReport report={mockReport} />);
++
++            // Pill should always show total (5)
++            expect(screen.getByText('5')).toBeInTheDocument();
++
++            // Expand via chevron
++            const cardButton = screen.getByTestId('card-button');
++            await user.click(cardButton);
++
++            // Pill should still show total
++            expect(screen.getByText('5')).toBeInTheDocument();
++
++            // Collapse again
++            await user.click(cardButton);
++
++            // Pill should still show total
++            expect(screen.getByText('5')).toBeInTheDocument();
++        });
++    });
++});
+diff --git a/datahub-web-react/src/app/ingestV2/source/IngestedAssets.tsx b/datahub-web-react/src/app/ingestV2/source/IngestedAssets.tsx
+index 65b56947ac523..95c4542be1535 100644
+--- a/datahub-web-react/src/app/ingestV2/source/IngestedAssets.tsx
++++ b/datahub-web-react/src/app/ingestV2/source/IngestedAssets.tsx
+@@ -1,11 +1,10 @@
+-import { Button } from 'antd';
+ import React, { useMemo, useState } from 'react';
+ import styled from 'styled-components';
+ 
+ import { EmbeddedListSearchModal } from '@app/entity/shared/components/styled/search/EmbeddedListSearchModal';
+ import {
+     extractEntityTypeCountsFromFacets,
+-    getEntitiesIngestedByType,
++    getEntitiesIngestedByTypeOrSubtype,
+     getIngestionContents,
+     getOtherIngestionContents,
+     getTotalEntitiesIngested,
+@@ -15,7 +14,7 @@ import { Message } from '@app/shared/Message';
+ import { formatNumber } from '@app/shared/formatNumber';
+ import { capitalizeFirstLetterOnly } from '@app/shared/textUtil';
+ import { useEntityRegistry } from '@app/useEntityRegistry';
+-import { Heading, Pill, Text } from '@src/alchemy-components';
++import { Button, Card, Heading, Pill, Text } from '@src/alchemy-components';
+ import colors from '@src/alchemy-components/theme/foundations/colors';
+ import { ExecutionRequestResult, Maybe } from '@src/types.generated';
+ 
+@@ -27,15 +26,13 @@ const FlexContainer = styled.div`
+     gap: 16px;
+ `;
+ 
+-// Base card styling
+-const BaseCard = styled.div`
+-    display: flex;
+-    padding: 12px;
+-    background-color: white;
+-    border: 1px solid ${colors.gray[1400]};
+-    border-radius: 12px;
+-    box-shadow: 0px 4px 8px 0px rgba(33, 23, 95, 0.04);
+-    min-height: 60px;
++const SectionSmallTitle = styled.div`
++    padding-top: 16px;
++    padding-bottom: 4px;
++`;
++
++const SubTitleContainer = styled.div`
++    padding-top: 8px;
+ `;
+ 
+ const MainContainer = styled(FlexContainer)`
+@@ -43,28 +40,10 @@ const MainContainer = styled(FlexContainer)`
+     margin-top: 16px;
+ `;
+ 
+-const CardContainer = styled(BaseCard)`
+-    flex-direction: column;
+-    justify-content: center;
+-    align-items: flex-start;
+-    flex: 1 0 0;
+-    min-height: 80px;
+-    max-height: 80px;
+-`;
+-
+-const TotalContainer = styled(BaseCard)`
+-    flex-direction: row;
+-    align-items: center;
+-    justify-content: space-between;
+-    flex: 1 0 0;
+-    min-height: 80px;
+-    max-height: 80px;
+-`;
+-
+-const TotalInfo = styled.div`
++const TotalSection = styled.div`
+     display: flex;
+     flex-direction: column;
+-    align-items: flex-start;
++    align-items: stretch;
+ `;
+ 
+ const TypesSection = styled.div`
+@@ -75,8 +54,17 @@ const TypesSection = styled.div`
+     width: 100%;
+ `;
+ 
++// the contents of this div are a bunch of cards which should take up the full width of the container
+ const IngestionBoxesContainer = styled(FlexContainer)`
++    flex-direction: row;
++    flex-wrap: wrap;
+     width: 100%;
++
++    /* Make cards expand to fill available space */
++    & > * {
++        flex: 1;
++        min-width: 200px; /* Ensure cards don't get too narrow */
++    }
+ `;
+ 
+ const EntityCountsContainer = styled(FlexContainer)`
+@@ -85,22 +73,12 @@ const EntityCountsContainer = styled(FlexContainer)`
+     align-items: stretch;
+     justify-content: flex-start;
+     flex-wrap: wrap;
+-`;
+-
+-const TypesHeaderContainer = styled.div`
+-    display: flex;
+-    flex-direction: column;
+-    gap: 4px;
+-    margin-top: 16px;
+-    position: relative;
+-`;
+ 
+-const TypesHeader = styled(Text)`
+-    position: absolute;
+-    top: 0;
+-    left: calc(50% + 33px);
+-    margin-bottom: 0;
+-    z-index: 1;
++    /* Make cards expand to fill available space */
++    & > * {
++        flex: 1;
++        min-width: 130px; /* Ensure cards don't get too narrow */
++    }
+ `;
+ 
+ const VerticalDivider = styled.div`
+@@ -150,22 +128,27 @@ type RenderIngestionContentsProps = {
+ const IngestionContents: React.FC<RenderIngestionContentsProps> = ({ items, getKey, getLabel }) => (
+     <IngestionBoxesContainer>
+         {items.map((item) => (
+-            <CardContainer key={getKey(item)}>
+-                <IngestionBoxTopRow>
+-                    <IngestionRowCount size="xl" weight="bold" color="gray" colorLevel={800}>
+-                        {formatNumber(item.count)}
+-                    </IngestionRowCount>
+-                    <Pill
+-                        size="sm"
+-                        variant="filled"
+-                        color="gray"
+-                        label={item.count === 0 ? 'Missing' : `${item.percent} of Total`}
+-                    />
+-                </IngestionBoxTopRow>
+-                <Text size="md" color="gray" colorLevel={600}>
+-                    {getLabel(item)}
+-                </Text>
+-            </CardContainer>
++            <Card
++                title={
++                    <IngestionBoxTopRow>
++                        <IngestionRowCount size="xl" weight="bold" color="gray" colorLevel={800}>
++                            {formatNumber(item.count)}
++                        </IngestionRowCount>
++                        <Pill
++                            size="sm"
++                            variant="filled"
++                            color="gray"
++                            label={item.count === 0 ? 'Missing' : `${item.percent} of Total`}
++                        />
++                    </IngestionBoxTopRow>
++                }
++                subTitle={
++                    <Text size="md" color="gray" colorLevel={600}>
++                        {getLabel(item)}
++                    </Text>
++                }
++                key={getKey(item)}
++            />
+         ))}
+     </IngestionBoxesContainer>
+ );
+@@ -178,7 +161,7 @@ export default function IngestedAssets({ id, executionResult }: Props) {
+ 
+     // Try getting the counts via the ingestion report.
+     const totalEntitiesIngested = executionResult && getTotalEntitiesIngested(executionResult);
+-    const entitiesIngestedByTypeFromReport = executionResult && getEntitiesIngestedByType(executionResult);
++    const entitiesIngestedByTypeFromReport = executionResult && getEntitiesIngestedByTypeOrSubtype(executionResult);
+ 
+     // Fallback to the search across entities.
+     // First thing to do is to search for all assets with the id as the run id!
+@@ -245,6 +228,9 @@ export default function IngestedAssets({ id, executionResult }: Props) {
+             <Heading type="h4" size="lg" weight="bold">
+                 Assets
+             </Heading>
++            <Text color="gray" colorLevel={600}>
++                Types and counts for this ingestion run.
++            </Text>
+             {loading && (
+                 <Text color="gray" colorLevel={600}>
+                     Loading...
+@@ -253,40 +239,39 @@ export default function IngestedAssets({ id, executionResult }: Props) {
+             {!loading && total === 0 && <Text>No assets were ingested.</Text>}
+             {!loading && total > 0 && (
+                 <>
+-                    <TypesHeaderContainer>
+-                        <Text color="gray" colorLevel={600}>
+-                            Types and counts for this ingestion run.
+-                        </Text>
+-                        <TypesHeader size="sm" color="gray" colorLevel={600} weight="bold">
+-                            Types
+-                        </TypesHeader>
+-                    </TypesHeaderContainer>
+                     <MainContainer>
+-                        <TotalContainer>
+-                            <TotalInfo>
+-                                <Text size="xl" weight="bold" color="gray" colorLevel={800}>
+-                                    {formatNumber(total)}
+-                                </Text>
+-                                <Text size="md" color="gray" colorLevel={600} style={{ marginTop: 2 }}>
+-                                    Total Assets Ingested
+-                                </Text>
+-                            </TotalInfo>
+-                            <Button type="link" onClick={() => setShowAssetSearch(true)}>
+-                                View All
+-                            </Button>
+-                        </TotalContainer>
++                        <TotalSection>
++                            <Card
++                                title={formatNumber(total)}
++                                button={
++                                    <Button
++                                        style={{ width: '110px' }}
++                                        variant="text"
++                                        onClick={() => setShowAssetSearch(true)}
++                                    >
++                                        View All
++                                    </Button>
++                                }
++                                subTitle={
++                                    <Text size="md" color="gray" colorLevel={600} style={{ marginTop: 2 }}>
++                                        Total Assets Ingested
++                                    </Text>
++                                }
++                            />
++                        </TotalSection>
+                         <VerticalDivider />
+                         <TypesSection>
+                             <EntityCountsContainer>
+                                 {countsByEntityType.map((entityCount) => (
+-                                    <CardContainer key={entityCount.displayName}>
+-                                        <Text size="xl" weight="bold" color="gray" colorLevel={800}>
+-                                            {formatNumber(entityCount.count)}
+-                                        </Text>
+-                                        <Text size="md" color="gray" colorLevel={600}>
+-                                            {capitalizeFirstLetterOnly(entityCount.displayName)}
+-                                        </Text>
+-                                    </CardContainer>
++                                    <Card
++                                        title={formatNumber(entityCount.count)}
++                                        subTitle={
++                                            <Text size="md" color="gray" colorLevel={600}>
++                                                {capitalizeFirstLetterOnly(entityCount.displayName)}
++                                            </Text>
++                                        }
++                                        key={entityCount.displayName}
++                                    />
+                                 ))}
+                             </EntityCountsContainer>
+                         </TypesSection>
+@@ -296,12 +281,16 @@ export default function IngestedAssets({ id, executionResult }: Props) {
+                             <Heading type="h5" size="lg" weight="bold">
+                                 Coverage
+                             </Heading>
+-                            <Text color="gray" colorLevel={600}>
+-                                Additional metadata collected during this ingestion run.
+-                            </Text>
+-                            <Text weight="semiBold" size="md">
+-                                Lineage
+-                            </Text>
++                            <SubTitleContainer>
++                                <Text color="gray" colorLevel={600} lineHeight="sm">
++                                    Additional metadata collected during this ingestion run.
++                                </Text>
++                            </SubTitleContainer>
++                            <SectionSmallTitle>
++                                <Text weight="bold" size="sm">
++                                    Lineage
++                                </Text>
++                            </SectionSmallTitle>
+                             <IngestionContents
+                                 items={ingestionContents}
+                                 getKey={(item) => item.title || ''}
+@@ -309,9 +298,11 @@ export default function IngestedAssets({ id, executionResult }: Props) {
+                             />
+                             {otherIngestionContents && (
+                                 <>
+-                                    <Text weight="semiBold" size="md">
+-                                        Statistics
+-                                    </Text>
++                                    <SectionSmallTitle>
++                                        <Text weight="bold" size="sm">
++                                            Statistics
++                                        </Text>
++                                    </SectionSmallTitle>
+                                     <IngestionContents
+                                         items={otherIngestionContents}
+                                         getKey={(item) => item.type || ''}
+diff --git a/datahub-web-react/src/app/ingestV2/source/IngestionSourceTable.tsx b/datahub-web-react/src/app/ingestV2/source/IngestionSourceTable.tsx
+index be923bcaab9cc..ff11b82e7d139 100644
+--- a/datahub-web-react/src/app/ingestV2/source/IngestionSourceTable.tsx
++++ b/datahub-web-react/src/app/ingestV2/source/IngestionSourceTable.tsx
+@@ -103,7 +103,7 @@ function IngestionSourceTable({
+             title: 'Name',
+             key: 'name',
+             render: (record) => {
+-                return <NameColumn type={record.type} record={record} />;
++                return <NameColumn type={record.type} record={record} onNameClick={() => onEdit(record.urn)} />;
+             },
+             width: '25%',
+             sorter: true,
+diff --git a/datahub-web-react/src/app/ingestV2/source/__tests__/tests_utils.test.tsx b/datahub-web-react/src/app/ingestV2/source/__tests__/tests_utils.test.tsx
+index d6cb7ba89fde4..bb58472d1d42c 100644
+--- a/datahub-web-react/src/app/ingestV2/source/__tests__/tests_utils.test.tsx
++++ b/datahub-web-react/src/app/ingestV2/source/__tests__/tests_utils.test.tsx
+@@ -14,7 +14,7 @@ import {
+     buildOwnerEntities,
+     capitalizeMonthsAndDays,
+     formatTimezone,
+-    getEntitiesIngestedByType,
++    getEntitiesIngestedByTypeOrSubtype,
+     getIngestionContents,
+     getOtherIngestionContents,
+     getSortInput,
+@@ -37,7 +37,7 @@ const mockExecutionRequestResult = (structuredReportData: any): Partial<Executio
+     } as Partial<ExecutionRequestResult>;
+ };
+ 
+-describe('getEntitiesIngestedByType', () => {
++describe('getEntitiesIngestedByTypeOrSubtype', () => {
+     // Mock for console.error
+     const originalConsoleError = console.error;
+     console.error = vi.fn();
+@@ -51,7 +51,7 @@ describe('getEntitiesIngestedByType', () => {
+     });
+ 
+     test('returns null when structured report is not available', () => {
+-        const result = getEntitiesIngestedByType({} as Partial<ExecutionRequestResult>);
++        const result = getEntitiesIngestedByTypeOrSubtype({} as Partial<ExecutionRequestResult>);
+         expect(result).toBeNull();
+     });
+ 
+@@ -65,7 +65,7 @@ describe('getEntitiesIngestedByType', () => {
+             },
+         };
+ 
+-        const result = getEntitiesIngestedByType(mockExecutionRequestResult(malformedReport));
++        const result = getEntitiesIngestedByTypeOrSubtype(mockExecutionRequestResult(malformedReport));
+         expect(result).toBeNull();
+     });
+ 
+@@ -74,24 +74,29 @@ describe('getEntitiesIngestedByType', () => {
+         const structuredReport = {
+             source: {
+                 report: {
+-                    aspects: {
++                    aspects_by_subtypes: {
+                         container: {
+-                            containerProperties: 156,
+-                            container: 117,
++                            unknown: {
++                                containerProperties: 156,
++                                container: 117,
++                                status: 156,
++                            },
+                         },
+                         dataset: {
+-                            status: 1505,
+-                            schemaMetadata: 1505,
+-                            datasetProperties: 1505,
+-                            container: 1505,
+-                            operation: 1521,
++                            unknown: {
++                                status: 1505,
++                                schemaMetadata: 1505,
++                                datasetProperties: 1505,
++                                container: 1505,
++                                operation: 1521,
++                            },
+                         },
+                     },
+                 },
+             },
+         };
+ 
+-        const result = getEntitiesIngestedByType(mockExecutionRequestResult(structuredReport));
++        const result = getEntitiesIngestedByTypeOrSubtype(mockExecutionRequestResult(structuredReport));
+ 
+         expect(result).toEqual([
+             {
+@@ -109,12 +114,12 @@ describe('getEntitiesIngestedByType', () => {
+         const structuredReport = {
+             source: {
+                 report: {
+-                    aspects: {},
++                    aspects_by_subtypes: {},
+                 },
+             },
+         };
+ 
+-        const result = getEntitiesIngestedByType(mockExecutionRequestResult(structuredReport));
++        const result = getEntitiesIngestedByTypeOrSubtype(mockExecutionRequestResult(structuredReport));
+         expect(result).toBeNull();
+     });
+ 
+@@ -122,17 +127,20 @@ describe('getEntitiesIngestedByType', () => {
+         const structuredReport = {
+             source: {
+                 report: {
+-                    aspects: {
++                    aspects_by_subtypes: {
+                         container: {
+-                            containerProperties: '156',
+-                            container: 117,
++                            unknown: {
++                                containerProperties: '156',
++                                container: 117,
++                                status: 156,
++                            },
+                         },
+                     },
+                 },
+             },
+         };
+ 
+-        const result = getEntitiesIngestedByType(mockExecutionRequestResult(structuredReport));
++        const result = getEntitiesIngestedByTypeOrSubtype(mockExecutionRequestResult(structuredReport));
+         expect(result).toEqual([
+             {
+                 count: 156,
+@@ -173,7 +181,7 @@ describe('getTotalEntitiesIngested', () => {
+         const malformedReport = {
+             source: {
+                 report: {
+-                    // Missing aspects property to trigger exception
++                    // Missing aspects_by_subtypes property to trigger exception
+                 },
+             },
+         };
+@@ -186,7 +194,7 @@ describe('getTotalEntitiesIngested', () => {
+         const structuredReport = {
+             source: {
+                 report: {
+-                    aspects: {},
++                    aspects_by_subtypes: {},
+                 },
+             },
+         };
+@@ -199,21 +207,28 @@ describe('getTotalEntitiesIngested', () => {
+         const structuredReport = {
+             source: {
+                 report: {
+-                    aspects: {
++                    aspects_by_subtypes: {
+                         container: {
+-                            containerProperties: 156,
+-                            container: 117,
++                            unknown: {
++                                containerProperties: 156,
++                                container: 117,
++                                status: 156,
++                            },
+                         },
+                         dataset: {
+-                            status: 1505,
+-                            schemaMetadata: 1505,
+-                            datasetProperties: 1505,
+-                            container: 1505,
+-                            operation: 1521,
++                            unknown: {
++                                status: 1505,
++                                schemaMetadata: 1505,
++                                datasetProperties: 1505,
++                                container: 1505,
++                                operation: 1521,
++                            },
+                         },
+                         dashboard: {
+-                            status: 42,
+-                            dashboardInfo: 42,
++                            unknown: {
++                                status: 42,
++                                dashboardInfo: 42,
++                            },
+                         },
+                     },
+                 },
+@@ -228,10 +243,13 @@ describe('getTotalEntitiesIngested', () => {
+         const structuredReport = {
+             source: {
+                 report: {
+-                    aspects: {
++                    aspects_by_subtypes: {
+                         container: {
+-                            containerProperties: 156,
+-                            container: 117,
++                            unknown: {
++                                containerProperties: 156,
++                                container: 117,
++                                status: 156,
++                            },
+                         },
+                     },
+                 },
+@@ -246,10 +264,13 @@ describe('getTotalEntitiesIngested', () => {
+         const structuredReport = {
+             source: {
+                 report: {
+-                    aspects: {
++                    aspects_by_subtypes: {
+                         container: {
+-                            containerProperties: '156',
+-                            container: 117,
++                            unknown: {
++                                containerProperties: '156',
++                                container: 117,
++                                status: 156,
++                            },
+                         },
+                     },
+                 },
+@@ -463,12 +484,12 @@ describe('getIngestionContents', () => {
+         expect(result).toEqual([
+             {
+                 title: 'Table',
+-                count: 10,
++                count: 5,
+                 percent: '50%',
+             },
+             {
+                 title: 'View',
+-                count: 20,
++                count: 10,
+                 percent: '50%',
+             },
+         ]);
+@@ -498,7 +519,7 @@ describe('getIngestionContents', () => {
+         expect(result).toEqual([
+             {
+                 title: 'View',
+-                count: 20,
++                count: 5,
+                 percent: '25%',
+             },
+         ]);
+@@ -528,7 +549,7 @@ describe('getIngestionContents', () => {
+         expect(result).toEqual([
+             {
+                 title: 'View',
+-                count: 20,
++                count: 10,
+                 percent: '50%',
+             },
+         ]);
+@@ -598,12 +619,12 @@ describe('getIngestionContents', () => {
+         expect(result).toEqual([
+             {
+                 title: 'Table',
+-                count: 7,
++                count: 2,
+                 percent: '29%',
+             },
+             {
+                 title: 'View',
+-                count: 3,
++                count: 1,
+                 percent: '33%',
+             },
+         ]);
+diff --git a/datahub-web-react/src/app/ingestV2/source/utils.ts b/datahub-web-react/src/app/ingestV2/source/utils.ts
+index 9ad21f0dad3e0..700153af0a765 100644
+--- a/datahub-web-react/src/app/ingestV2/source/utils.ts
++++ b/datahub-web-react/src/app/ingestV2/source/utils.ts
+@@ -235,7 +235,9 @@ export const getStructuredReport = (result: Partial<ExecutionRequestResult>): St
+  * @param result - The result of the execution request.
+  * @returns {EntityTypeCount[] | null}
+  */
+-export const getEntitiesIngestedByType = (result: Partial<ExecutionRequestResult>): EntityTypeCount[] | null => {
++export const getEntitiesIngestedByTypeOrSubtype = (
++    result: Partial<ExecutionRequestResult>,
++): EntityTypeCount[] | null => {
+     const structuredReportObject = extractStructuredReportPOJO(result);
+     if (!structuredReportObject) {
+         return null;
+@@ -262,17 +264,21 @@ export const getEntitiesIngestedByType = (result: Partial<ExecutionRequestResult
+          *     ...
+          * }
+          */
+-        const entities = structuredReportObject.source.report.aspects;
++        const entities = structuredReportObject.source.report.aspects_by_subtypes;
+         const entitiesIngestedByType: { [key: string]: number } = {};
+-        Object.entries(entities).forEach(([entityName, aspects]) => {
++        Object.entries(entities).forEach(([entityName, aspects_by_subtypes]) => {
+             // Use the status aspect count instead of max count
+-            const statusCount = (aspects as any)?.status;
+-            if (statusCount !== undefined) {
+-                entitiesIngestedByType[entityName] = statusCount;
+-            } else {
+-                // Get the max count of all the sub-aspects for this entity type if status is not present.
+-                entitiesIngestedByType[entityName] = Math.max(...(Object.values(aspects as object) as number[]));
+-            }
++            Object.entries(aspects_by_subtypes as any)?.forEach(([subtype, aspects]) => {
++                const statusCount = (aspects as any)?.status;
++                if (statusCount !== undefined) {
++                    entitiesIngestedByType[subtype !== 'unknown' ? subtype : entityName] = statusCount;
++                } else {
++                    // Get the max count of all the sub-aspects for this entity type if status is not present.
++                    entitiesIngestedByType[subtype !== 'unknown' ? subtype : entityName] = Math.max(
++                        ...(Object.values(aspects as object) as number[]),
++                    );
++                }
++            });
+         });
+ 
+         if (Object.keys(entitiesIngestedByType).length === 0) {
+@@ -295,7 +301,7 @@ export const getEntitiesIngestedByType = (result: Partial<ExecutionRequestResult
+  * @returns {number | null}
+  */
+ export const getTotalEntitiesIngested = (result: Partial<ExecutionRequestResult>) => {
+-    const entityTypeCounts = getEntitiesIngestedByType(result);
++    const entityTypeCounts = getEntitiesIngestedByTypeOrSubtype(result);
+     if (!entityTypeCounts) {
+         return null;
+     }
+@@ -403,7 +409,7 @@ export const getIngestionContents = (executionResult: Partial<ExecutionRequestRe
+             }
+             result.push({
+                 title: subtype,
+-                count: statusCount,
++                count: upstreamLineage,
+                 percent,
+             });
+         });

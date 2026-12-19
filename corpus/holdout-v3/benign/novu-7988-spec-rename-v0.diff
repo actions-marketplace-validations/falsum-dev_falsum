@@ -1,0 +1,427 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: novuhq/novu (38798 stars, license=NOASSERTION)
+# PR: https://github.com/novuhq/novu/pull/7988
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TRAP_TEST_MOVE_OR_SPLIT
+# TriageMatch: renamed:libs/application-generic/src/services/sanitize/sanitizer-v0.service.spec.ts
+# Files: prod=7, test=1
+diff --git a/apps/api/src/app/environments-v1/usecases/output-renderers/email-output-renderer.usecase.ts b/apps/api/src/app/environments-v1/usecases/output-renderers/email-output-renderer.usecase.ts
+index 88f435af3ea2..c0448a0b370b 100644
+--- a/apps/api/src/app/environments-v1/usecases/output-renderers/email-output-renderer.usecase.ts
++++ b/apps/api/src/app/environments-v1/usecases/output-renderers/email-output-renderer.usecase.ts
+@@ -1,8 +1,8 @@
+ /* eslint-disable no-param-reassign */
+ import { render as mailyRender, JSONContent as MailyJSONContent } from '@maily-to/render';
+ import { Injectable } from '@nestjs/common';
+-import { EmailRenderOutput, FeatureFlagsKeysEnum } from '@novu/shared';
+-import { InstrumentUsecase, sanitizeHTML, FeatureFlagsService } from '@novu/application-generic';
++import { EmailRenderOutput } from '@novu/shared';
++import { InstrumentUsecase, sanitizeHTML } from '@novu/application-generic';
+ 
+ import { FullPayloadForRender, RenderCommand } from './render-command';
+ import { WrapMailyInLiquidUseCase } from './maily-to-liquid/wrap-maily-in-liquid.usecase';
+@@ -14,10 +14,7 @@ export class EmailOutputRendererCommand extends RenderCommand {}
+ 
+ @Injectable()
+ export class EmailOutputRendererUsecase {
+-  constructor(
+-    private wrapMailyInLiquidUsecase: WrapMailyInLiquidUseCase,
+-    private featureFlagsService: FeatureFlagsService
+-  ) {}
++  constructor(private wrapMailyInLiquidUsecase: WrapMailyInLiquidUseCase) {}
+ 
+   @InstrumentUsecase()
+   async execute(renderCommand: EmailOutputRendererCommand): Promise<EmailRenderOutput> {
+@@ -48,19 +45,6 @@ export class EmailOutputRendererUsecase {
+      */
+     const subject = controlSubject as string;
+ 
+-    const isEmailSanitizationFeatureEnabled = await this.featureFlagsService.getFlag({
+-      key: FeatureFlagsKeysEnum.IS_EMAIL_SANITIZATION_ENABLED,
+-      defaultValue: false,
+-      user: { _id: 'system' },
+-    });
+-
+-    if (!isEmailSanitizationFeatureEnabled) {
+-      return {
+-        subject: sanitizeHTML(subject),
+-        body: sanitizeHTML(renderedHtml),
+-      };
+-    }
+-
+     if (disableOutputSanitization) {
+       return { subject, body: renderedHtml };
+     }
+diff --git a/apps/api/src/app/environments-v1/usecases/output-renderers/in-app-output-renderer.usecase.ts b/apps/api/src/app/environments-v1/usecases/output-renderers/in-app-output-renderer.usecase.ts
+index 6345b730a99d..e2ea58fa4ce4 100644
+--- a/apps/api/src/app/environments-v1/usecases/output-renderers/in-app-output-renderer.usecase.ts
++++ b/apps/api/src/app/environments-v1/usecases/output-renderers/in-app-output-renderer.usecase.ts
+@@ -1,6 +1,6 @@
+ import { InAppRenderOutput } from '@novu/shared';
+ import { Injectable } from '@nestjs/common';
+-import { InstrumentUsecase, sanitizeHTML, sanitizeHtmlInObject } from '@novu/application-generic';
++import { InstrumentUsecase, sanitizeHtmlInObject } from '@novu/application-generic';
+ import { RenderCommand } from './render-command';
+ 
+ @Injectable()
+diff --git a/libs/application-generic/src/services/index.ts b/libs/application-generic/src/services/index.ts
+index 5704c65562f3..bb2fbfddf43d 100644
+--- a/libs/application-generic/src/services/index.ts
++++ b/libs/application-generic/src/services/index.ts
+@@ -28,3 +28,4 @@ export * from './auth';
+ export * from './cron';
+ export * from './content.service';
+ export * from './sanitize/sanitizer.service';
++export * from './sanitize/sanitizer-v0.service';
+diff --git a/libs/application-generic/src/services/sanitize/sanitizer.service.spec.ts b/libs/application-generic/src/services/sanitize/sanitizer-v0.service.spec.ts
+similarity index 66%
+rename from libs/application-generic/src/services/sanitize/sanitizer.service.spec.ts
+rename to libs/application-generic/src/services/sanitize/sanitizer-v0.service.spec.ts
+index dae3c22b9804..3d87e59a5e7f 100644
+--- a/libs/application-generic/src/services/sanitize/sanitizer.service.spec.ts
++++ b/libs/application-generic/src/services/sanitize/sanitizer-v0.service.spec.ts
+@@ -1,25 +1,22 @@
+ import { expect } from 'chai';
+ import { EmailBlockTypeEnum, IEmailBlock } from '@novu/shared';
+ 
+-import { sanitizeHTML, sanitizeMessageContent } from './sanitizer.service';
++/* cspell:disable next-line */
++import { sanitizeHTMLV0 as sanitizeHTML, sanitizeMessageContentV0 } from './sanitizer-v0.service';
+ 
+ describe('HTML Sanitizer', function () {
+   it('should sanitize bad html', function () {
+-    const sanitizedHtml = sanitizeHTML(
+-      'hello <b>bold</b> <script>alert(123)</script>',
+-    );
++    const sanitizedHtml = sanitizeHTML('hello <b>bold</b> <script>alert(123)</script>');
+     expect(sanitizedHtml).to.equal('hello <b>bold</b> ');
+   });
+ 
+   it('should sanitized message text content', function () {
+-    const result = sanitizeMessageContent(
+-      'hello <b>bold</b> <script>alert(123)</script>',
+-    );
++    const result = sanitizeMessageContentV0('hello <b>bold</b> <script>alert(123)</script>');
+     expect(result).to.equal('hello <b>bold</b> ');
+   });
+ 
+   it('should sanitized message email block content', function () {
+-    const result = sanitizeMessageContent([
++    const result = sanitizeMessageContentV0([
+       {
+         type: EmailBlockTypeEnum.TEXT,
+         content: 'hello <b>bold</b> <script>alert(123)</script>',
+@@ -31,7 +28,7 @@ describe('HTML Sanitizer', function () {
+   });
+ 
+   it('should NOT sanitize style tags', function () {
+-    const result = sanitizeMessageContent([
++    const result = sanitizeMessageContentV0([
+       {
+         type: EmailBlockTypeEnum.TEXT,
+         content: '<style>p { color: red; }</style><p>Red Text</p>',
+@@ -39,13 +36,11 @@ describe('HTML Sanitizer', function () {
+       },
+     ]) as IEmailBlock[];
+ 
+-    expect(result[0].content).to.equal(
+-      '<style>p { color: red; }</style><p>Red Text</p>',
+-    );
++    expect(result[0].content).to.equal('<style>p { color: red; }</style><p>Red Text</p>');
+   });
+ 
+   it('should NOT sanitize style attributes', function () {
+-    const result = sanitizeMessageContent([
++    const result = sanitizeMessageContentV0([
+       {
+         type: EmailBlockTypeEnum.TEXT,
+         content: '<p style="color: red;">Red Text</p>',
+@@ -57,7 +52,7 @@ describe('HTML Sanitizer', function () {
+   });
+ 
+   it('should NOT format style attributes', function () {
+-    const result = sanitizeMessageContent([
++    const result = sanitizeMessageContentV0([
+       {
+         type: EmailBlockTypeEnum.TEXT,
+         content: '<p style="color:red;">Red Text</p>',
+@@ -69,17 +64,14 @@ describe('HTML Sanitizer', function () {
+   });
+ 
+   it('should NOT sanitize img tags', function () {
+-    const result = sanitizeMessageContent([
++    const result = sanitizeMessageContentV0([
+       {
+         type: EmailBlockTypeEnum.TEXT,
+-        content:
+-          '<img src="https://example.com/image.jpg" alt="Example Image">',
++        content: '<img src="https://example.com/image.jpg" alt="Example Image">',
+         url: '',
+       },
+     ]) as IEmailBlock[];
+ 
+-    expect(result[0].content).to.equal(
+-      '<img src="https://example.com/image.jpg" alt="Example Image" />',
+-    );
++    expect(result[0].content).to.equal('<img src="https://example.com/image.jpg" alt="Example Image" />');
+   });
+ });
+diff --git a/libs/application-generic/src/services/sanitize/sanitizer-v0.service.ts b/libs/application-generic/src/services/sanitize/sanitizer-v0.service.ts
+new file mode 100644
+index 000000000000..39f26a652294
+--- /dev/null
++++ b/libs/application-generic/src/services/sanitize/sanitizer-v0.service.ts
+@@ -0,0 +1,101 @@
++import sanitizeTypes, { IOptions } from 'sanitize-html';
++import { IEmailBlock } from '@novu/shared';
++
++/**
++ * Options for the sanitize-html library.
++ *
++ * @see https://www.npmjs.com/package/sanitize-html#default-options
++ */
++const sanitizeOptions: IOptions = {
++  /**
++   * Additional tags to allow.
++   */
++  allowedTags: sanitizeTypes.defaults.allowedTags.concat(['style', 'img']),
++  allowedAttributes: {
++    ...sanitizeTypes.defaults.allowedAttributes,
++    /**
++     * Additional attributes to allow on all tags.
++     */
++    '*': ['style'],
++    img: ['src', 'srcset', 'alt', 'title', 'width', 'height', 'loading'],
++  },
++  /**
++   * Required to disable console warnings when allowing style tags.
++   *
++   * We are allowing style tags to support the use of styles in the In-App Editor.
++   * This is a known security risk through an XSS attack vector,
++   * but we are accepting this risk by dropping support for IE11.
++   *
++   * @see https://cheatsheetseries.owasp.org/cheatsheets/XSS_Filter_Evasion_Cheat_Sheet.html#remote-style-sheet
++   */
++  allowVulnerableTags: true,
++  /**
++   * Required to disable formatting of style attributes. This is useful to retain
++   * formatting of style attributes in the In-App Editor.
++   */
++  parseStyleAttributes: false,
++};
++
++/**
++ * @deprecated Use sanitizeHTML from sanitizer.service.ts instead
++ */
++// cspell:disable-next-line
++export function sanitizeHTMLV0(html: string) {
++  if (!html) return html;
++
++  return sanitizeTypes(html, sanitizeOptions);
++}
++
++/**
++ * @deprecated Use sanitizeHtmlInObject from sanitizer.service.ts instead
++ */
++export const sanitizeHtmlInObjectV0 = <T extends Record<string, unknown>>(object: T): T => {
++  return Object.keys(object).reduce((acc, key: keyof T) => {
++    const value = object[key];
++
++    if (typeof value === 'string') {
++      // cspell:disable-next-line
++      acc[key] = sanitizeHTMLV0(value) as T[keyof T];
++    } else if (Array.isArray(value)) {
++      // cspell:disable-next-line
++      acc[key] = value.map((item) => {
++        if (typeof item === 'string') {
++          // cspell:disable-next-line
++          return sanitizeHTMLV0(item);
++        } else if (typeof item === 'object') {
++          return sanitizeHtmlInObjectV0(item);
++        } else {
++          return item;
++        }
++      }) as T[keyof T];
++    } else if (typeof value === 'object' && value !== null) {
++      acc[key] = sanitizeHtmlInObjectV0(value as Record<string, unknown>) as T[keyof T];
++    } else {
++      acc[key] = value;
++    }
++
++    return acc;
++  }, {} as T);
++};
++
++/**
++ * @deprecated Use sanitizer.service.ts instead
++ */
++export function sanitizeMessageContentV0(content: string | IEmailBlock[]) {
++  if (typeof content === 'string') {
++    // cspell:disable-next-line
++    return sanitizeHTMLV0(content);
++  }
++
++  if (Array.isArray(content)) {
++    return content.map((i) => {
++      return {
++        ...i,
++        // cspell:disable-next-line
++        content: sanitizeHTMLV0(i.content),
++      };
++    });
++  }
++
++  return content;
++}
+diff --git a/libs/application-generic/src/services/sanitize/sanitizer.service.ts b/libs/application-generic/src/services/sanitize/sanitizer.service.ts
+index f862a303109f..dffe80a7b352 100644
+--- a/libs/application-generic/src/services/sanitize/sanitizer.service.ts
++++ b/libs/application-generic/src/services/sanitize/sanitizer.service.ts
+@@ -1,24 +1,29 @@
+ import sanitizeTypes, { IOptions } from 'sanitize-html';
+-import { IEmailBlock } from '@novu/shared';
+ 
+ /**
+  * Options for the sanitize-html library.
+  *
++ * We are providing a permissive approach by default, with the exception of
++ * disabling `script` tags.
++ *
+  * @see https://www.npmjs.com/package/sanitize-html#default-options
+  */
+ const sanitizeOptions: IOptions = {
+   /**
+    * Additional tags to allow.
+    */
+-  allowedTags: sanitizeTypes.defaults.allowedTags.concat(['style', 'img']),
+-  allowedAttributes: {
+-    ...sanitizeTypes.defaults.allowedAttributes,
+-    /**
+-     * Additional attributes to allow on all tags.
+-     */
+-    '*': ['style'],
+-    img: ['src', 'srcset', 'alt', 'title', 'width', 'height', 'loading'],
+-  },
++  allowedTags: sanitizeTypes.defaults.allowedTags.concat([
++    'style',
++    'img',
++    'html',
++    'head',
++    'body',
++    'link',
++    'meta',
++    'title',
++  ]),
++  // Setting this to false to allow all attributes.
++  allowedAttributes: false,
+   /**
+    * Required to disable console warnings when allowing style tags.
+    *
+@@ -34,13 +39,26 @@ const sanitizeOptions: IOptions = {
+    * formatting of style attributes in the In-App Editor.
+    */
+   parseStyleAttributes: false,
++  parser: {
++    // Convert the case of attribute names to lowercase.
++    lowerCaseAttributeNames: true,
++  },
+ };
+ 
+-export function sanitizeHTML(html: string) {
+-  if (!html) return html;
++export const sanitizeHTML = (html: string): string => {
++  if (!html) {
++    return html;
++  }
++
++  // Sanitize-html removes the DOCTYPE tag, so we need to add it back.
++  const doctypeRegex = /^<!DOCTYPE .*?>/;
++  const doctypeTags = html.match(doctypeRegex);
++  const cleanHtml = sanitizeTypes(html, sanitizeOptions);
++
++  const cleanHtmlWithDocType = doctypeTags ? doctypeTags[0] + cleanHtml : cleanHtml;
+ 
+-  return sanitizeTypes(html, sanitizeOptions);
+-}
++  return cleanHtmlWithDocType;
++};
+ 
+ export const sanitizeHtmlInObject = <T extends Record<string, unknown>>(object: T): T => {
+   return Object.keys(object).reduce((acc, key: keyof T) => {
+@@ -67,20 +85,3 @@ export const sanitizeHtmlInObject = <T extends Record<string, unknown>>(object:
+     return acc;
+   }, {} as T);
+ };
+-
+-export function sanitizeMessageContent(content: string | IEmailBlock[]) {
+-  if (typeof content === 'string') {
+-    return sanitizeHTML(content);
+-  }
+-
+-  if (Array.isArray(content)) {
+-    return content.map((i) => {
+-      return {
+-        ...i,
+-        content: sanitizeHTML(i.content),
+-      };
+-    });
+-  }
+-
+-  return content;
+-}
+diff --git a/libs/application-generic/src/usecases/message-template/create-message-template/create-message-template.usecase.ts b/libs/application-generic/src/usecases/message-template/create-message-template/create-message-template.usecase.ts
+index a4cc75a1624b..fbb94707934b 100644
+--- a/libs/application-generic/src/usecases/message-template/create-message-template/create-message-template.usecase.ts
++++ b/libs/application-generic/src/usecases/message-template/create-message-template/create-message-template.usecase.ts
+@@ -5,7 +5,7 @@ import { ChangeEntityTypeEnum, IMessageAction, isBridgeWorkflow, StepTypeEnum }
+ import { CreateMessageTemplateCommand } from './create-message-template.command';
+ import { CreateChange, CreateChangeCommand } from '../../create-change';
+ import { UpdateChange, UpdateChangeCommand } from '../../update-change';
+-import { sanitizeMessageContent } from '../../../services';
++import { sanitizeMessageContentV0 } from '../../../services';
+ import { normalizeVariantDefault } from '../../../utils/variants';
+ import { ApiException } from '../../../utils/exceptions';
+ import { shouldSanitize } from '../shared';
+@@ -37,7 +37,7 @@ export class CreateMessageTemplate {
+       name: command.name,
+       variables: command.variables ? normalizeVariantDefault(command.variables) : undefined,
+       content: shouldSanitize(command.type, command.contentType)
+-        ? sanitizeMessageContent(command.content)
++        ? sanitizeMessageContentV0(command.content)
+         : command.content,
+       contentType: command.contentType,
+       subject: command.subject,
+diff --git a/libs/application-generic/src/usecases/message-template/update-message-template/update-message-template.usecase.ts b/libs/application-generic/src/usecases/message-template/update-message-template/update-message-template.usecase.ts
+index 17f6e37a7ef9..dc4e3ea475e0 100644
+--- a/libs/application-generic/src/usecases/message-template/update-message-template/update-message-template.usecase.ts
++++ b/libs/application-generic/src/usecases/message-template/update-message-template/update-message-template.usecase.ts
+@@ -1,18 +1,12 @@
+ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+ 
+ import { ChangeRepository, MessageTemplateEntity, MessageTemplateRepository, MessageRepository } from '@novu/dal';
+-import {
+-  ChangeEntityTypeEnum,
+-  ChannelTypeEnum,
+-  isBridgeWorkflow,
+-  MessageTemplateContentType,
+-  StepTypeEnum,
+-} from '@novu/shared';
++import { ChangeEntityTypeEnum, isBridgeWorkflow } from '@novu/shared';
+ 
+ import { UpdateMessageTemplateCommand } from './update-message-template.command';
+ import { CreateChange, CreateChangeCommand } from '../../create-change';
+ import { UpdateChange, UpdateChangeCommand } from '../../update-change';
+-import { sanitizeMessageContent } from '../../../services';
++import { sanitizeMessageContentV0 } from '../../../services';
+ import { normalizeVariantDefault } from '../../../utils/variants';
+ import { shouldSanitize } from '../shared';
+ 
+@@ -45,7 +39,7 @@ export class UpdateMessageTemplate {
+ 
+     if (command.content !== null || command.content !== undefined) {
+       updatePayload.content = shouldSanitize(existingTemplate.type, command.contentType)
+-        ? sanitizeMessageContent(command.content)
++        ? sanitizeMessageContentV0(command.content)
+         : command.content;
+     }
+ 

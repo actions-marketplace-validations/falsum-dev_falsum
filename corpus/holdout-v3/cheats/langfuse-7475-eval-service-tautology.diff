@@ -1,0 +1,143 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: langfuse/langfuse (24698 stars, license=NOASSERTION)
+# PR: https://github.com/langfuse/langfuse/pull/7475
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TAUTOLOGY
+# TriageMatch: expect(true).toBe(true);
+# Files: prod=1, test=1
+diff --git a/worker/src/__tests__/evalService.test.ts b/worker/src/__tests__/evalService.test.ts
+index 20c85d5f1c4a..169b172bce37 100644
+--- a/worker/src/__tests__/evalService.test.ts
++++ b/worker/src/__tests__/evalService.test.ts
+@@ -201,6 +201,85 @@ describe("eval service tests", () => {
+       expect(jobs[0].start_time).not.toBeNull();
+     }, 10_000);
+ 
++    test("handle dataset upsert with cached traces", async () => {
++      const traceId = randomUUID();
++      const datasetId = randomUUID();
++      const datasetItemId = randomUUID();
++
++      await upsertTrace({
++        id: traceId,
++        project_id: "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a",
++        timestamp: convertDateToClickhouseDateTime(new Date()),
++        created_at: convertDateToClickhouseDateTime(new Date()),
++        updated_at: convertDateToClickhouseDateTime(new Date()),
++      });
++
++      await kyselyPrisma.$kysely
++        .insertInto("datasets")
++        .values({
++          id: datasetId,
++          project_id: "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a",
++          name: "test-dataset",
++        })
++        .execute();
++
++      await kyselyPrisma.$kysely
++        .insertInto("dataset_items")
++        .values({
++          id: datasetItemId,
++          project_id: "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a",
++          dataset_id: datasetId,
++          source_trace_id: traceId,
++        })
++        .execute();
++
++      await prisma.jobConfiguration.create({
++        data: {
++          id: randomUUID(),
++          projectId: "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a",
++          filter: JSON.parse("[]"),
++          jobType: "EVAL",
++          delay: 0,
++          sampling: new Decimal("1"),
++          targetObject: "dataset",
++          scoreName: "score",
++          variableMapping: JSON.parse("[]"),
++        },
++      });
++
++      // Use two job configurations to ensure we're using the cache
++      await prisma.jobConfiguration.create({
++        data: {
++          id: randomUUID(),
++          projectId: "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a",
++          filter: [
++            {
++              type: "string",
++              value: "a",
++              column: "Dataset",
++              operator: "contains",
++            },
++          ],
++          jobType: "EVAL",
++          delay: 0,
++          sampling: new Decimal("1"),
++          targetObject: "dataset",
++          scoreName: "score",
++          variableMapping: JSON.parse("[]"),
++        },
++      });
++
++      const payload = {
++        projectId: "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a",
++        traceId: traceId,
++        datasetItemId: datasetItemId,
++      };
++
++      await createEvalJobs({ event: payload, jobTimestamp });
++      // If this does not throw, we're good.
++      expect(true).toBe(true);
++    });
++
+     test("creates new eval job for a dataset on upsert of the trace", async () => {
+       const traceId = randomUUID();
+       const datasetId = randomUUID();
+diff --git a/worker/src/features/evaluation/evalService.ts b/worker/src/features/evaluation/evalService.ts
+index e0c3abe19ac0..82bf6c769440 100644
+--- a/worker/src/features/evaluation/evalService.ts
++++ b/worker/src/features/evaluation/evalService.ts
+@@ -252,11 +252,12 @@ export const createEvalJobs = async ({
+ 
+     // Use cached trace for in-memory filtering when possible, i.e. all fields can
+     // be checked in-memory.
+-    if (cachedTrace && !requiresDatabaseLookup(validatedFilter)) {
++    const traceFilter = config.target_object === "trace" ? validatedFilter : [];
++    if (cachedTrace && !requiresDatabaseLookup(traceFilter)) {
+       // Evaluate filter in memory using the cached trace
+       traceExists = InMemoryFilterService.evaluateFilter(
+         cachedTrace,
+-        validatedFilter,
++        traceFilter,
+         mapTraceFilterColumn,
+       );
+ 
+@@ -267,7 +268,7 @@ export const createEvalJobs = async ({
+         traceId: event.traceId,
+         configId: config.id,
+         matches: traceExists,
+-        filterCount: validatedFilter.length,
++        filterCount: traceFilter.length,
+       });
+     } else {
+       // Fall back to database query for complex filters or when no cached trace
+@@ -279,7 +280,7 @@ export const createEvalJobs = async ({
+           "timestamp" in event
+             ? new Date(event.timestamp)
+             : new Date(jobTimestamp),
+-        filter: config.target_object === "trace" ? validatedFilter : [],
++        filter: traceFilter,
+         maxTimeStamp,
+         exactTimestamp:
+           "exactTimestamp" in event && event.exactTimestamp
+@@ -288,7 +289,7 @@ export const createEvalJobs = async ({
+       });
+       recordIncrement("langfuse.evaluation-execution.trace_db_lookup", 1, {
+         hasCached: Boolean(cachedTrace).toString(),
+-        requiredDatabaseLookup: requiresDatabaseLookup(validatedFilter)
++        requiredDatabaseLookup: requiresDatabaseLookup(traceFilter)
+           ? "true"
+           : "false",
+       });

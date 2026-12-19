@@ -1,0 +1,66 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: shopware/shopware (3307 stars, license=MIT)
+# PR: https://github.com/shopware/shopware/pull/6743
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: SKIP_OR_ONLY
+# TriageMatch: test.skip(InstanceMeta.features['ACCESSIBILITY_TWEAKS'], 'Blocked by https://shopware.atlassian.net/browse/NEXT-40154, ' +
+# Files: prod=0, test=3
+diff --git a/tests/acceptance/tests/Categories/NavigateThroughStorefrontMenu.spec.ts b/tests/acceptance/tests/Categories/NavigateThroughStorefrontMenu.spec.ts
+index a5ab1c838001..4a83828ea4fa 100644
+--- a/tests/acceptance/tests/Categories/NavigateThroughStorefrontMenu.spec.ts
++++ b/tests/acceptance/tests/Categories/NavigateThroughStorefrontMenu.spec.ts
+@@ -4,7 +4,8 @@ test(
+     'As a customer, I want breadcrumb to update when I select a category to understand my location on the site.',
+     { tag: '@Categories' },
+     async ({ ShopCustomer, StorefrontHome, TestDataService, InstanceMeta }) => {
+-        test.skip(InstanceMeta.features['V6_7_0_0'], 'Blocked by https://shopware.atlassian.net/browse/NEXT-40154');
++        test.skip(InstanceMeta.features['ACCESSIBILITY_TWEAKS'], 'Blocked by https://shopware.atlassian.net/browse/NEXT-40154, ' +
++            'https://shopware.atlassian.net/browse/NEXT-40634');
+ 
+         const category1 = await TestDataService.createCategory({ type: 'folder' });
+         const category2 = await TestDataService.createCategory({ type: 'page' });
+diff --git a/tests/acceptance/tests/Settings/BasicConsentBannerDeclineCookies.spec.ts b/tests/acceptance/tests/Settings/BasicConsentBannerDeclineCookies.spec.ts
+index b0a691f44394..a149bafe80e4 100644
+--- a/tests/acceptance/tests/Settings/BasicConsentBannerDeclineCookies.spec.ts
++++ b/tests/acceptance/tests/Settings/BasicConsentBannerDeclineCookies.spec.ts
+@@ -1,13 +1,15 @@
+ import { test } from '@fixtures/AcceptanceTest';
+ 
+-test('As a shop customer, I want to continue shopping without accepting the cookies in the storefront.', { tag: '@Settings' }, async ({
++test(
++    'As a shop customer, I want to continue shopping without accepting the cookies in the storefront.', { tag: '@Settings' }, async ({
+     ShopCustomer,
+     StorefrontHome,
+     TestDataService,
+     InstanceMeta,
+ }) => {
+     test.skip(InstanceMeta.isSaaS, 'Cache invalidation does not happen immediately on SaaS');
+-    test.skip(InstanceMeta.features['V6_7_0_0'], 'This test is incompatible with V6_7_0_0. Ticket: https://shopware.atlassian.net/browse/NEXT-40156');
++    test.skip(InstanceMeta.features['ACCESSIBILITY_TWEAKS'], 'Blocked by https://shopware.atlassian.net/browse/NEXT-40635, ' +
++        'https://shopware.atlassian.net/browse/NEXT-40156');
+ 
+     await TestDataService.setSystemConfig({'core.basicInformation.acceptAllCookies': true});
+     const product = await TestDataService.createBasicProduct();
+diff --git a/tests/acceptance/tests/Settings/TaxFreeCartForCurrency.spec.ts b/tests/acceptance/tests/Settings/TaxFreeCartForCurrency.spec.ts
+index 17c8e07b6637..fd80359bc731 100644
+--- a/tests/acceptance/tests/Settings/TaxFreeCartForCurrency.spec.ts
++++ b/tests/acceptance/tests/Settings/TaxFreeCartForCurrency.spec.ts
+@@ -1,6 +1,7 @@
+ import { test } from '@fixtures/AcceptanceTest';
+ 
+-test('As a merchant, I would be able to adjust free tax for defined currency', { tag: '@Settings' }, async ({
++test(
++    'As a merchant, I would be able to adjust free tax for defined currency.', { tag: '@Settings' }, async ({
+     ShopCustomer,
+     TestDataService,
+     DefaultSalesChannel,
+@@ -17,8 +18,7 @@ test('As a merchant, I would be able to adjust free tax for defined currency', {
+     SubmitOrder,
+     InstanceMeta,
+ }) => {
+-
+-    test.skip(InstanceMeta.features['V6_7_0_0'], 'This test is incompatible with V6_7_0_0 Ticket already created: https://shopware.atlassian.net/browse/NEXT-40119');
++    test.skip(InstanceMeta.features['ACCESSIBILITY_TWEAKS'], 'Blocked by accessibility flag: https://shopware.atlassian.net/browse/NEXT-40636');
+ 
+     const product = await TestDataService.createBasicProduct();
+     const currency = await TestDataService.createCurrency({ taxFreeFrom: 5 });

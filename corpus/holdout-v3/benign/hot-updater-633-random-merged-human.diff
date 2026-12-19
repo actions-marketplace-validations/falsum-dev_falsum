@@ -1,0 +1,207 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: gronxb/hot-updater (1402 stars, license=NOASSERTION)
+# PR: https://github.com/gronxb/hot-updater/pull/633
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: RANDOM_MERGED_HUMAN
+# TriageMatch: plugins/plugin-core/src/createBlobDatabasePlugin.spec.ts (11 changed test lines)
+# Files: prod=4, test=1
+diff --git a/.changeset/five-kiwis-carry.md b/.changeset/five-kiwis-carry.md
+new file mode 100644
+index 0000000000..9908668297
+--- /dev/null
++++ b/.changeset/five-kiwis-carry.md
+@@ -0,0 +1,6 @@
++---
++"@hot-updater/test-utils": patch
++"@hot-updater/plugin-core": patch
++---
++
++fix(aws): semver bounded range matching bug (#632)
+diff --git a/packages/test-utils/src/setupGetUpdateInfoTestSuite.ts b/packages/test-utils/src/setupGetUpdateInfoTestSuite.ts
+index ae27df7db1..07587bc77f 100644
+--- a/packages/test-utils/src/setupGetUpdateInfoTestSuite.ts
++++ b/packages/test-utils/src/setupGetUpdateInfoTestSuite.ts
+@@ -958,6 +958,53 @@ export const setupGetUpdateInfoTestSuite = ({
+         status: "UPDATE",
+       });
+     });
++
++    it("applies update for bounded range >= 5.7.0 <= 5.7.4 with app version 5.7.3 (Issue #632)", async () => {
++      const bundles: Bundle[] = [
++        {
++          ...DEFAULT_BUNDLE_APP_VERSION_STRATEGY,
++          targetAppVersion: ">= 5.7.0 <= 5.7.4",
++          enabled: true,
++          id: "00000000-0000-0000-0000-000000000001",
++          shouldForceUpdate: false,
++        },
++      ];
++
++      const update = await getUpdateInfo(bundles, {
++        appVersion: "5.7.3",
++        bundleId: "00000000-0000-0000-0000-000000000000",
++        platform: "ios",
++        _updateStrategy: "appVersion",
++      });
++
++      expect(update).toMatchObject({
++        id: "00000000-0000-0000-0000-000000000001",
++        message: "hello",
++        shouldForceUpdate: false,
++        status: "UPDATE",
++      });
++    });
++
++    it("returns null for bounded range >= 5.7.0 <= 5.7.4 with app version 5.7.5 (Issue #632)", async () => {
++      const bundles: Bundle[] = [
++        {
++          ...DEFAULT_BUNDLE_APP_VERSION_STRATEGY,
++          targetAppVersion: ">= 5.7.0 <= 5.7.4",
++          enabled: true,
++          id: "00000000-0000-0000-0000-000000000001",
++          shouldForceUpdate: false,
++        },
++      ];
++
++      const update = await getUpdateInfo(bundles, {
++        appVersion: "5.7.5",
++        bundleId: "00000000-0000-0000-0000-000000000000",
++        platform: "ios",
++        _updateStrategy: "appVersion",
++      });
++
++      expect(update).toBeNull();
++    });
+   });
+ 
+   describe("fingerprint strategy", () => {
+diff --git a/packages/test-utils/src/setupSemverSatisfiesTestSuite.ts b/packages/test-utils/src/setupSemverSatisfiesTestSuite.ts
+index 000aa092f7..7a2c8d470b 100644
+--- a/packages/test-utils/src/setupSemverSatisfiesTestSuite.ts
++++ b/packages/test-utils/src/setupSemverSatisfiesTestSuite.ts
+@@ -228,4 +228,54 @@ export const setupSemverSatisfiesTestSuite = ({
+   it("range 1.2.3 - 2.0.0 should not satisfy version 2.0.1", async () => {
+     expect(await semverSatisfies("1.2.3 - 2.0.0", "2.0.1")).toBe(false);
+   });
++
++  // Bounded range tests with >= and <= operators (Issue #632)
++  it("range >= 5.7.0 <= 5.7.4 should satisfy version 5.7.3", async () => {
++    expect(await semverSatisfies(">= 5.7.0 <= 5.7.4", "5.7.3")).toBe(true);
++  });
++
++  it("range >= 5.7.0 <= 5.7.4 should satisfy version 5.7.0", async () => {
++    expect(await semverSatisfies(">= 5.7.0 <= 5.7.4", "5.7.0")).toBe(true);
++  });
++
++  it("range >= 5.7.0 <= 5.7.4 should satisfy version 5.7.4", async () => {
++    expect(await semverSatisfies(">= 5.7.0 <= 5.7.4", "5.7.4")).toBe(true);
++  });
++
++  it("range >= 5.7.0 <= 5.7.4 should not satisfy version 5.6.9", async () => {
++    expect(await semverSatisfies(">= 5.7.0 <= 5.7.4", "5.6.9")).toBe(false);
++  });
++
++  it("range >= 5.7.0 <= 5.7.4 should not satisfy version 5.7.5", async () => {
++    expect(await semverSatisfies(">= 5.7.0 <= 5.7.4", "5.7.5")).toBe(false);
++  });
++
++  // Additional bounded range tests with different whitespace patterns
++  it("range >=5.7.0 <=5.7.4 (no spaces around operators) should satisfy version 5.7.3", async () => {
++    expect(await semverSatisfies(">=5.7.0 <=5.7.4", "5.7.3")).toBe(true);
++  });
++
++  it("range >=  5.7.0  <=  5.7.4 (multiple spaces) should satisfy version 5.7.3", async () => {
++    expect(await semverSatisfies(">=  5.7.0  <=  5.7.4", "5.7.3")).toBe(true);
++  });
++
++  it("range >= 1.0.0 <= 2.0.0 should satisfy version 1.5.0", async () => {
++    expect(await semverSatisfies(">= 1.0.0 <= 2.0.0", "1.5.0")).toBe(true);
++  });
++
++  it("range >= 1.0.0 <= 2.0.0 should satisfy version 1.0.0", async () => {
++    expect(await semverSatisfies(">= 1.0.0 <= 2.0.0", "1.0.0")).toBe(true);
++  });
++
++  it("range >= 1.0.0 <= 2.0.0 should satisfy version 2.0.0", async () => {
++    expect(await semverSatisfies(">= 1.0.0 <= 2.0.0", "2.0.0")).toBe(true);
++  });
++
++  it("range >= 1.0.0 <= 2.0.0 should not satisfy version 0.9.9", async () => {
++    expect(await semverSatisfies(">= 1.0.0 <= 2.0.0", "0.9.9")).toBe(false);
++  });
++
++  it("range >= 1.0.0 <= 2.0.0 should not satisfy version 2.0.1", async () => {
++    expect(await semverSatisfies(">= 1.0.0 <= 2.0.0", "2.0.1")).toBe(false);
++  });
+ };
+diff --git a/plugins/plugin-core/src/createBlobDatabasePlugin.spec.ts b/plugins/plugin-core/src/createBlobDatabasePlugin.spec.ts
+index 90a0759d4e..c4f4b67a2e 100644
+--- a/plugins/plugin-core/src/createBlobDatabasePlugin.spec.ts
++++ b/plugins/plugin-core/src/createBlobDatabasePlugin.spec.ts
+@@ -1743,8 +1743,9 @@ describe("blobDatabase plugin", () => {
+       await plugin.appendBundle(bundle);
+       await plugin.commitBundle();
+ 
+-      // Assert: All spaces should be removed
+-      const normalizedKey = "production/android/>1.0.0<2.0.0/update.json";
++      // Assert: Spaces within comparators should be removed, but space between
++      // different comparators must be preserved for valid semver syntax
++      const normalizedKey = "production/android/>1.0.0 <2.0.0/update.json";
+       expect(fakeStore[normalizedKey]).toBeDefined();
+     });
+ 
+@@ -2032,9 +2033,9 @@ describe("blobDatabase plugin", () => {
+         (inv) => inv.paths,
+       );
+ 
+-      // Paths should be URI encoded (>= becomes %3E%3D, spaces are removed first)
+-      // After normalization: ">=1.0.0<2.0.0"
+-      // After encoding: "%3E=1.0.0%3C2.0.0"
++      // Paths should be URI encoded
++      // After normalization: ">=1.0.0 <2.0.0" (space between comparators preserved)
++      // After encoding: "%3E=1.0.0%20%3C2.0.0" (space becomes %20)
+       const encodedUpdateJsonPath = invalidatedPaths.find((path) =>
+         path.includes("update.json"),
+       );
+diff --git a/plugins/plugin-core/src/createBlobDatabasePlugin.ts b/plugins/plugin-core/src/createBlobDatabasePlugin.ts
+index 0c010ec4b4..696298bae9 100644
+--- a/plugins/plugin-core/src/createBlobDatabasePlugin.ts
++++ b/plugins/plugin-core/src/createBlobDatabasePlugin.ts
+@@ -15,13 +15,34 @@ function removeBundleInternalKeys(bundle: BundleWithUpdateJsonKey): Bundle {
+   return pureBundle;
+ }
+ 
+-// Helper function to normalize targetAppVersion by removing all whitespace
++// Helper function to normalize targetAppVersion for use as a storage key
++// while preserving spaces between different semver comparators.
++//
++// For semver ranges with multiple comparators (e.g., ">= 5.7.0 <= 5.7.4"),
++// spaces between the comparators are REQUIRED by npm/semver to parse correctly.
++// Without the space, ">=5.7.0<=5.7.4" is invalid semver syntax.
++//
++// This function:
++// 1. Removes spaces within a comparator (">= 5.7.0" → ">=5.7.0")
++// 2. Preserves single spaces between different comparators (">=5.7.0 <=5.7.4")
++// 3. Normalizes multiple spaces to single spaces
+ function normalizeTargetAppVersion(
+   version: string | null | undefined,
+ ): string | null {
+   if (!version) return null;
+-  // Remove all whitespace characters (spaces, tabs, newlines, etc.)
+-  return version.replace(/\s+/g, "");
++
++  // First, normalize multiple whitespace to single spaces and trim
++  let normalized = version.replace(/\s+/g, " ").trim();
++
++  // Remove spaces between operators and version numbers within each comparator
++  // Matches: operator (>=, <=, >, <, =, ~, ^) followed by optional space and version
++  // This turns ">= 5.7.0" into ">=5.7.0" while keeping space between comparators
++  normalized = normalized.replace(
++    /([><=~^]+)\s+(\d)/g,
++    (_match, operator, digit) => `${operator}${digit}`,
++  );
++
++  return normalized;
+ }
+ 
+ // Helper function to check if a version string is an exact version (not a range)

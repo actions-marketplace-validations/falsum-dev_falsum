@@ -1,0 +1,593 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate — Topup (UNTRUNCATED Full PR Diff)
+# Repo: oven-sh/bun (88977 stars, license=NOASSERTION)
+# PR: https://github.com/oven-sh/bun/pull/16067
+# Title: Fix bug with PATH in Bun.spawn
+# Agent: Cursor | Merged: true | TriageBucket: SKIP_OR_ONLY
+# TriageMatch: it.skip("can create an array from a C array of Locals", async () => {
+# Files: prod=3, test=3
+diff --git a/src/bun.js/api/bun/subprocess.zig b/src/bun.js/api/bun/subprocess.zig
+index 7c8774d54839..1bdb200b6469 100644
+--- a/src/bun.js/api/bun/subprocess.zig
++++ b/src/bun.js/api/bun/subprocess.zig
+@@ -1703,6 +1703,8 @@ pub const Subprocess = struct {
+         return spawnMaybeSync(globalThis, args, secondaryArgsValue, true);
+     }
+ 
++    extern "C" const BUN_DEFAULT_PATH_FOR_SPAWN: [*:0]const u8;
++
+     // This is split into a separate function to conserve stack space.
+     // On Windows, a single path buffer can take 64 KB.
+     fn getArgv0(globalThis: *JSC.JSGlobalObject, PATH: []const u8, cwd: []const u8, argv0: ?[*:0]const u8, first_cmd: JSValue, allocator: std.mem.Allocator) bun.JSError!struct {
+@@ -1717,14 +1719,30 @@ pub const Subprocess = struct {
+ 
+         var actual_argv0: [:0]const u8 = "";
+ 
+-        if (argv0 == null) {
+-            const resolved = Which.which(path_buf, PATH, cwd, arg0.slice()) orelse {
+-                return throwCommandNotFound(globalThis, arg0.slice());
+-            };
+-            actual_argv0 = try allocator.dupeZ(u8, resolved);
++        const argv0_to_use: []const u8 = if (argv0) |_argv0|
++            bun.sliceTo(_argv0, 0)
++        else
++            arg0.slice();
++
++        // This mimicks libuv's behavior, which mimicks execvpe
++        // Only resolve from $PATH when the command is not an absolute path
++        const PATH_to_use: []const u8 = if (strings.containsChar(argv0_to_use, '/'))
++            ""
++            // If no $PATH is provided, we fallback to the one from environ
++            // This is already the behavior of the PATH passed in here.
++        else if (PATH.len > 0)
++            PATH
++        else if (comptime Environment.isPosix)
++            // If the user explicitly passed an empty $PATH, we fallback to the OS-specific default (which libuv also does)
++            bun.sliceTo(BUN_DEFAULT_PATH_FOR_SPAWN, 0)
++        else
++            "";
++
++        if (PATH_to_use.len == 0) {
++            actual_argv0 = try allocator.dupeZ(u8, argv0_to_use);
+         } else {
+-            const resolved = Which.which(path_buf, PATH, cwd, bun.sliceTo(argv0.?, 0)) orelse {
+-                return throwCommandNotFound(globalThis, arg0.slice());
++            const resolved = Which.which(path_buf, PATH_to_use, cwd, argv0_to_use) orelse {
++                return throwCommandNotFound(globalThis, argv0_to_use);
+             };
+             actual_argv0 = try allocator.dupeZ(u8, resolved);
+         }
+@@ -1735,6 +1753,41 @@ pub const Subprocess = struct {
+         };
+     }
+ 
++    fn getArgv(globalThis: *JSC.JSGlobalObject, args: JSValue, PATH: []const u8, cwd: []const u8, argv0: *?[*:0]const u8, allocator: std.mem.Allocator, argv: *std.ArrayList(?[*:0]const u8)) bun.JSError!void {
++        var cmds_array = args.arrayIterator(globalThis);
++        // + 1 for argv0
++        // + 1 for null terminator
++        argv.* = try @TypeOf(argv.*).initCapacity(allocator, cmds_array.len + 2);
++
++        if (args.isEmptyOrUndefinedOrNull()) {
++            return globalThis.throwInvalidArguments("cmd must be an array of strings", .{});
++        }
++
++        if (cmds_array.len == 0) {
++            return globalThis.throwInvalidArguments("cmd must not be empty", .{});
++        }
++
++        const argv0_result = try getArgv0(globalThis, PATH, cwd, argv0.*, cmds_array.next().?, allocator);
++
++        argv0.* = argv0_result.argv0.ptr;
++        argv.appendAssumeCapacity(argv0_result.arg0.ptr);
++
++        while (cmds_array.next()) |value| {
++            const arg = try value.toBunString2(globalThis);
++            defer arg.deref();
++
++            // if the string is empty, ignore it, don't add it to the argv
++            if (arg.isEmpty()) {
++                continue;
++            }
++            argv.appendAssumeCapacity(try arg.toOwnedSliceZ(allocator));
++        }
++
++        if (argv.items.len == 0) {
++            return globalThis.throwInvalidArguments("cmd must be an array of strings", .{});
++        }
++    }
++
+     pub fn spawnMaybeSync(
+         globalThis: *JSC.JSGlobalObject,
+         args_: JSValue,
+@@ -1830,40 +1883,6 @@ pub const Subprocess = struct {
+                 }
+             }
+ 
+-            {
+-                var cmds_array = cmd_value.arrayIterator(globalThis);
+-                // + 1 for argv0
+-                // + 1 for null terminator
+-                argv = try @TypeOf(argv).initCapacity(allocator, cmds_array.len + 2);
+-
+-                if (cmd_value.isEmptyOrUndefinedOrNull()) {
+-                    return globalThis.throwInvalidArguments("cmd must be an array of strings", .{});
+-                }
+-
+-                if (cmds_array.len == 0) {
+-                    return globalThis.throwInvalidArguments("cmd must not be empty", .{});
+-                }
+-
+-                const argv0_result = try getArgv0(globalThis, PATH, cwd, argv0, cmds_array.next().?, allocator);
+-                argv0 = argv0_result.argv0.ptr;
+-                argv.appendAssumeCapacity(argv0_result.arg0.ptr);
+-
+-                while (cmds_array.next()) |value| {
+-                    const arg = try value.toBunString2(globalThis);
+-                    defer arg.deref();
+-
+-                    // if the string is empty, ignore it, don't add it to the argv
+-                    if (arg.isEmpty()) {
+-                        continue;
+-                    }
+-                    argv.appendAssumeCapacity(try arg.toOwnedSliceZ(allocator));
+-                }
+-
+-                if (argv.items.len == 0) {
+-                    return globalThis.throwInvalidArguments("cmd must be an array of strings", .{});
+-                }
+-            }
+-
+             if (args != .zero and args.isObject()) {
+                 // This must run before the stdio parsing happens
+                 if (!is_sync) {
+@@ -1930,11 +1949,15 @@ pub const Subprocess = struct {
+ 
+                     override_env = true;
+                     // If the env object does not include a $PATH, it must disable path lookup for argv[0]
+-                    PATH = "";
++                    var NEW_PATH: []const u8 = "";
+                     var envp_managed = env_array.toManaged(allocator);
+-                    try appendEnvpFromJS(globalThis, object, &envp_managed, &PATH);
++                    try appendEnvpFromJS(globalThis, object, &envp_managed, &NEW_PATH);
+                     env_array = envp_managed.moveToUnmanaged();
++                    PATH = NEW_PATH;
+                 }
++
++                try getArgv(globalThis, cmd_value, PATH, cwd, &argv0, allocator, &argv);
++
+                 if (try args.get(globalThis, "stdio")) |stdio_val| {
+                     if (!stdio_val.isEmptyOrUndefinedOrNull()) {
+                         if (stdio_val.jsType().isArray()) {
+@@ -2007,6 +2030,8 @@ pub const Subprocess = struct {
+                         }
+                     }
+                 }
++            } else {
++                try getArgv(globalThis, cmd_value, PATH, cwd, &argv0, allocator, &argv);
+             }
+         }
+ 
+@@ -2124,6 +2149,20 @@ pub const Subprocess = struct {
+         }) {
+             .err => |err| {
+                 spawn_options.deinit();
++                switch (err.getErrno()) {
++                    .ACCES, .NOENT, .PERM, .ISDIR, .NOTDIR => {
++                        const display_path: [:0]const u8 = if (argv0 != null)
++                            std.mem.sliceTo(argv0.?, 0)
++                        else if (argv.items.len > 0 and argv.items[0] != null)
++                            std.mem.sliceTo(argv.items[0].?, 0)
++                        else
++                            "";
++                        if (display_path.len > 0)
++                            return globalThis.throwValue(err.withPath(display_path).toJSC(globalThis));
++                    },
++                    else => {},
++                }
++
+                 return globalThis.throwValue(err.toJSC(globalThis));
+             },
+             .result => |result| result,
+diff --git a/src/bun.js/bindings/c-bindings.cpp b/src/bun.js/bindings/c-bindings.cpp
+index 8268b1cab293..cf6a95fcc11a 100644
+--- a/src/bun.js/bindings/c-bindings.cpp
++++ b/src/bun.js/bindings/c-bindings.cpp
+@@ -870,3 +870,13 @@ extern "C" void Bun__unregisterSignalsForForwarding()
+ }
+ 
+ #endif
++
++#if OS(LINUX) || OS(DARWIN)
++#include <paths.h>
++
++extern "C" const char* BUN_DEFAULT_PATH_FOR_SPAWN = _PATH_DEFPATH;
++#elif OS(WINDOWS)
++extern "C" const char* BUN_DEFAULT_PATH_FOR_SPAWN = "C:\\Windows\\System32;C:\\Windows;";
++#else
++extern "C" const char* BUN_DEFAULT_PATH_FOR_SPAWN = "/usr/bin:/bin";
++#endif
+diff --git a/test/js/bun/spawn/spawn-path.test.ts b/test/js/bun/spawn/spawn-path.test.ts
+new file mode 100644
+index 000000000000..d47876c33e07
+--- /dev/null
++++ b/test/js/bun/spawn/spawn-path.test.ts
+@@ -0,0 +1,26 @@
++import { test, expect } from "bun:test";
++import { chmodSync } from "fs";
++import { isWindows, tempDirWithFiles, bunEnv } from "harness";
++import path from "path";
++
++test.skipIf(isWindows)("spawn uses PATH from env if present", async () => {
++  const tmpDir = await tempDirWithFiles("spawn-path", {
++    "test-script": `#!/usr/bin/env bash
++echo "hello from script"`,
++  });
++
++  chmodSync(path.join(tmpDir, "test-script"), 0o777);
++
++  const proc = Bun.spawn(["test-script"], {
++    env: {
++      ...bunEnv,
++      PATH: tmpDir + ":" + bunEnv.PATH,
++    },
++  });
++
++  const output = await new Response(proc.stdout).text();
++  expect(output.trim()).toBe("hello from script");
++
++  const status = await proc.exited;
++  expect(status).toBe(0);
++});
+diff --git a/test/js/node/child_process/child_process.test.ts b/test/js/node/child_process/child_process.test.ts
+index a259c6897da0..961f9634d36c 100644
+--- a/test/js/node/child_process/child_process.test.ts
++++ b/test/js/node/child_process/child_process.test.ts
+@@ -195,8 +195,8 @@ describe("spawn()", () => {
+   it("should allow us to set env", async () => {
+     async function getChildEnv(env: any): Promise<object> {
+       const result: string = await new Promise(resolve => {
+-        const child = spawn(bunExe(), ["-e", "process.stdout.write(JSON.stringify(process.env))"], { env });
+-        child.stdout.on("data", data => {
++        const child = spawn(bunExe(), ["-e", "process.stderr.write(JSON.stringify(process.env))"], { env });
++        child.stderr.on("data", data => {
+           resolve(data.toString());
+         });
+       });
+@@ -231,6 +231,7 @@ describe("spawn()", () => {
+       {
+         argv0: bun,
+         stdio: ["inherit", "pipe", "inherit"],
++        env: bunEnv,
+       },
+     );
+     delete process.env.NO_COLOR;
+diff --git a/test/js/web/streams/streams.test.js b/test/js/web/streams/streams.test.js
+index 1caa6eb7aecc..b8636ccf9f8a 100644
+--- a/test/js/web/streams/streams.test.js
++++ b/test/js/web/streams/streams.test.js
+@@ -7,7 +7,7 @@ import {
+   readableStreamToText,
+ } from "bun";
+ import { describe, expect, it, test } from "bun:test";
+-import { tmpdirSync, isWindows, isMacOS } from "harness";
++import { tmpdirSync, isWindows, isMacOS, bunEnv } from "harness";
+ import { mkfifo } from "mkfifo";
+ import { createReadStream, realpathSync, unlinkSync, writeFileSync } from "node:fs";
+ import { join } from "node:path";
+@@ -445,6 +445,7 @@ it.todoIf(isWindows || isMacOS)("Bun.file() read text from pipe", async () => {
+     stdout: "pipe",
+     stdin: null,
+     env: {
++      ...bunEnv,
+       FIFO_TEST: large,
+     },
+   });
+diff --git a/test/v8/v8.test.ts b/test/v8/v8.test.ts
+index 1f4ff131ea96..d2a3a468ba4c 100644
+--- a/test/v8/v8.test.ts
++++ b/test/v8/v8.test.ts
+@@ -1,6 +1,6 @@
+ import { spawn, spawnSync } from "bun";
+ import { beforeAll, describe, expect, it } from "bun:test";
+-import { bunEnv, bunExe, tmpdirSync, isWindows, isMusl, isBroken } from "harness";
++import { bunEnv, bunExe, tmpdirSync, isWindows, isMusl, isBroken, nodeExe } from "harness";
+ import assert from "node:assert";
+ import fs from "node:fs/promises";
+ import { join, basename } from "path";
+@@ -38,7 +38,7 @@ const directories = {
+ };
+ 
+ async function install(srcDir: string, tmpDir: string, runtime: Runtime): Promise<void> {
+-  await fs.cp(srcDir, tmpDir, { recursive: true });
++  await fs.cp(srcDir, tmpDir, { recursive: true, force: true });
+   const install = spawn({
+     cmd: [bunExe(), "install", "--ignore-scripts"],
+     cwd: tmpDir,
+@@ -47,9 +47,9 @@ async function install(srcDir: string, tmpDir: string, runtime: Runtime): Promis
+     stdout: "inherit",
+     stderr: "inherit",
+   });
+-  await install.exited;
+-  if (install.exitCode != 0) {
+-    throw new Error("build failed");
++  const exitCode = await install.exited;
++  if (exitCode !== 0) {
++    throw new Error(`install failed: ${exitCode}`);
+   }
+ }
+ 
+@@ -63,20 +63,24 @@ async function build(
+     cmd:
+       runtime == Runtime.bun
+         ? [bunExe(), "x", "--bun", "node-gyp", "rebuild", buildMode == BuildMode.debug ? "--debug" : "--release"]
+-        : ["npx", "node-gyp", "rebuild", "--release"], // for node.js we don't bother with debug mode
++        : [bunExe(), "x", "node-gyp", "rebuild", "--release"], // for node.js we don't bother with debug mode
+     cwd: tmpDir,
+     env: bunEnv,
+     stdin: "inherit",
+     stdout: "pipe",
+     stderr: "pipe",
+   });
+-  await build.exited;
+-  const out = await new Response(build.stdout).text();
+-  const err = await new Response(build.stderr).text();
+-  if (build.exitCode != 0) {
++  const [exitCode, out, err] = await Promise.all([
++    build.exited,
++    new Response(build.stdout).text(),
++    new Response(build.stderr).text(),
++  ]);
++  if (exitCode !== 0) {
+     console.error(err);
+-    throw new Error("build failed");
++    console.log(out);
++    throw new Error(`build failed: ${exitCode}`);
+   }
++
+   return {
+     out,
+     err,
+@@ -112,89 +116,89 @@ describe.todoIf(isBroken && isMusl)("node:v8", () => {
+   });
+ 
+   describe("module lifecycle", () => {
+-    it("can call a basic native function", () => {
+-      checkSameOutput("test_v8_native_call", []);
++    it("can call a basic native function", async () => {
++      await checkSameOutput("test_v8_native_call", []);
+     });
+   });
+ 
+   describe("primitives", () => {
+-    it("can create and distinguish between null, undefined, true, and false", () => {
+-      checkSameOutput("test_v8_primitives", []);
++    it("can create and distinguish between null, undefined, true, and false", async () => {
++      await checkSameOutput("test_v8_primitives", []);
+     });
+   });
+ 
+   describe("Number", () => {
+-    it("can create small integer", () => {
+-      checkSameOutput("test_v8_number_int", []);
++    it("can create small integer", async () => {
++      await checkSameOutput("test_v8_number_int", []);
+     });
+     // non-i32 v8::Number is not implemented yet
+-    it("can create large integer", () => {
+-      checkSameOutput("test_v8_number_large_int", []);
++    it("can create large integer", async () => {
++      await checkSameOutput("test_v8_number_large_int", []);
+     });
+-    it("can create fraction", () => {
+-      checkSameOutput("test_v8_number_fraction", []);
++    it("can create fraction", async () => {
++      await checkSameOutput("test_v8_number_fraction", []);
+     });
+   });
+ 
+   describe("String", () => {
+-    it("can create and read back strings with only ASCII characters", () => {
+-      checkSameOutput("test_v8_string_ascii", []);
++    it("can create and read back strings with only ASCII characters", async () => {
++      await checkSameOutput("test_v8_string_ascii", []);
+     });
+     // non-ASCII strings are not implemented yet
+-    it("can create and read back strings with UTF-8 characters", () => {
+-      checkSameOutput("test_v8_string_utf8", []);
++    it("can create and read back strings with UTF-8 characters", async () => {
++      await checkSameOutput("test_v8_string_utf8", []);
+     });
+-    it("handles replacement correctly in strings with invalid UTF-8 sequences", () => {
+-      checkSameOutput("test_v8_string_invalid_utf8", []);
++    it("handles replacement correctly in strings with invalid UTF-8 sequences", async () => {
++      await checkSameOutput("test_v8_string_invalid_utf8", []);
+     });
+-    it("can create strings from null-terminated Latin-1 data", () => {
+-      checkSameOutput("test_v8_string_latin1", []);
++    it("can create strings from null-terminated Latin-1 data", async () => {
++      await checkSameOutput("test_v8_string_latin1", []);
+     });
+     describe("WriteUtf8", () => {
+-      it("truncates the string correctly", () => {
+-        checkSameOutput("test_v8_string_write_utf8", []);
++      it("truncates the string correctly", async () => {
++        await checkSameOutput("test_v8_string_write_utf8", []);
+       });
+     });
+   });
+ 
+   describe("External", () => {
+-    it("can create an external and read back the correct value", () => {
+-      checkSameOutput("test_v8_external", []);
++    it("can create an external and read back the correct value", async () => {
++      await checkSameOutput("test_v8_external", []);
+     });
+   });
+ 
+   describe("Object", () => {
+-    it("can create an object and set properties", () => {
+-      checkSameOutput("test_v8_object", []);
++    it("can create an object and set properties", async () => {
++      await checkSameOutput("test_v8_object", []);
+     });
+   });
+   describe("Array", () => {
+     // v8::Array::New is broken as it still tries to reinterpret locals as JSValues
+-    it.skip("can create an array from a C array of Locals", () => {
+-      checkSameOutput("test_v8_array_new", []);
++    it.skip("can create an array from a C array of Locals", async () => {
++      await checkSameOutput("test_v8_array_new", []);
+     });
+   });
+ 
+   describe("ObjectTemplate", () => {
+-    it("creates objects with internal fields", () => {
+-      checkSameOutput("test_v8_object_template", []);
++    it("creates objects with internal fields", async () => {
++      await checkSameOutput("test_v8_object_template", []);
+     });
+   });
+ 
+   describe("FunctionTemplate", () => {
+-    it("keeps the data parameter alive", () => {
+-      checkSameOutput("test_v8_function_template", []);
++    it("keeps the data parameter alive", async () => {
++      await checkSameOutput("test_v8_function_template", []);
+     });
+   });
+ 
+   describe("Function", () => {
+-    it("correctly receives all its arguments from JS", () => {
+-      checkSameOutput("print_values_from_js", [5.0, true, null, false, "meow", {}]);
+-      checkSameOutput("print_native_function", []);
++    it("correctly receives all its arguments from JS", async () => {
++      await checkSameOutput("print_values_from_js", [5.0, true, null, false, "async meow", {}]);
++      await checkSameOutput("print_native_function", []);
+     });
+ 
+-    it("correctly receives the this value from JS", () => {
+-      checkSameOutput("call_function_with_weird_this_values", []);
++    it("correctly receives the this value from JS", async () => {
++      await checkSameOutput("call_function_with_weird_this_values", []);
+     });
+   });
+ 
+@@ -213,44 +217,56 @@ describe.todoIf(isBroken && isMusl)("node:v8", () => {
+   });
+ 
+   describe("Global", () => {
+-    it("can create, modify, and read the value from global handles", () => {
+-      checkSameOutput("test_v8_global", []);
++    it("can create, modify, and read the value from global handles", async () => {
++      await checkSameOutput("test_v8_global", []);
+     });
+   });
+ 
+   describe("HandleScope", () => {
+-    it("can hold a lot of locals", () => {
+-      checkSameOutput("test_many_v8_locals", []);
++    it("can hold a lot of locals", async () => {
++      await checkSameOutput("test_many_v8_locals", []);
+     });
+-    it("keeps GC objects alive", () => {
+-      checkSameOutput("test_handle_scope_gc", []);
++    it("keeps GC objects alive", async () => {
++      await checkSameOutput("test_handle_scope_gc", []);
+     }, 10000);
+   });
+ 
+   describe("EscapableHandleScope", () => {
+-    it("keeps handles alive in the outer scope", () => {
+-      checkSameOutput("test_v8_escapable_handle_scope", []);
++    it("keeps handles alive in the outer scope", async () => {
++      await checkSameOutput("test_v8_escapable_handle_scope", []);
+     });
+   });
+ 
+   describe("uv_os_getpid", () => {
+-    it.skipIf(isWindows)("returns the same result as getpid on POSIX", () => {
+-      checkSameOutput("test_uv_os_getpid", []);
++    it.skipIf(isWindows)("returns the same result as getpid on POSIX", async () => {
++      await checkSameOutput("test_uv_os_getpid", []);
+     });
+   });
+ 
+   describe("uv_os_getppid", () => {
+-    it.skipIf(isWindows)("returns the same result as getppid on POSIX", () => {
+-      checkSameOutput("test_uv_os_getppid", []);
++    it.skipIf(isWindows)("returns the same result as getppid on POSIX", async () => {
++      await checkSameOutput("test_uv_os_getppid", []);
+     });
+   });
+ });
+ 
+-function checkSameOutput(testName: string, args: any[], thisValue?: any) {
+-  const nodeResult = runOn(Runtime.node, BuildMode.release, testName, args, thisValue).trim();
+-  let bunReleaseResult = runOn(Runtime.bun, BuildMode.release, testName, args, thisValue);
+-  let bunDebugResult = runOn(Runtime.bun, BuildMode.debug, testName, args, thisValue);
+-
++async function checkSameOutput(testName: string, args: any[], thisValue?: any) {
++  const [nodeResultResolution, bunReleaseResultResolution, bunDebugResultResolution] = await Promise.allSettled([
++    runOn(Runtime.node, BuildMode.release, testName, args, thisValue),
++    runOn(Runtime.bun, BuildMode.release, testName, args, thisValue),
++    runOn(Runtime.bun, BuildMode.debug, testName, args, thisValue),
++  ]);
++  const errors = [nodeResultResolution, bunReleaseResultResolution, bunDebugResultResolution]
++    .filter(r => r.status === "rejected")
++    .map(r => r.reason);
++  if (errors.length > 0) {
++    throw new AggregateError(errors);
++  }
++  let [nodeResult, bunReleaseResult, bunDebugResult] = [
++    nodeResultResolution,
++    bunReleaseResultResolution,
++    bunDebugResultResolution,
++  ].map(r => (r as any).value);
+   // remove all debug logs
+   bunReleaseResult = bunReleaseResult.replaceAll(/^\[\w+\].+$/gm, "").trim();
+   bunDebugResult = bunDebugResult.replaceAll(/^\[\w+\].+$/gm, "").trim();
+@@ -262,7 +278,7 @@ function checkSameOutput(testName: string, args: any[], thisValue?: any) {
+   return nodeResult;
+ }
+ 
+-function runOn(runtime: Runtime, buildMode: BuildMode, testName: string, jsArgs: any[], thisValue?: any) {
++async function runOn(runtime: Runtime, buildMode: BuildMode, testName: string, jsArgs: any[], thisValue?: any) {
+   if (runtime == Runtime.node) {
+     assert(buildMode == BuildMode.release);
+   }
+@@ -272,7 +288,7 @@ function runOn(runtime: Runtime, buildMode: BuildMode, testName: string, jsArgs:
+       : buildMode == BuildMode.debug
+         ? directories.bunDebug
+         : directories.bunRelease;
+-  const exe = runtime == Runtime.node ? "node" : bunExe();
++  const exe = runtime == Runtime.node ? (nodeExe() ?? "node") : bunExe();
+ 
+   const cmd = [
+     exe,
+@@ -286,16 +302,21 @@ function runOn(runtime: Runtime, buildMode: BuildMode, testName: string, jsArgs:
+     cmd.push("debug");
+   }
+ 
+-  const exec = spawnSync({
++  const proc = spawn({
+     cmd,
+     cwd: baseDir,
+     env: bunEnv,
++    stdio: ["inherit", "pipe", "pipe"],
+   });
+-  const errs = exec.stderr.toString();
++  const [exitCode, out, err] = await Promise.all([
++    proc.exited,
++    new Response(proc.stdout).text(),
++    new Response(proc.stderr).text(),
++  ]);
+   const crashMsg = `test ${testName} crashed under ${Runtime[runtime]} in ${BuildMode[buildMode]} mode`;
+-  if (errs !== "") {
+-    throw new Error(`${crashMsg}: ${errs}`);
++  if (exitCode !== 0) {
++    throw new Error(`${crashMsg}: ${err}\n${out}`.trim());
+   }
+-  expect(exec.success, crashMsg).toBeTrue();
+-  return exec.stdout.toString();
++  expect(exitCode, crashMsg).toBe(0);
++  return out.trim();
+ }

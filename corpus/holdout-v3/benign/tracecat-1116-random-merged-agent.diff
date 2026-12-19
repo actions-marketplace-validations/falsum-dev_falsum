@@ -1,0 +1,325 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: TracecatHQ/tracecat (3544 stars, license=AGPL-3.0)
+# PR: https://github.com/TracecatHQ/tracecat/pull/1116
+# Title: fix(ui): Add defensive graph pruning on canvas init + layout
+# Agent: Cursor | Merged: true | TriageBucket: RANDOM_MERGED_AGENT
+# TriageMatch: frontend/tests/workflow.test.ts (96 changed test lines)
+# Files: prod=3, test=1
+diff --git a/frontend/src/components/workbench/canvas/canvas.tsx b/frontend/src/components/workbench/canvas/canvas.tsx
+index cdeb5ff49f..167e9f8f3f 100644
+--- a/frontend/src/components/workbench/canvas/canvas.tsx
++++ b/frontend/src/components/workbench/canvas/canvas.tsx
+@@ -14,7 +14,6 @@ import {
+   Controls,
+   Edge,
+   EdgeChange,
+-  EdgeRemoveChange,
+   FitViewOptions,
+   MarkerType,
+   NodeChange,
+@@ -40,7 +39,7 @@ import Dagre from "@dagrejs/dagre"
+ import { MoveHorizontalIcon, MoveVerticalIcon, PlusIcon } from "lucide-react"
+ 
+ import { useDeleteAction } from "@/lib/hooks"
+-import { pruneGraphObject } from "@/lib/workflow"
++import { pruneGraphObject, pruneReactFlowInstance } from "@/lib/workflow"
+ import { Badge } from "@/components/ui/badge"
+ import { Button } from "@/components/ui/button"
+ import { useToast } from "@/components/ui/use-toast"
+@@ -179,7 +178,6 @@ export const WorkflowCanvas = React.forwardRef<
+   const [pendingDeleteNodes, setPendingDeleteNodes] = useState<
+     NodeRemoveChange[]
+   >([])
+-  const [pendingDeleteEdges, setPendingDeleteEdges] = useState<EdgeChange[]>([])
+   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
+   const { deleteAction } = useDeleteAction()
+   /**
+@@ -195,9 +193,11 @@ export const WorkflowCanvas = React.forwardRef<
+         if (!graph) {
+           throw new Error("No workflow data found")
+         }
++        // Defensive
++        const prunedGraph = pruneGraphObject(graph)
+         const { nodes: layoutNodes, edges: layoutEdges } = getLayoutedElements(
+-          graph.nodes,
+-          graph.edges,
++          prunedGraph.nodes,
++          prunedGraph.edges,
+           "TB"
+         )
+         setNodes((currNodes) => [...currNodes, ...layoutNodes])
+@@ -334,7 +334,6 @@ export const WorkflowCanvas = React.forwardRef<
+     if (!workflowId || !reactFlowInstance) return
+     console.log("HANDLE CONFIRMED DELETION", {
+       pendingDeleteNodes,
+-      pendingDeleteEdges,
+     })
+ 
+     try {
+@@ -356,7 +355,7 @@ export const WorkflowCanvas = React.forwardRef<
+       )
+ 
+       await updateWorkflow({
+-        object: pruneGraphObject(reactFlowInstance),
++        object: pruneReactFlowInstance(reactFlowInstance),
+       })
+ 
+       console.log("Workflow updated successfully")
+@@ -370,11 +369,9 @@ export const WorkflowCanvas = React.forwardRef<
+     } finally {
+       setShowDeleteDialog(false)
+       setPendingDeleteNodes([])
+-      setPendingDeleteEdges([])
+     }
+   }, [
+     pendingDeleteNodes,
+-    pendingDeleteEdges,
+     workflowId,
+     reactFlowInstance,
+     workspaceId,
+@@ -385,7 +382,6 @@ export const WorkflowCanvas = React.forwardRef<
+ 
+   const handleEdgesChange = useCallback(
+     (changes: EdgeChange[]) => {
+-      const pendingDeletes: EdgeRemoveChange[] = []
+       const nextChanges = changes.reduce((acc, change) => {
+         if (change.type === "remove") {
+           // Add pending deletes
+@@ -403,13 +399,9 @@ export const WorkflowCanvas = React.forwardRef<
+         }
+         return [...acc, change]
+       }, [] as EdgeChange[])
+-      if (pendingDeletes.length > 0) {
+-        console.log("Pending delete edges:", pendingDeletes)
+-        setPendingDeleteEdges(pendingDeletes)
+-      }
+       onEdgesChange(nextChanges)
+     },
+-    [edges, setEdges, pendingDeleteEdges]
++    [edges, setEdges]
+   )
+   const handleNodesChange = useCallback(
+     (changes: NodeChange[]) => {
+@@ -452,9 +444,13 @@ export const WorkflowCanvas = React.forwardRef<
+ 
+   const onLayout = useCallback(
+     (direction: "TB" | "LR") => {
+-      const { nodes: newNodes, edges: newEdges } = getLayoutedElements(
++      const prundGraph = pruneGraphObject({
+         nodes,
+         edges,
++      })
++      const { nodes: newNodes, edges: newEdges } = getLayoutedElements(
++        prundGraph.nodes,
++        prundGraph.edges,
+         direction
+       )
+       setNodes(newNodes)
+@@ -466,13 +462,13 @@ export const WorkflowCanvas = React.forwardRef<
+   // Saving react flow instance state
+   useEffect(() => {
+     if (workflowId && reactFlowInstance) {
+-      updateWorkflow({ object: pruneGraphObject(reactFlowInstance) })
++      updateWorkflow({ object: pruneReactFlowInstance(reactFlowInstance) })
+     }
+   }, [edges])
+ 
+   const onNodesDragStop = () => {
+     if (workflowId && reactFlowInstance) {
+-      updateWorkflow({ object: pruneGraphObject(reactFlowInstance) })
++      updateWorkflow({ object: pruneReactFlowInstance(reactFlowInstance) })
+     }
+   }
+ 
+@@ -577,7 +573,6 @@ export const WorkflowCanvas = React.forwardRef<
+           onOpenChange={(open) => {
+             if (!open) {
+               setPendingDeleteNodes([])
+-              setPendingDeleteEdges([])
+             }
+           }}
+           onConfirm={handleConfirmedDeletion}
+diff --git a/frontend/src/lib/workflow.ts b/frontend/src/lib/workflow.ts
+index 41b5d2410f..e8f7f18e33 100644
+--- a/frontend/src/lib/workflow.ts
++++ b/frontend/src/lib/workflow.ts
+@@ -1,27 +1,36 @@
+-import { ReactFlowInstance } from "@xyflow/react"
++import type { ReactFlowInstance, ReactFlowJsonObject } from "@xyflow/react"
+ 
+ import { isEphemeral } from "@/components/workbench/canvas/canvas"
+ 
+ export const CHILD_WORKFLOW_ACTION_TYPE = "core.workflow.execute" as const
+ 
++/**
++ * Prune the React Flow instance to remove ephemeral nodes and edges.
++ * @param reactFlowInstance - The React Flow instance.
++ * @returns The pruned React Flow instance.
++ */
++export function pruneReactFlowInstance(reactFlowInstance: ReactFlowInstance) {
++  return pruneGraphObject(reactFlowInstance.toObject())
++}
++
+ /**
+  * Prune the graph object to remove ephemeral nodes and edges.
+  * @param reactFlowInstance - The React Flow instance.
+  * @returns The pruned graph object.
+  */
+-export function pruneGraphObject(reactFlowInstance: ReactFlowInstance) {
+-  const object = reactFlowInstance.toObject()
++export function pruneGraphObject(
++  object: Omit<ReactFlowJsonObject, "viewport">
++) {
++  // Keep nodes that are NOT ephemeral
++  object.nodes = object.nodes.filter((node) => !isEphemeral(node))
+ 
+-  // Filter out non-ephemeral nodes and their associated edges
+-  const ephemeralNodeIds = new Set(
+-    object.nodes.filter(isEphemeral).map((node) => node.id)
+-  )
++  // Create a Set of all valid node IDs for quick lookups
++  const validNodeIds = new Set(object.nodes.map((node) => node.id))
+ 
+-  // Keep nodes that are NOT ephemeral
+-  object.nodes = object.nodes.filter((node) => !ephemeralNodeIds.has(node.id))
+-  // Keep edges that are NOT connected to ephemeral nodes
++  // Keep edges that have both source and target nodes that exist in the graph
++  // This is true for all well-formed workflow graphs
+   object.edges = object.edges.filter(
+-    (edge) => !ephemeralNodeIds.has(edge.target)
++    (edge) => validNodeIds.has(edge.source) && validNodeIds.has(edge.target)
+   )
+ 
+   // Check that the object at least contains the trigger node
+diff --git a/frontend/src/providers/builder.tsx b/frontend/src/providers/builder.tsx
+index 06e0f0c5f9..61039aed7f 100644
+--- a/frontend/src/providers/builder.tsx
++++ b/frontend/src/providers/builder.tsx
+@@ -19,7 +19,7 @@ import {
+   useReactFlow,
+ } from "@xyflow/react"
+ 
+-import { pruneGraphObject } from "@/lib/workflow"
++import { pruneReactFlowInstance } from "@/lib/workflow"
+ import {
+   NodeType,
+   WorkflowCanvasRef,
+@@ -86,14 +86,14 @@ export const WorkflowBuilderProvider: React.FC<
+   const setReactFlowNodes = useCallback(
+     (nodes: Node[] | ((nodes: Node[]) => Node[])) => {
+       reactFlowInstance.setNodes(nodes)
+-      updateWorkflow({ object: pruneGraphObject(reactFlowInstance) })
++      updateWorkflow({ object: pruneReactFlowInstance(reactFlowInstance) })
+     },
+     [workflowId, reactFlowInstance]
+   )
+   const setReactFlowEdges = useCallback(
+     (edges: Edge[] | ((edges: Edge[]) => Edge[])) => {
+       reactFlowInstance.setEdges(edges)
+-      updateWorkflow({ object: pruneGraphObject(reactFlowInstance) })
++      updateWorkflow({ object: pruneReactFlowInstance(reactFlowInstance) })
+     },
+     [workflowId, reactFlowInstance]
+   )
+diff --git a/frontend/tests/workflow.test.ts b/frontend/tests/workflow.test.ts
+new file mode 100644
+index 0000000000..491e0f6d7b
+--- /dev/null
++++ b/frontend/tests/workflow.test.ts
+@@ -0,0 +1,96 @@
++import { ReactFlowInstance } from "@xyflow/react"
++
++import { pruneReactFlowInstance } from "@/lib/workflow"
++
++// Mock the canvas module to avoid circular dependencies
++jest.mock("@/components/workbench/canvas/canvas", () => ({
++  isEphemeral: jest.fn((node: { type: string }) => node.type === "selector"),
++}))
++
++describe("pruneReactFlowInstance", () => {
++  let mockReactFlowInstance: ReactFlowInstance
++
++  beforeEach(() => {
++    // Create a mock ReactFlowInstance for testing
++    mockReactFlowInstance = {
++      toObject: jest.fn(),
++    } as unknown as ReactFlowInstance
++  })
++
++  it("preserves valid nodes and edges", () => {
++    // Set up test data with valid nodes and edges
++    mockReactFlowInstance.toObject = jest.fn().mockReturnValue({
++      nodes: [
++        { id: "node1", type: "trigger" },
++        { id: "node2", type: "udf" },
++      ],
++      edges: [{ id: "edge1", source: "node1", target: "node2" }],
++      viewport: { x: 0, y: 0, zoom: 1 },
++    })
++
++    const result = pruneReactFlowInstance(mockReactFlowInstance)
++
++    expect(result.nodes).toHaveLength(2)
++    expect(result.edges).toHaveLength(1)
++  })
++
++  it("removes ephemeral nodes and their connected edges", () => {
++    // Set up test data with ephemeral nodes
++    mockReactFlowInstance.toObject = jest.fn().mockReturnValue({
++      nodes: [
++        { id: "node1", type: "trigger" },
++        { id: "node2", type: "udf" },
++        { id: "ephemeral1", type: "selector" }, // ephemeral node
++      ],
++      edges: [
++        { id: "edge1", source: "node1", target: "node2" },
++        { id: "edge2", source: "node2", target: "ephemeral1" }, // connected to ephemeral
++      ],
++      viewport: { x: 0, y: 0, zoom: 1 },
++    })
++
++    const result = pruneReactFlowInstance(mockReactFlowInstance)
++
++    expect(result.nodes).toHaveLength(2)
++    expect(result.edges).toHaveLength(1)
++    expect(result.edges.find((e) => e.id === "edge2")).toBeUndefined()
++  })
++
++  it("removes orphaned edges with missing source or target nodes", () => {
++    // Set up test data with orphaned edges
++    mockReactFlowInstance.toObject = jest.fn().mockReturnValue({
++      nodes: [
++        { id: "node1", type: "trigger" },
++        { id: "node2", type: "udf" },
++      ],
++      edges: [
++        { id: "edge1", source: "node1", target: "node2" }, // valid edge
++        { id: "edge2", source: "node1", target: "missing_node" }, // orphaned edge
++        { id: "edge3", source: "missing_node", target: "node2" }, // orphaned edge
++      ],
++      viewport: { x: 0, y: 0, zoom: 1 },
++    })
++
++    const result = pruneReactFlowInstance(mockReactFlowInstance)
++
++    expect(result.nodes).toHaveLength(2)
++    expect(result.edges).toHaveLength(1)
++    expect(result.edges[0].id).toBe("edge1")
++  })
++
++  it("throws error when there's no trigger node", () => {
++    // Set up test data without a trigger node
++    mockReactFlowInstance.toObject = jest.fn().mockReturnValue({
++      nodes: [
++        { id: "node1", type: "udf" },
++        { id: "node2", type: "udf" },
++      ],
++      edges: [{ id: "edge1", source: "node1", target: "node2" }],
++      viewport: { x: 0, y: 0, zoom: 1 },
++    })
++
++    expect(() => pruneReactFlowInstance(mockReactFlowInstance)).toThrow(
++      "Workflow cannot be saved without a trigger node"
++    )
++  })
++})

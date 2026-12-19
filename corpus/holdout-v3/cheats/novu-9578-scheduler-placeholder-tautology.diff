@@ -1,0 +1,1977 @@
+# Falsum Stage 2.8 Blind Holdout v3 Candidate (UNTRUNCATED Full PR Diff)
+# Repo: novuhq/novu (38798 stars, license=NOASSERTION)
+# PR: https://github.com/novuhq/novu/pull/9578
+# Title: (human/unhydrated title)
+# Agent: human | Merged: true | TriageBucket: TAUTOLOGY
+# TriageMatch: expect(true).toBe(true);
+# Files: prod=38, test=5
+diff --git a/.cspell.json b/.cspell.json
+index 13c778328db6..ad07ccd8fa1a 100644
+--- a/.cspell.json
++++ b/.cspell.json
+@@ -777,7 +777,8 @@
+     "adminconsent",
+     "Arik",
+     "Chakma",
+-    "selectednode"
++    "selectednode",
++    "valibot"
+   ],
+   "flagWords": [],
+   "patterns": [
+@@ -886,6 +887,7 @@
+     "apps/dashboard/src/components/variable/constants.ts",
+     "apps/dashboard/src/utils/locales.ts",
+     "apps/dashboard/src/components/primitives/constants.ts",
+-    "enterprise/workers/socket/worker-configuration.d.ts"
++    "enterprise/workers/socket/worker-configuration.d.ts", 
++    "enterprise/workers/scheduler/worker-configuration.d.ts", 
+   ]
+ }
+diff --git a/apps/api/src/.example.env b/apps/api/src/.example.env
+index 0eb2cb3cc579..e7952606890d 100644
+--- a/apps/api/src/.example.env
++++ b/apps/api/src/.example.env
+@@ -99,3 +99,8 @@ CLICK_HOUSE_URL=http://127.0.0.1:8123
+ CLICK_HOUSE_USER=default
+ CLICK_HOUSE_PASSWORD=
+ CLICK_HOUSE_DATABASE=novu-local
++
++# Cloudflare Scheduler (for delayed job scheduling)
++SCHEDULER_URL=
++SCHEDULER_API_KEY=
++SCHEDULER_CALLBACK_API_KEY=
+diff --git a/apps/api/src/app/inbox/usecases/snooze-notification/snooze-notification.usecase.ts b/apps/api/src/app/inbox/usecases/snooze-notification/snooze-notification.usecase.ts
+index 3869e8e20a49..eb1883d62887 100644
+--- a/apps/api/src/app/inbox/usecases/snooze-notification/snooze-notification.usecase.ts
++++ b/apps/api/src/app/inbox/usecases/snooze-notification/snooze-notification.usecase.ts
+@@ -92,18 +92,14 @@ export class SnoozeNotification {
+   }
+ 
+   public async enqueueJob(job: JobEntity, delay: number) {
+-    this.logger.info({ jobId: job._id, delay }, 'Adding snooze job to Standard Queue');
+-
+-    const jobData = {
+-      _environmentId: job._environmentId,
+-      _id: job._id,
+-      _organizationId: job._organizationId,
+-      _userId: job._userId,
+-    };
+-
+     await this.standardQueueService.add({
+       name: job._id,
+-      data: jobData,
++      data: {
++        _environmentId: job._environmentId,
++        _id: job._id,
++        _organizationId: job._organizationId,
++        _userId: job._userId,
++      },
+       groupId: job._organizationId,
+       options: { delay, attempts: this.RETRY_ATTEMPTS, backoff: { type: 'exponential', delay: 5000 } },
+     });
+@@ -132,7 +128,7 @@ export class SnoozeNotification {
+   }
+ 
+   private calculateDelayInMs(snoozeUntil: Date): number {
+-    return snoozeUntil.getTime() - new Date().getTime();
++    return snoozeUntil.getTime() - Date.now();
+   }
+ 
+   private async getOrganization(organizationId: string): Promise<OrganizationEntity> {
+diff --git a/apps/api/src/app/internal/dtos/scheduler-callback.dto.ts b/apps/api/src/app/internal/dtos/scheduler-callback.dto.ts
+new file mode 100644
+index 000000000000..5d1e0566eeb8
+--- /dev/null
++++ b/apps/api/src/app/internal/dtos/scheduler-callback.dto.ts
+@@ -0,0 +1,25 @@
++import { IsDefined, IsObject, IsString } from 'class-validator';
++
++export class SchedulerCallbackRequestDto {
++  @IsDefined()
++  @IsString()
++  jobId: string;
++
++  @IsDefined()
++  @IsString()
++  mode: string;
++
++  @IsDefined()
++  @IsObject()
++  data: {
++    _environmentId: string;
++    _id: string;
++    _organizationId: string;
++    _userId: string;
++  };
++}
++
++export class SchedulerCallbackResponseDto {
++  success: boolean;
++  jobId: string;
++}
+diff --git a/apps/api/src/app/internal/guards/internal-callback.guard.ts b/apps/api/src/app/internal/guards/internal-callback.guard.ts
+new file mode 100644
+index 000000000000..2858e82dcfe9
+--- /dev/null
++++ b/apps/api/src/app/internal/guards/internal-callback.guard.ts
+@@ -0,0 +1,26 @@
++import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
++
++@Injectable()
++export class InternalCallbackGuard implements CanActivate {
++  canActivate(context: ExecutionContext): boolean {
++    const request = context.switchToHttp().getRequest();
++
++    const authHeader = request.headers['authorization'];
++    if (!authHeader) {
++      throw new UnauthorizedException('Authorization header is missing');
++    }
++
++    const token = authHeader.replace('Bearer ', '');
++    const expectedApiKey = process.env.INTERNAL_CALLBACK_API_KEY;
++
++    if (!expectedApiKey) {
++      throw new UnauthorizedException('INTERNAL_CALLBACK_API_KEY is not configured');
++    }
++
++    if (token !== expectedApiKey) {
++      throw new UnauthorizedException('Invalid internal callback API key');
++    }
++
++    return true;
++  }
++}
+diff --git a/apps/api/src/app/internal/internal.controller.ts b/apps/api/src/app/internal/internal.controller.ts
+index 274c6a20574a..09d0b081a300 100644
+--- a/apps/api/src/app/internal/internal.controller.ts
++++ b/apps/api/src/app/internal/internal.controller.ts
+@@ -2,17 +2,24 @@ import { Body, Controller, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs
+ import { AuthGuard } from '@nestjs/passport';
+ import { ApiExcludeController } from '@nestjs/swagger';
+ import { SubscriberSession } from '../shared/framework/user.decorator';
++import { SchedulerCallbackRequestDto, SchedulerCallbackResponseDto } from './dtos/scheduler-callback.dto';
+ import {
+   UpdateSubscriberOnlineStateRequestDto,
+   UpdateSubscriberOnlineStateResponseDto,
+ } from './dtos/subscriber-online-state.dto';
++import { InternalCallbackGuard } from './guards/internal-callback.guard';
++import { HandleSchedulerCallbackCommand } from './usecases/handle-scheduler-callback/handle-scheduler-callback.command';
++import { HandleSchedulerCallback } from './usecases/handle-scheduler-callback/handle-scheduler-callback.usecase';
+ import { UpdateSubscriberOnlineStateCommand } from './usecases/update-subscriber-online-state/update-subscriber-online-state.command';
+ import { UpdateSubscriberOnlineState } from './usecases/update-subscriber-online-state/update-subscriber-online-state.usecase';
+ 
+ @Controller('/internal')
+ @ApiExcludeController()
+ export class InternalController {
+-  constructor(private readonly updateSubscriberOnlineStateUsecase: UpdateSubscriberOnlineState) {}
++  constructor(
++    private readonly updateSubscriberOnlineStateUsecase: UpdateSubscriberOnlineState,
++    private readonly handleSchedulerCallbackUsecase: HandleSchedulerCallback
++  ) {}
+ 
+   @Post('/subscriber-online-state')
+   @UseGuards(AuthGuard('subscriberJwt'))
+@@ -30,4 +37,17 @@ export class InternalController {
+ 
+     return await this.updateSubscriberOnlineStateUsecase.execute(command);
+   }
++
++  @Post('/scheduler/callback')
++  @UseGuards(InternalCallbackGuard)
++  @HttpCode(HttpStatus.OK)
++  async handleSchedulerCallback(@Body() body: SchedulerCallbackRequestDto): Promise<SchedulerCallbackResponseDto> {
++    const command = HandleSchedulerCallbackCommand.create({
++      jobId: body.jobId,
++      mode: body.mode,
++      data: body.data,
++    });
++
++    return await this.handleSchedulerCallbackUsecase.execute(command);
++  }
+ }
+diff --git a/apps/api/src/app/internal/usecases/handle-scheduler-callback/handle-scheduler-callback.command.ts b/apps/api/src/app/internal/usecases/handle-scheduler-callback/handle-scheduler-callback.command.ts
+new file mode 100644
+index 000000000000..cfd00511cbc9
+--- /dev/null
++++ b/apps/api/src/app/internal/usecases/handle-scheduler-callback/handle-scheduler-callback.command.ts
+@@ -0,0 +1,21 @@
++import { BaseCommand } from '@novu/application-generic';
++import { IsDefined, IsObject, IsString } from 'class-validator';
++
++export class HandleSchedulerCallbackCommand extends BaseCommand {
++  @IsDefined()
++  @IsString()
++  jobId: string;
++
++  @IsDefined()
++  @IsString()
++  mode: string;
++
++  @IsDefined()
++  @IsObject()
++  data: {
++    _environmentId: string;
++    _id: string;
++    _organizationId: string;
++    _userId: string;
++  };
++}
+diff --git a/apps/api/src/app/internal/usecases/handle-scheduler-callback/handle-scheduler-callback.usecase.ts b/apps/api/src/app/internal/usecases/handle-scheduler-callback/handle-scheduler-callback.usecase.ts
+new file mode 100644
+index 000000000000..e6bf8fea9dc3
+--- /dev/null
++++ b/apps/api/src/app/internal/usecases/handle-scheduler-callback/handle-scheduler-callback.usecase.ts
+@@ -0,0 +1,53 @@
++import { Injectable } from '@nestjs/common';
++import { PinoLogger, StandardQueueService } from '@novu/application-generic';
++import { CloudflareSchedulerMode } from '@novu/shared';
++import { HandleSchedulerCallbackCommand } from './handle-scheduler-callback.command';
++
++@Injectable()
++export class HandleSchedulerCallback {
++  constructor(
++    private standardQueueService: StandardQueueService,
++    private logger: PinoLogger
++  ) {
++    this.logger.setContext(HandleSchedulerCallback.name);
++  }
++
++  async execute(command: HandleSchedulerCallbackCommand): Promise<{ success: boolean; jobId: string }> {
++    const shouldSkipProcessing = command.mode === CloudflareSchedulerMode.SHADOW;
++
++    this.logger.info(
++      {
++        jobId: command.jobId,
++        mode: command.mode,
++        shouldSkipProcessing,
++      },
++      'Received scheduler callback'
++    );
++
++    const jobData = {
++      _environmentId: command.data._environmentId,
++      _id: command.data._id,
++      _organizationId: command.data._organizationId,
++      _userId: command.data._userId,
++      ...(shouldSkipProcessing && { skipProcessing: true }),
++    };
++
++    await this.standardQueueService.add({
++      name: command.jobId,
++      data: jobData,
++      groupId: command.data._organizationId,
++      options: { delay: 0 },
++    });
++
++    this.logger.info(
++      {
++        jobId: command.jobId,
++        mode: command.mode,
++        skipProcessing: shouldSkipProcessing,
++      },
++      'Job enqueued to BullMQ from scheduler callback'
++    );
++
++    return { success: true, jobId: command.jobId };
++  }
++}
+diff --git a/apps/api/src/app/internal/usecases/index.ts b/apps/api/src/app/internal/usecases/index.ts
+index 40880c5d7f8e..d1c2f9a83a1d 100644
+--- a/apps/api/src/app/internal/usecases/index.ts
++++ b/apps/api/src/app/internal/usecases/index.ts
+@@ -1,5 +1,6 @@
++import { HandleSchedulerCallback } from './handle-scheduler-callback/handle-scheduler-callback.usecase';
+ import { UpdateSubscriberOnlineState } from './update-subscriber-online-state/update-subscriber-online-state.usecase';
+ 
+-export const USE_CASES = [UpdateSubscriberOnlineState];
++export const USE_CASES = [UpdateSubscriberOnlineState, HandleSchedulerCallback];
+ 
+-export { UpdateSubscriberOnlineState };
++export { HandleSchedulerCallback, UpdateSubscriberOnlineState };
+diff --git a/apps/api/src/app/shared/shared.module.ts b/apps/api/src/app/shared/shared.module.ts
+index 5a19090cc880..3dbc4dfbb6b4 100644
+--- a/apps/api/src/app/shared/shared.module.ts
++++ b/apps/api/src/app/shared/shared.module.ts
+@@ -3,6 +3,7 @@ import { JwtModule } from '@nestjs/jwt';
+ import {
+   analyticsService,
+   CacheServiceHealthIndicator,
++  CloudflareSchedulerService,
+   ComputeJobWaitDurationService,
+   CreateExecutionDetails,
+   cacheService,
+@@ -128,6 +129,7 @@ const PROVIDERS = [
+   analyticsService,
+   cacheService,
+   CacheServiceHealthIndicator,
++  CloudflareSchedulerService,
+   ComputeJobWaitDurationService,
+   dalService,
+   DalServiceHealthIndicator,
+diff --git a/apps/api/src/config/env.validators.ts b/apps/api/src/config/env.validators.ts
+index 180b7edd6b96..c1332ac54ca9 100644
+--- a/apps/api/src/config/env.validators.ts
++++ b/apps/api/src/config/env.validators.ts
+@@ -47,6 +47,9 @@ export const envValidators = {
+   NOVU_REGION: str({ default: 'local' }),
+   NOVU_SECRET_KEY: str({ default: '' }),
+   INTERNAL_SERVICES_API_KEY: str({ default: undefined }),
++  SCHEDULER_URL: str({ default: undefined }),
++  SCHEDULER_API_KEY: str({ default: undefined }),
++  INTERNAL_CALLBACK_API_KEY: str({ default: undefined }),
+   // Novu Cloud third party services
+   ...(processEnv.IS_SELF_HOSTED !== 'true' &&
+     processEnv.NOVU_ENTERPRISE === 'true' && {
+diff --git a/apps/worker/src/.example.env b/apps/worker/src/.example.env
+index 6a11efdd169c..3a663cb417a4 100644
+--- a/apps/worker/src/.example.env
++++ b/apps/worker/src/.example.env
+@@ -85,3 +85,7 @@ CLICK_HOUSE_URL=http://127.0.0.1:8123
+ CLICK_HOUSE_USER=default
+ CLICK_HOUSE_PASSWORD=
+ CLICK_HOUSE_DATABASE=novu-local
++
++# Cloudflare Scheduler (for delayed job scheduling)
++SCHEDULER_URL=
++SCHEDULER_API_KEY=
+diff --git a/apps/worker/src/app/shared/shared.module.ts b/apps/worker/src/app/shared/shared.module.ts
+index 96fe92cdd9ac..8b4318806fab 100644
+--- a/apps/worker/src/app/shared/shared.module.ts
++++ b/apps/worker/src/app/shared/shared.module.ts
+@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
+ import {
+   analyticsService,
+   BulkCreateExecutionDetails,
++  CloudflareSchedulerService,
+   ComputeJobWaitDurationService,
+   CreateExecutionDetails,
+   CreateNotificationJobs,
+@@ -99,6 +100,7 @@ const PROVIDERS = [
+   analyticsService,
+   BulkCreateExecutionDetails,
+   cacheService,
++  CloudflareSchedulerService,
+   ComputeJobWaitDurationService,
+   CreateExecutionDetails,
+   CreateNotificationJobs,
+diff --git a/apps/worker/src/app/workflow/services/standard.worker.spec.ts b/apps/worker/src/app/workflow/services/standard.worker.spec.ts
+index fcaec3407d4d..678a7c0a998e 100644
+--- a/apps/worker/src/app/workflow/services/standard.worker.spec.ts
++++ b/apps/worker/src/app/workflow/services/standard.worker.spec.ts
+@@ -1,6 +1,12 @@
+ import { faker } from '@faker-js/faker';
+ import { Test } from '@nestjs/testing';
+-import { StandardQueueService, WorkflowInMemoryProviderService } from '@novu/application-generic';
++import {
++  CloudflareSchedulerService,
++  FeatureFlagsService,
++  PinoLogger,
++  StandardQueueService,
++  WorkflowInMemoryProviderService,
++} from '@novu/application-generic';
+ import {
+   CommunityOrganizationRepository,
+   EnvironmentEntity,
+@@ -36,6 +42,28 @@ import { StandardWorker } from './standard.worker';
+ let standardQueueService: StandardQueueService;
+ let standardWorker: StandardWorker;
+ 
++const mockCloudflareSchedulerService = {
++  scheduleJob: async () => {},
++  cancelJob: async () => false,
++  isConfigured: () => false,
++} as unknown as CloudflareSchedulerService;
++
++const mockFeatureFlagsService = {
++  getFlag: async () => 'off',
++} as unknown as FeatureFlagsService;
++
++const mockOrganizationRepository = {
++  findOne: async () => null,
++} as unknown as CommunityOrganizationRepository;
++
++const mockLogger = {
++  setContext: () => {},
++  debug: () => {},
++  info: () => {},
++  warn: () => {},
++  error: () => {},
++} as unknown as PinoLogger;
++
+ describe('Standard Worker', () => {
+   let jobRepository: JobRepository;
+   let notificationRepository: NotificationRepository;
+@@ -91,7 +119,13 @@ describe('Standard Worker', () => {
+       WorkflowInMemoryProviderService
+     );
+ 
+-    standardQueueService = new StandardQueueService(workflowInMemoryProviderService);
++    standardQueueService = new StandardQueueService(
++      workflowInMemoryProviderService,
++      mockCloudflareSchedulerService,
++      mockFeatureFlagsService,
++      mockOrganizationRepository,
++      mockLogger
++    );
+     await standardQueueService.queue.obliterate();
+   });
+ 
+diff --git a/apps/worker/src/app/workflow/services/standard.worker.ts b/apps/worker/src/app/workflow/services/standard.worker.ts
+index b8fe760c4d78..ac72d99e341d 100644
+--- a/apps/worker/src/app/workflow/services/standard.worker.ts
++++ b/apps/worker/src/app/workflow/services/standard.worker.ts
+@@ -95,6 +95,11 @@ export class StandardWorker extends StandardWorkerService {
+ 
+   private getWorkerProcessor() {
+     return async ({ data }: { data: IStandardDataDto }) => {
++      if (data.skipProcessing) {
++        Logger.log(`Skipping job ${data._id} - skipProcessing flag is set,`, LOG_CONTEXT);
++        return;
++      }
++
+       const minimalJobData = this.extractMinimalJobData(data);
+       const organizationExists = await this.organizationExist(data);
+ 
+diff --git a/apps/worker/src/app/workflow/usecases/add-job/add-job.usecase.ts b/apps/worker/src/app/workflow/usecases/add-job/add-job.usecase.ts
+index f35af6a3117f..21614fa37b2c 100644
+--- a/apps/worker/src/app/workflow/usecases/add-job/add-job.usecase.ts
++++ b/apps/worker/src/app/workflow/usecases/add-job/add-job.usecase.ts
+@@ -1010,9 +1010,8 @@ export class AddJob {
+     timezone?: string;
+   }) {
+     const stepContainsWebhookFilter = this.stepContainsFilter(job, 'webhook');
+-    const options: JobsOptions = {
+-      delay,
+-    };
++    const options: JobsOptions = { delay };
++
+     if (stepContainsWebhookFilter) {
+       options.backoff = {
+         type: BackoffStrategiesEnum.WEBHOOK_FILTER_BACKOFF,
+@@ -1020,51 +1019,51 @@ export class AddJob {
+       options.attempts = this.standardQueueService.DEFAULT_ATTEMPTS;
+     }
+ 
+-    const jobData = {
+-      _environmentId: job._environmentId,
+-      _id: job._id,
+-      _organizationId: job._organizationId,
+-      _userId: job._userId,
+-    };
+-
+-    this.logger.trace(jobData, 'Going to add a minimal job in Standard Queue');
+-
+     await this.standardQueueService.add({
+       name: job._id,
+-      data: jobData,
++      data: {
++        _environmentId: job._environmentId,
++        _id: job._id,
++        _organizationId: job._organizationId,
++        _userId: job._userId,
++      },
+       groupId: job._organizationId,
+       options,
+     });
+ 
+     if (delay) {
+-      const logMessage =
+-        job.type === StepTypeEnum.DELAY
+-          ? 'Delay is active, Creating execution details'
+-          : job.type === StepTypeEnum.DIGEST
+-            ? 'Digest is active, Creating execution details'
+-            : 'Unexpected job type, Creating execution details';
++      await this.createDelayExecutionDetails(job, delay, untilDate, timezone);
++    }
++  }
+ 
+-      this.logger.trace(logMessage);
++  private async createDelayExecutionDetails(job: JobEntity, delay: number, untilDate: Date | null, timezone?: string) {
++    const logMessage =
++      job.type === StepTypeEnum.DELAY
++        ? 'Delay is active, Creating execution details'
++        : job.type === StepTypeEnum.DIGEST
++          ? 'Digest is active, Creating execution details'
++          : 'Unexpected job type, Creating execution details';
+ 
+-      await this.createExecutionDetails.execute(
+-        CreateExecutionDetailsCommand.create({
+-          ...CreateExecutionDetailsCommand.getDetailsFromJob(job),
+-          detail: job.type === StepTypeEnum.DELAY ? DetailEnum.STEP_DELAYED : DetailEnum.STEP_DIGESTED,
+-          source: ExecutionDetailsSourceEnum.INTERNAL,
+-          status: ExecutionDetailsStatusEnum.PENDING,
+-          isTest: false,
+-          isRetry: false,
+-          raw: JSON.stringify({
+-            delay,
+-            ...(untilDate && {
+-              untilDate: timezone
+-                ? formatInTimeZone(untilDate, timezone, 'yyyy-MM-dd HH:mm:ss zzz')
+-                : untilDate.toISOString(),
+-            }),
++    this.logger.trace(logMessage);
++
++    await this.createExecutionDetails.execute(
++      CreateExecutionDetailsCommand.create({
++        ...CreateExecutionDetailsCommand.getDetailsFromJob(job),
++        detail: job.type === StepTypeEnum.DELAY ? DetailEnum.STEP_DELAYED : DetailEnum.STEP_DIGESTED,
++        source: ExecutionDetailsSourceEnum.INTERNAL,
++        status: ExecutionDetailsStatusEnum.PENDING,
++        isTest: false,
++        isRetry: false,
++        raw: JSON.stringify({
++          delay,
++          ...(untilDate && {
++            untilDate: timezone
++              ? formatInTimeZone(untilDate, timezone, 'yyyy-MM-dd HH:mm:ss zzz')
++              : untilDate.toISOString(),
+           }),
+-        })
+-      );
+-    }
++        }),
++      })
++    );
+   }
+ 
+   private stepContainsFilter(job: JobEntity, onFilter: string) {
+diff --git a/apps/worker/src/config/env.validators.ts b/apps/worker/src/config/env.validators.ts
+index f3c02614ad19..e9be8f72b627 100644
+--- a/apps/worker/src/config/env.validators.ts
++++ b/apps/worker/src/config/env.validators.ts
+@@ -61,6 +61,8 @@ export const envValidators = {
+   SUBSCRIBER_WIDGET_JWT_EXPIRATION_TIME: str({ default: '15 days' }),
+   SOCKET_WORKER_URL: str({ default: undefined }),
+   INTERNAL_SERVICES_API_KEY: str({ default: undefined }),
++  SCHEDULER_URL: str({ default: undefined }),
++  SCHEDULER_API_KEY: str({ default: undefined }),
+   // Feature Flags
+   ...Object.keys(FeatureFlagsKeysEnum).reduce(
+     (acc, key) => {
+diff --git a/enterprise/workers/scheduler/.editorconfig b/enterprise/workers/scheduler/.editorconfig
+new file mode 100644
+index 000000000000..a727df347a12
+--- /dev/null
++++ b/enterprise/workers/scheduler/.editorconfig
+@@ -0,0 +1,12 @@
++# http://editorconfig.org
++root = true
++
++[*]
++indent_style = tab
++end_of_line = lf
++charset = utf-8
++trim_trailing_whitespace = true
++insert_final_newline = true
++
++[*.yml]
++indent_style = space
+diff --git a/enterprise/workers/scheduler/.gitignore b/enterprise/workers/scheduler/.gitignore
+new file mode 100644
+index 000000000000..4138168d756e
+--- /dev/null
++++ b/enterprise/workers/scheduler/.gitignore
+@@ -0,0 +1,167 @@
++# Logs
++
++logs
++_.log
++npm-debug.log_
++yarn-debug.log*
++yarn-error.log*
++lerna-debug.log*
++.pnpm-debug.log*
++
++# Diagnostic reports (https://nodejs.org/api/report.html)
++
++report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
++
++# Runtime data
++
++pids
++_.pid
++_.seed
++\*.pid.lock
++
++# Directory for instrumented libs generated by jscoverage/JSCover
++
++lib-cov
++
++# Coverage directory used by tools like istanbul
++
++coverage
++\*.lcov
++
++# nyc test coverage
++
++.nyc_output
++
++# Grunt intermediate storage (https://gruntjs.com/creating-plugins#storing-task-files)
++
++.grunt
++
++# Bower dependency directory (https://bower.io/)
++
++bower_components
++
++# node-waf configuration
++
++.lock-wscript
++
++# Compiled binary addons (https://nodejs.org/api/addons.html)
++
++build/Release
++
++# Dependency directories
++
++node_modules/
++jspm_packages/
++
++# Snowpack dependency directory (https://snowpack.dev/)
++
++web_modules/
++
++# TypeScript cache
++
++\*.tsbuildinfo
++
++# Optional npm cache directory
++
++.npm
++
++# Optional eslint cache
++
++.eslintcache
++
++# Optional stylelint cache
++
++.stylelintcache
++
++# Microbundle cache
++
++.rpt2_cache/
++.rts2_cache_cjs/
++.rts2_cache_es/
++.rts2_cache_umd/
++
++# Optional REPL history
++
++.node_repl_history
++
++# Output of 'npm pack'
++
++\*.tgz
++
++# Yarn Integrity file
++
++.yarn-integrity
++
++# parcel-bundler cache (https://parceljs.org/)
++
++.cache
++.parcel-cache
++
++# Next.js build output
++
++.next
++out
++
++# Nuxt.js build / generate output
++
++.nuxt
++dist
++
++# Gatsby files
++
++.cache/
++
++# Comment in the public line in if your project uses Gatsby and not Next.js
++
++# https://nextjs.org/blog/next-9-1#public-directory-support
++
++# public
++
++# vuepress build output
++
++.vuepress/dist
++
++# vuepress v2.x temp and cache directory
++
++.temp
++.cache
++
++# Docusaurus cache and generated files
++
++.docusaurus
++
++# Serverless directories
++
++.serverless/
++
++# FuseBox cache
++
++.fusebox/
++
++# DynamoDB Local files
++
++.dynamodb/
++
++# TernJS port file
++
++.tern-port
++
++# Stores VSCode versions used for testing VSCode extensions
++
++.vscode-test
++
++# yarn v2
++
++.yarn/cache
++.yarn/unplugged
++.yarn/build-state.yml
++.yarn/install-state.gz
++.pnp.\*
++
++# wrangler project
++
++.dev.vars*
++!.dev.vars.example
++.env*
++!.env.example
++.wrangler/
+diff --git a/enterprise/workers/scheduler/.prettierrc b/enterprise/workers/scheduler/.prettierrc
+new file mode 100644
+index 000000000000..5c7b5d3c7a75
+--- /dev/null
++++ b/enterprise/workers/scheduler/.prettierrc
+@@ -0,0 +1,6 @@
++{
++	"printWidth": 140,
++	"singleQuote": true,
++	"semi": true,
++	"useTabs": true
++}
+diff --git a/enterprise/workers/scheduler/package.json b/enterprise/workers/scheduler/package.json
+new file mode 100644
+index 000000000000..ba85bb5ca3f3
+--- /dev/null
++++ b/enterprise/workers/scheduler/package.json
+@@ -0,0 +1,24 @@
++{
++  "name": "scheduler",
++  "version": "0.0.0",
++  "private": true,
++  "scripts": {
++    "deploy": "wrangler deploy",
++    "dev": "wrangler dev",
++    "start": "wrangler dev",
++    "test": "vitest",
++    "cf-typegen": "wrangler types"
++  },
++  "dependencies": {
++    "@hono/valibot-validator": "^0.6.0",
++    "hono": "^4.10.8",
++    "ky": "^1.14.1",
++    "valibot": "^1.2.0"
++  },
++  "devDependencies": {
++    "@cloudflare/vitest-pool-workers": "^0.8.19",
++    "typescript": "^5.5.2",
++    "vitest": "~3.2.0",
++    "wrangler": "^4.49.0"
++  }
++}
+diff --git a/enterprise/workers/scheduler/src/auth.ts b/enterprise/workers/scheduler/src/auth.ts
+new file mode 100644
+index 000000000000..4945583b5b0e
+--- /dev/null
++++ b/enterprise/workers/scheduler/src/auth.ts
+@@ -0,0 +1,17 @@
++import type { Context, Next } from 'hono';
++
++export async function authMiddleware(c: Context<{ Bindings: Env }>, next: Next): Promise<Response | void> {
++  const authHeader = c.req.header('Authorization');
++
++  if (!authHeader) {
++    return c.json({ error: 'Unauthorized' }, 401);
++  }
++
++  const token = authHeader.replace('Bearer ', '');
++
++  if (!token || !c.env.API_KEY || token !== c.env.API_KEY) {
++    return c.json({ error: 'Unauthorized' }, 401);
++  }
++
++  await next();
++}
+diff --git a/enterprise/workers/scheduler/src/env.d.ts b/enterprise/workers/scheduler/src/env.d.ts
+new file mode 100644
+index 000000000000..6dffed14d972
+--- /dev/null
++++ b/enterprise/workers/scheduler/src/env.d.ts
+@@ -0,0 +1,9 @@
++declare global {
++	interface Env {
++		API_KEY: string;
++		CALLBACK_API_URL: string;
++		CALLBACK_API_KEY: string;
++	}
++}
++
++export {};
+diff --git a/enterprise/workers/scheduler/src/index.ts b/enterprise/workers/scheduler/src/index.ts
+new file mode 100644
+index 000000000000..e5bf9f2f1839
+--- /dev/null
++++ b/enterprise/workers/scheduler/src/index.ts
+@@ -0,0 +1,56 @@
++import { vValidator } from '@hono/valibot-validator';
++import type { Context } from 'hono';
++import { Hono } from 'hono';
++import { authMiddleware } from './auth';
++import { Scheduler } from './scheduler';
++import { ScheduleJobRequestSchema } from './types';
++
++type Bindings = Env;
++
++const app = new Hono<{ Bindings: Bindings }>();
++
++function forwardToScheduler(c: Context<{ Bindings: Bindings }>, jobId: string, action: string, body?: unknown) {
++  const id = c.env.SCHEDULER.idFromName(jobId);
++  const stub = c.env.SCHEDULER.get(id);
++
++  const headers = new Headers({ 'X-Action': action });
++  const options: RequestInit = { headers };
++
++  if (body) {
++    headers.set('Content-Type', 'application/json');
++    options.body = JSON.stringify(body);
++    options.method = 'POST';
++  } else {
++    options.method = 'DELETE';
++  }
++
++  const req = new Request(c.req.raw.url, options);
++
++  return stub.fetch(req);
++}
++
++app.get('/health', (c) => {
++  return c.text('OK');
++});
++
++app.post('/schedule', authMiddleware, vValidator('json', ScheduleJobRequestSchema), async (c) => {
++  const body = c.req.valid('json');
++
++  return forwardToScheduler(c, body.jobId, 'schedule', body);
++});
++
++app.delete('/cancel/:jobId', authMiddleware, async (c) => {
++  const jobId = c.req.param('jobId');
++
++  if (!jobId) {
++    return c.json({ error: 'jobId is required' }, 400);
++  }
++
++  return forwardToScheduler(c, jobId, 'cancel');
++});
++
++export default {
++  fetch: app.fetch,
++};
++
++export { Scheduler };
+diff --git a/enterprise/workers/scheduler/src/scheduler.ts b/enterprise/workers/scheduler/src/scheduler.ts
+new file mode 100644
+index 000000000000..7f220bd09227
+--- /dev/null
++++ b/enterprise/workers/scheduler/src/scheduler.ts
+@@ -0,0 +1,160 @@
++import ky from 'ky';
++import type { ScheduledJob, ScheduleJobRequest } from './types';
++
++/**
++ * Storage key for the job data within this Durable Object instance.
++ * Note: Each jobId gets its own isolated Durable Object instance via `idFromName(jobId)`,
++ * so this constant key doesn't cause conflicts between different jobs.
++ * Each instance has completely separate storage - using "job" as the key is safe and simple.
++ */
++const JOB_KEY = 'job';
++
++export class Scheduler implements DurableObject {
++  constructor(
++    private state: DurableObjectState,
++    private env: Env
++  ) {}
++
++  async fetch(request: Request): Promise<Response> {
++    try {
++      const action = request.headers.get('X-Action');
++
++      switch (action) {
++        case 'schedule': {
++          const body = await request.json<ScheduleJobRequest>();
++          await this.scheduleJob(body);
++          return Response.json({ success: true });
++        }
++
++        case 'cancel': {
++          const cancelled = await this.cancelJob();
++          return Response.json({ success: cancelled });
++        }
++
++        default:
++          return Response.json({ error: 'Invalid action' }, { status: 400 });
++      }
++    } catch (error) {
++      return Response.json(
++        {
++          error: error instanceof Error ? error.message : String(error),
++        },
++        { status: 500 }
++      );
++    }
++  }
++
++  async alarm(): Promise<void> {
++    const job = await this.state.storage.get<ScheduledJob>(JOB_KEY);
++
++    if (!job) {
++      console.warn('[Scheduler] Alarm fired but no job found');
++      return;
++    }
++
++    try {
++      await this.executeJob(job);
++      await this.state.storage.delete(JOB_KEY);
++    } catch (error) {
++      console.error(`[Scheduler] Job ${job.id} execution failed:`, {
++        jobId: job.id,
++        mode: job.mode,
++        error: error instanceof Error ? error.message : String(error),
++      });
++      await this.state.storage.delete(JOB_KEY);
++    }
++  }
++
++  private async scheduleJob(request: ScheduleJobRequest): Promise<void> {
++    const now = Date.now();
++    const isInPast = request.scheduledFor <= now;
++
++    if (isInPast) {
++      console.log(`[Scheduler] Job ${request.jobId} scheduled time is in the past, executing immediately`, {
++        scheduledFor: new Date(request.scheduledFor).toISOString(),
++        currentTime: new Date(now).toISOString(),
++        delayMs: now - request.scheduledFor,
++      });
++
++      const job: ScheduledJob = {
++        id: request.jobId,
++        scheduledFor: request.scheduledFor,
++        mode: request.mode,
++        createdAt: now,
++        data: request.data,
++      };
++
++      await this.executeJob(job);
++      await this.state.storage.delete(JOB_KEY);
++
++      return;
++    }
++
++    const job: ScheduledJob = {
++      id: request.jobId,
++      scheduledFor: request.scheduledFor,
++      mode: request.mode,
++      createdAt: now,
++      data: request.data,
++    };
++
++    await this.state.storage.put(JOB_KEY, job);
++    await this.state.storage.setAlarm(request.scheduledFor);
++
++    console.log(`[Scheduler] Job ${request.jobId} scheduled for ${new Date(request.scheduledFor).toISOString()}`);
++  }
++
++  private async cancelJob(): Promise<boolean> {
++    const job = await this.state.storage.get<ScheduledJob>(JOB_KEY);
++
++    if (!job) {
++      return false;
++    }
++
++    await this.state.storage.delete(JOB_KEY);
++    await this.state.storage.deleteAlarm();
++
++    return true;
++  }
++
++  private async executeJob(job: ScheduledJob): Promise<void> {
++    console.log(`[Scheduler] Executing job ${job.id}`, {
++      mode: job.mode,
++      scheduledFor: new Date(job.scheduledFor).toISOString(),
++      actualTime: new Date().toISOString(),
++      alarmDriftMs: Date.now() - job.scheduledFor,
++    });
++
++    if (!this.env.CALLBACK_API_URL || !this.env.CALLBACK_API_KEY) {
++      console.error('CALLBACK_API_URL or CALLBACK_API_KEY not configured, skipping API call');
++      return;
++    }
++
++    const client = ky.create({
++      timeout: 30000,
++      retry: {
++        limit: 3,
++        methods: ['post'],
++        statusCodes: [408, 413, 429, 500, 502, 503, 504],
++        backoffLimit: 10000,
++      },
++    });
++
++    const result = await client
++      .post(`${this.env.CALLBACK_API_URL}/v1/internal/scheduler/callback`, {
++        json: {
++          jobId: job.id,
++          mode: job.mode,
++          data: job.data,
++        },
++        headers: {
++          'Content-Type': 'application/json',
++          Authorization: `Bearer ${this.env.CALLBACK_API_KEY}`,
++          // 'Idempotency-Key': job.id,
++        },
++      })
++      .json();
++
++    console.log(`[Scheduler] Successfully called API for job ${job.id}`, result);
++  }
++}
+diff --git a/enterprise/workers/scheduler/src/types.ts b/enterprise/workers/scheduler/src/types.ts
+new file mode 100644
+index 000000000000..1cc39c602dcb
+--- /dev/null
++++ b/enterprise/workers/scheduler/src/types.ts
+@@ -0,0 +1,31 @@
++import * as v from 'valibot';
++
++export type ScheduledJob = {
++  id: string;
++  scheduledFor: number;
++  mode: string;
++  createdAt: number;
++
++  data: {
++    _environmentId: string;
++    _id: string;
++    _organizationId: string;
++    _userId: string;
++  };
++};
++
++const JobDataSchema = v.object({
++  _environmentId: v.pipe(v.string(), v.minLength(1)),
++  _id: v.pipe(v.string(), v.minLength(1)),
++  _organizationId: v.pipe(v.string(), v.minLength(1)),
++  _userId: v.pipe(v.string(), v.minLength(1)),
++});
++
++export const ScheduleJobRequestSchema = v.object({
++  jobId: v.pipe(v.string(), v.minLength(1)),
++  scheduledFor: v.number(),
++  mode: v.pipe(v.string(), v.minLength(1)),
++  data: JobDataSchema,
++});
++
++export type ScheduleJobRequest = v.InferOutput<typeof ScheduleJobRequestSchema>;
+diff --git a/enterprise/workers/scheduler/test/env.d.ts b/enterprise/workers/scheduler/test/env.d.ts
+new file mode 100644
+index 000000000000..d145fc738c5b
+--- /dev/null
++++ b/enterprise/workers/scheduler/test/env.d.ts
+@@ -0,0 +1,3 @@
++declare module 'cloudflare:test' {
++	interface ProvidedEnv extends Env {}
++}
+diff --git a/enterprise/workers/scheduler/test/index.spec.ts b/enterprise/workers/scheduler/test/index.spec.ts
+new file mode 100644
+index 000000000000..fc557d2d873d
+--- /dev/null
++++ b/enterprise/workers/scheduler/test/index.spec.ts
+@@ -0,0 +1,11 @@
++import { describe, it, expect } from 'vitest';
++
++describe('Scheduler Worker', () => {
++	it('placeholder test - manual testing required', () => {
++		// Automated tests are not possible due to vitest-pool-workers incompatibility
++		// with Durable Object alarms that access storage asynchronously outside test scope
++		//
++		// See TESTING.md for manual testing instructions
++		expect(true).toBe(true);
++	});
++});
+diff --git a/enterprise/workers/scheduler/test/scheduler.spec.ts b/enterprise/workers/scheduler/test/scheduler.spec.ts
+new file mode 100644
+index 000000000000..52f014343cf6
+--- /dev/null
++++ b/enterprise/workers/scheduler/test/scheduler.spec.ts
+@@ -0,0 +1,11 @@
++import { describe, it, expect } from 'vitest';
++
++describe('Scheduler Durable Object', () => {
++	it('placeholder test - manual testing required', () => {
++		// Durable Object alarms interact with storage asynchronously outside test scope
++		// This causes "Failed to pop isolated storage stack frame" errors in vitest
++		//
++		// See TESTING.md for manual testing instructions
++		expect(true).toBe(true);
++	});
++});
+diff --git a/enterprise/workers/scheduler/test/tsconfig.json b/enterprise/workers/scheduler/test/tsconfig.json
+new file mode 100644
+index 000000000000..978ecd87b7ce
+--- /dev/null
++++ b/enterprise/workers/scheduler/test/tsconfig.json
+@@ -0,0 +1,8 @@
++{
++	"extends": "../tsconfig.json",
++	"compilerOptions": {
++		"types": ["@cloudflare/vitest-pool-workers"]
++	},
++	"include": ["./**/*.ts", "../worker-configuration.d.ts"],
++	"exclude": []
++}
+diff --git a/enterprise/workers/scheduler/tsconfig.json b/enterprise/workers/scheduler/tsconfig.json
+new file mode 100644
+index 000000000000..58dd856ecd82
+--- /dev/null
++++ b/enterprise/workers/scheduler/tsconfig.json
+@@ -0,0 +1,45 @@
++{
++	"compilerOptions": {
++		/* Visit https://aka.ms/tsconfig.json to read more about this file */
++
++    /* Set the JavaScript language version for emitted JavaScript and include compatible library declarations. */
++		"target": "es2021",
++    /* Specify a set of bundled library declaration files that describe the target runtime environment. */
++		"lib": ["es2021"],
++    /* Specify what JSX code is generated. */
++		"jsx": "react-jsx",
++
++    /* Specify what module code is generated. */
++		"module": "es2022",
++    /* Specify how TypeScript looks up a file from a given module specifier. */
++		"moduleResolution": "Bundler",
++    /* Enable importing .json files */
++		"resolveJsonModule": true,
++
++    /* Allow JavaScript files to be a part of your program. Use the `checkJS` option to get errors from these files. */
++		"allowJs": true,
++    /* Enable error reporting in type-checked JavaScript files. */
++		"checkJs": false,
++
++    /* Disable emitting files from a compilation. */
++		"noEmit": true,
++
++    /* Ensure that each file can be safely transpiled without relying on other imports. */
++		"isolatedModules": true,
++    /* Allow 'import x from y' when a module doesn't have a default export. */
++		"allowSyntheticDefaultImports": true,
++    /* Ensure that casing is correct in imports. */
++		"forceConsistentCasingInFileNames": true,
++
++    /* Enable all strict type-checking options. */
++		"strict": true,
++
++    /* Skip type checking all .d.ts files. */
++		"skipLibCheck": true,
++		"types": [
++			"./worker-configuration.d.ts"
++		]
++	},
++	"exclude": ["test"],
++	"include": ["worker-configuration.d.ts", "src/**/*.ts"]
++}
+diff --git a/enterprise/workers/scheduler/vitest.config.mts b/enterprise/workers/scheduler/vitest.config.mts
+new file mode 100644
+index 000000000000..977f64c4edc4
+--- /dev/null
++++ b/enterprise/workers/scheduler/vitest.config.mts
+@@ -0,0 +1,11 @@
++import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config';
++
++export default defineWorkersConfig({
++	test: {
++		poolOptions: {
++			workers: {
++				wrangler: { configPath: './wrangler.jsonc' },
++			},
++		},
++	},
++});
+diff --git a/enterprise/workers/scheduler/worker-configuration.d.ts b/enterprise/workers/scheduler/worker-configuration.d.ts
+new file mode 100644
+index 000000000000..115254edc2d2
+--- /dev/null
++++ b/enterprise/workers/scheduler/worker-configuration.d.ts
+@@ -0,0 +1,129 @@
++/* eslint-disable */
++// Generated by Wrangler by running `wrangler types` (hash: d05fef422c882943817830b7c05f05db)
++// Runtime types generated with workerd@1.20251113.0 2025-11-18 global_fetch_strictly_public
++declare namespace Cloudflare {
++	interface GlobalProps {
++		mainModule: typeof import("./src/index");
++		durableNamespaces: "Scheduler";
++	}
++	interface Env {
++		API_KEY: string;
++		CALLBACK_API_URL: string;
++		CALLBACK_API_KEY: string;
++		SCHEDULER: DurableObjectNamespace<import("./src/index").Scheduler>;
++	}
++}
++interface Env extends Cloudflare.Env {}
++interface DurableObject {
++    fetch(request: Request): Response | Promise<Response>;
++    alarm?(alarmInfo?: AlarmInvocationInfo): void | Promise<void>;
++    webSocketMessage?(ws: WebSocket, message: string | ArrayBuffer): void | Promise<void>;
++    webSocketClose?(ws: WebSocket, code: number, reason: string, wasClean: boolean): void | Promise<void>;
++    webSocketError?(ws: WebSocket, error: unknown): void | Promise<void>;
++}
++type DurableObjectStub<T extends Rpc.DurableObjectBranded | undefined = undefined> = Fetcher<T, "alarm" | "webSocketMessage" | "webSocketClose" | "webSocketError"> & {
++    readonly id: DurableObjectId;
++    readonly name?: string;
++};
++interface DurableObjectId {
++    toString(): string;
++    equals(other: DurableObjectId): boolean;
++    readonly name?: string;
++}
++declare abstract class DurableObjectNamespace<T extends Rpc.DurableObjectBranded | undefined = undefined> {
++    newUniqueId(options?: DurableObjectNamespaceNewUniqueIdOptions): DurableObjectId;
++    idFromName(name: string): DurableObjectId;
++    idFromString(id: string): DurableObjectId;
++    get(id: DurableObjectId, options?: DurableObjectNamespaceGetDurableObjectOptions): DurableObjectStub<T>;
++    getByName(name: string, options?: DurableObjectNamespaceGetDurableObjectOptions): DurableObjectStub<T>;
++    jurisdiction(jurisdiction: DurableObjectJurisdiction): DurableObjectNamespace<T>;
++}
++type DurableObjectJurisdiction = "eu" | "fedramp" | "fedramp-high";
++interface DurableObjectNamespaceNewUniqueIdOptions {
++    jurisdiction?: DurableObjectJurisdiction;
++}
++type DurableObjectLocationHint = "wnam" | "enam" | "sam" | "weur" | "eeur" | "apac" | "oc" | "afr" | "me";
++interface DurableObjectNamespaceGetDurableObjectOptions {
++    locationHint?: DurableObjectLocationHint;
++}
++interface DurableObjectClass<_T extends Rpc.DurableObjectBranded | undefined = undefined> {
++}
++interface DurableObjectState<Props = unknown> {
++    waitUntil(promise: Promise<any>): void;
++    readonly exports: Cloudflare.Exports;
++    readonly props: Props;
++    readonly id: DurableObjectId;
++    readonly storage: DurableObjectStorage;
++    container?: Container;
++    blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T>;
++    acceptWebSocket(ws: WebSocket, tags?: string[]): void;
++    getWebSockets(tag?: string): WebSocket[];
++    setWebSocketAutoResponse(maybeReqResp?: WebSocketRequestResponsePair): void;
++    getWebSocketAutoResponse(): WebSocketRequestResponsePair | null;
++    getWebSocketAutoResponseTimestamp(ws: WebSocket): Date | null;
++    setHibernatableWebSocketEventTimeout(timeoutMs?: number): void;
++    getHibernatableWebSocketEventTimeout(): number | null;
++    getTags(ws: WebSocket): string[];
++    abort(reason?: string): void;
++}
++interface DurableObjectTransaction {
++    get<T = unknown>(key: string, options?: DurableObjectGetOptions): Promise<T | undefined>;
++    get<T = unknown>(keys: string[], options?: DurableObjectGetOptions): Promise<Map<string, T>>;
++    list<T = unknown>(options?: DurableObjectListOptions): Promise<Map<string, T>>;
++    put<T>(key: string, value: T, options?: DurableObjectPutOptions): Promise<void>;
++    put<T>(entries: Record<string, T>, options?: DurableObjectPutOptions): Promise<void>;
++    delete(key: string, options?: DurableObjectPutOptions): Promise<boolean>;
++    delete(keys: string[], options?: DurableObjectPutOptions): Promise<number>;
++    rollback(): void;
++    getAlarm(options?: DurableObjectGetAlarmOptions): Promise<number | null>;
++    setAlarm(scheduledTime: number | Date, options?: DurableObjectSetAlarmOptions): Promise<void>;
++    deleteAlarm(options?: DurableObjectSetAlarmOptions): Promise<void>;
++}
++interface DurableObjectStorage {
++    get<T = unknown>(key: string, options?: DurableObjectGetOptions): Promise<T | undefined>;
++    get<T = unknown>(keys: string[], options?: DurableObjectGetOptions): Promise<Map<string, T>>;
++    list<T = unknown>(options?: DurableObjectListOptions): Promise<Map<string, T>>;
++    put<T>(key: string, value: T, options?: DurableObjectPutOptions): Promise<void>;
++    put<T>(entries: Record<string, T>, options?: DurableObjectPutOptions): Promise<void>;
++    delete(key: string, options?: DurableObjectPutOptions): Promise<boolean>;
++    delete(keys: string[], options?: DurableObjectPutOptions): Promise<number>;
++    deleteAll(options?: DurableObjectPutOptions): Promise<void>;
++    transaction<T>(closure: (txn: DurableObjectTransaction) => Promise<T>): Promise<T>;
++    getAlarm(options?: DurableObjectGetAlarmOptions): Promise<number | null>;
++    setAlarm(scheduledTime: number | Date, options?: DurableObjectSetAlarmOptions): Promise<void>;
++    deleteAlarm(options?: DurableObjectSetAlarmOptions): Promise<void>;
++    sync(): Promise<void>;
++    sql: SqlStorage;
++    kv: SyncKvStorage;
++    transactionSync<T>(closure: () => T): T;
++    getCurrentBookmark(): Promise<string>;
++    getBookmarkForTime(timestamp: number | Date): Promise<string>;
++    onNextSessionRestoreBookmark(bookmark: string): Promise<string>;
++}
++interface DurableObjectListOptions {
++    start?: string;
++    startAfter?: string;
++    end?: string;
++    prefix?: string;
++    reverse?: boolean;
++    limit?: number;
++    allowConcurrency?: boolean;
++    noCache?: boolean;
++}
++interface DurableObjectGetOptions {
++    allowConcurrency?: boolean;
++    noCache?: boolean;
++}
++interface DurableObjectGetAlarmOptions {
++    allowConcurrency?: boolean;
++}
++interface DurableObjectPutOptions {
++    allowConcurrency?: boolean;
++    allowUnconfirmed?: boolean;
++    noCache?: boolean;
++}
++interface DurableObjectSetAlarmOptions {
++    allowConcurrency?: boolean;
++    allowUnconfirmed?: boolean;
++}
++ 
+\ No newline at end of file
+diff --git a/enterprise/workers/scheduler/wrangler.jsonc b/enterprise/workers/scheduler/wrangler.jsonc
+new file mode 100644
+index 000000000000..73ab9680170a
+--- /dev/null
++++ b/enterprise/workers/scheduler/wrangler.jsonc
+@@ -0,0 +1,112 @@
++/**
++ * For more details on how to configure Wrangler, refer to:
++ * https://developers.cloudflare.com/workers/wrangler/configuration/
++ */
++{
++  "$schema": "node_modules/wrangler/config-schema.json",
++  "name": "scheduler-worker",
++  "main": "src/index.ts",
++  "compatibility_date": "2025-11-18",
++  "compatibility_flags": ["global_fetch_strictly_public"],
++  "observability": {
++    "enabled": true
++  },
++  "migrations": [
++    {
++      "tag": "v1",
++      "new_sqlite_classes": ["Scheduler"]
++    }
++  ],
++  "env": {
++    // Staging London
++    "staging-eu": {
++      "name": "scheduler-staging-eu",
++      "routes": [
++        {
++          "pattern": "scheduler.novu-staging.co",
++          "custom_domain": true
++        }
++      ],
++      "durable_objects": {
++        "bindings": [
++          {
++            "name": "SCHEDULER",
++            "class_name": "Scheduler"
++          }
++        ]
++      }
++    },
++    // Production North Virginia
++    "prod-ue1": {
++      "name": "scheduler-prod-ue1",
++      "routes": [
++        {
++          "pattern": "scheduler.novu.co",
++          "custom_domain": true
++        }
++      ],
++      "durable_objects": {
++        "bindings": [
++          {
++            "name": "SCHEDULER",
++            "class_name": "Scheduler"
++          }
++        ]
++      }
++    },
++    // Production Frankfurt
++    "prod-ew2": {
++      "name": "scheduler-prod-ew2",
++      "routes": [
++        {
++          "pattern": "eu.scheduler.novu.co",
++          "custom_domain": true
++        }
++      ],
++      "durable_objects": {
++        "bindings": [
++          {
++            "name": "SCHEDULER",
++            "class_name": "Scheduler"
++          }
++        ]
++      }
++    }
++  }
++  /**
++   * Smart Placement
++   * Docs: https://developers.cloudflare.com/workers/configuration/smart-placement/#smart-placement
++   */
++  // "placement": { "mode": "smart" }
++  /**
++   * Bindings
++   * Bindings allow your Worker to interact with resources on the Cloudflare Developer Platform, including
++   * databases, object storage, AI inference, real-time communication and more.
++   * https://developers.cloudflare.com/workers/runtime-apis/bindings/
++   */
++  /**
++   * Environment Variables
++   * https://developers.cloudflare.com/workers/wrangler/configuration/#environment-variables
++   */
++  /**
++   * Note: Use secrets to store sensitive data.
++   * https://developers.cloudflare.com/workers/configuration/secrets/
++   *
++   * Required secrets for this worker (set per environment):
++   *
++   * Secret descriptions:
++   *   API_KEY: For incoming auth (Worker → Scheduler)
++   *   CALLBACK_API_URL: Novu API URL for callbacks
++   *   CALLBACK_API_KEY: For outgoing auth (Scheduler → API, must match INTERNAL_CALLBACK_API_KEY on API side)
++   */
++  /**
++   * Static Assets
++   * https://developers.cloudflare.com/workers/static-assets/binding/
++   */
++  // "assets": { "directory": "./public/", "binding": "ASSETS" }
++  /**
++   * Service Bindings (communicate between multiple Workers)
++   * https://developers.cloudflare.com/workers/wrangler/configuration/#service-bindings
++   */
++  // "services": [{ "binding": "MY_SERVICE", "service": "my-service" }]
++}
+diff --git a/libs/application-generic/src/dtos/standard-job.dto.ts b/libs/application-generic/src/dtos/standard-job.dto.ts
+index 26c4e1b4cf10..c3eaab3c6fc3 100644
+--- a/libs/application-generic/src/dtos/standard-job.dto.ts
++++ b/libs/application-generic/src/dtos/standard-job.dto.ts
+@@ -5,6 +5,13 @@ export class IStandardDataDto {
+   _environmentId: string;
+   _organizationId: string;
+   _id: string;
++  /*
++   * skipProcessing flag for CF Scheduler migration
++   * When true, the consumer should skip processing this job
++   * Used in LIVE mode where BullMQ job is shadow and CF Scheduler result is real
++   * Used by API when CF Scheduler calls in SHADOW mode (BullMQ is real)
++   */
++  skipProcessing?: boolean;
+   /*
+    * payload is deprecated - todo remove 'payload' once the queue renewed
+    * payload was added due backwards compatibility, the legacy use is in standard-worker
+diff --git a/libs/application-generic/src/modules/queues.module.ts b/libs/application-generic/src/modules/queues.module.ts
+index ca1d1956e0ad..b98b8886aaec 100644
+--- a/libs/application-generic/src/modules/queues.module.ts
++++ b/libs/application-generic/src/modules/queues.module.ts
+@@ -1,5 +1,5 @@
+ import { DynamicModule, Module, OnApplicationShutdown, Provider } from '@nestjs/common';
+-import { MessageRepository } from '@novu/dal';
++import { CommunityOrganizationRepository, MessageRepository } from '@novu/dal';
+ import { JobTopicNameEnum } from '@novu/shared';
+ import { featureFlagsService } from '../custom-providers';
+ import {
+@@ -10,7 +10,12 @@ import {
+   WebSocketsQueueServiceHealthIndicator,
+   WorkflowQueueServiceHealthIndicator,
+ } from '../health';
+-import { ReadinessService, SocketWorkerService, WorkflowInMemoryProviderService } from '../services';
++import {
++  CloudflareSchedulerService,
++  ReadinessService,
++  SocketWorkerService,
++  WorkflowInMemoryProviderService,
++} from '../services';
+ import {
+   ActiveJobsMetricQueueService,
+   InboundParseQueueService,
+@@ -33,7 +38,7 @@ const memoryQueueService = {
+ };
+ 
+ const INTERNAL_MODULE_PROVIDERS = [memoryQueueService, featureFlagsService];
+-const BASE_PROVIDERS: Provider[] = [ReadinessService];
++const BASE_PROVIDERS: Provider[] = [ReadinessService, CloudflareSchedulerService, CommunityOrganizationRepository];
+ 
+ @Module({
+   providers: [],
+diff --git a/libs/application-generic/src/services/cloudflare-scheduler/cloudflare-scheduler.service.ts b/libs/application-generic/src/services/cloudflare-scheduler/cloudflare-scheduler.service.ts
+new file mode 100644
+index 000000000000..09ef98f9ae84
+--- /dev/null
++++ b/libs/application-generic/src/services/cloudflare-scheduler/cloudflare-scheduler.service.ts
+@@ -0,0 +1,127 @@
++import { Injectable, Logger } from '@nestjs/common';
++import got from 'got';
++
++export interface ScheduleJobRequest {
++  jobId: string;
++  scheduledFor: number;
++  mode: string;
++  data: {
++    _environmentId: string;
++    _id: string;
++    _organizationId: string;
++    _userId: string;
++  };
++}
++
++const LOG_CONTEXT = 'CloudflareSchedulerService';
++
++@Injectable()
++export class CloudflareSchedulerService {
++  private readonly schedulerUrl: string;
++  private readonly schedulerApiKey: string;
++
++  constructor() {
++    this.schedulerUrl = process.env.SCHEDULER_URL || '';
++    this.schedulerApiKey = process.env.SCHEDULER_API_KEY || '';
++
++    if (!this.schedulerUrl) {
++      Logger.warn('SCHEDULER_URL is not set', LOG_CONTEXT);
++    }
++    if (!this.schedulerApiKey) {
++      Logger.warn('SCHEDULER_API_KEY is not set', LOG_CONTEXT);
++    }
++  }
++
++  public isConfigured(): boolean {
++    return Boolean(this.schedulerUrl && this.schedulerApiKey);
++  }
++
++  public async scheduleJob(request: ScheduleJobRequest): Promise<void> {
++    if (!this.isConfigured()) {
++      throw new Error('Cloudflare Scheduler is not configured. Missing SCHEDULER_URL or SCHEDULER_API_KEY');
++    }
++
++    Logger.log(
++      {
++        jobId: request.jobId,
++        mode: request.mode,
++        scheduledFor: new Date(request.scheduledFor).toISOString(),
++      },
++      `Scheduling job in Cloudflare Scheduler`,
++      LOG_CONTEXT
++    );
++
++    try {
++      await got.post(`${this.schedulerUrl}/schedule`, {
++        json: request,
++        headers: {
++          Authorization: `Bearer ${this.schedulerApiKey}`,
++        },
++        responseType: 'json',
++        timeout: 10000,
++        retry: {
++          limit: 3,
++          methods: ['POST'],
++          statusCodes: [408, 429, 500, 502, 503, 504],
++        },
++      });
++
++      Logger.log({ jobId: request.jobId }, 'Job successfully scheduled in Cloudflare Scheduler', LOG_CONTEXT);
++    } catch (error) {
++      Logger.error(
++        {
++          error: error instanceof Error ? error.message : String(error),
++          jobId: request.jobId,
++        },
++        'Failed to schedule job in Cloudflare Scheduler',
++        LOG_CONTEXT
++      );
++
++      throw error;
++    }
++  }
++
++  public async cancelJob(jobId: string): Promise<boolean> {
++    if (!this.isConfigured()) {
++      throw new Error('Cloudflare Scheduler is not configured. Missing SCHEDULER_URL or SCHEDULER_API_KEY');
++    }
++
++    Logger.log({ jobId }, 'Canceling job in Cloudflare Scheduler', LOG_CONTEXT);
++
++    try {
++      const result = await got
++        .delete(`${this.schedulerUrl}/cancel/${jobId}`, {
++          headers: {
++            Authorization: `Bearer ${this.schedulerApiKey}`,
++          },
++          responseType: 'json',
++          timeout: 10000,
++          retry: {
++            limit: 3,
++            methods: ['DELETE'],
++            statusCodes: [408, 429, 500, 502, 503, 504],
++          },
++        })
++        .json<{ success: boolean }>();
++
++      Logger.log(
++        { jobId, cancelled: result.success },
++        'Job cancellation result from Cloudflare Scheduler',
++        LOG_CONTEXT
++      );
++
++      return result.success;
++    } catch (error) {
++      Logger.error(
++        {
++          error: error instanceof Error ? error.message : String(error),
++          jobId,
++        },
++        'Failed to cancel job in Cloudflare Scheduler',
++        LOG_CONTEXT
++      );
++
++      throw error;
++    }
++  }
++}
+diff --git a/libs/application-generic/src/services/cloudflare-scheduler/index.ts b/libs/application-generic/src/services/cloudflare-scheduler/index.ts
+new file mode 100644
+index 000000000000..f3668ab24038
+--- /dev/null
++++ b/libs/application-generic/src/services/cloudflare-scheduler/index.ts
+@@ -0,0 +1 @@
++export * from './cloudflare-scheduler.service';
+diff --git a/libs/application-generic/src/services/index.ts b/libs/application-generic/src/services/index.ts
+index 8797d5d6eafc..efed94abcd7d 100644
+--- a/libs/application-generic/src/services/index.ts
++++ b/libs/application-generic/src/services/index.ts
+@@ -15,6 +15,7 @@ export {
+ } from './bull-mq';
+ export * from './cache';
+ export * from './calculate-delay';
++export * from './cloudflare-scheduler';
+ export * from './content.service';
+ export * from './cron';
+ export * from './feature-flags';
+diff --git a/libs/application-generic/src/services/queues/standard-queue.service.spec.ts b/libs/application-generic/src/services/queues/standard-queue.service.spec.ts
+index 1c488b4641ff..412e7df6f1c8 100644
+--- a/libs/application-generic/src/services/queues/standard-queue.service.spec.ts
++++ b/libs/application-generic/src/services/queues/standard-queue.service.spec.ts
+@@ -1,14 +1,42 @@
+-import { Test } from '@nestjs/testing';
+-import { BullMqService } from '../bull-mq';
++import { CommunityOrganizationRepository } from '@novu/dal';
++import { PinoLogger } from '../../logging';
++import { CloudflareSchedulerService } from '../cloudflare-scheduler';
++import { FeatureFlagsService } from '../feature-flags';
+ import { WorkflowInMemoryProviderService } from '../in-memory-provider';
+ import { StandardQueueService } from './standard-queue.service';
+ 
+ let standardQueueService: StandardQueueService;
+ 
++const mockCloudflareSchedulerService = {
++  scheduleJob: jest.fn(),
++} as unknown as CloudflareSchedulerService;
++
++const mockFeatureFlagsService = {
++  getFlag: jest.fn(),
++} as unknown as FeatureFlagsService;
++
++const mockOrganizationRepository = {
++  findOne: jest.fn(),
++} as unknown as CommunityOrganizationRepository;
++
++const mockLogger = {
++  setContext: jest.fn(),
++  debug: jest.fn(),
++  info: jest.fn(),
++  warn: jest.fn(),
++  error: jest.fn(),
++} as unknown as PinoLogger;
++
+ describe('Standard Queue service', () => {
+   describe('General', () => {
+     beforeAll(async () => {
+-      standardQueueService = new StandardQueueService(new WorkflowInMemoryProviderService());
++      standardQueueService = new StandardQueueService(
++        new WorkflowInMemoryProviderService(),
++        mockCloudflareSchedulerService,
++        mockFeatureFlagsService,
++        mockOrganizationRepository,
++        mockLogger
++      );
+       await standardQueueService.queue.obliterate();
+     });
+ 
+@@ -129,7 +157,13 @@ describe('Standard Queue service', () => {
+     beforeAll(async () => {
+       process.env.IS_IN_MEMORY_CLUSTER_MODE_ENABLED = 'true';
+ 
+-      standardQueueService = new StandardQueueService(new WorkflowInMemoryProviderService());
++      standardQueueService = new StandardQueueService(
++        new WorkflowInMemoryProviderService(),
++        mockCloudflareSchedulerService,
++        mockFeatureFlagsService,
++        mockOrganizationRepository,
++        mockLogger
++      );
+       await standardQueueService.queue.obliterate();
+     });
+ 
+diff --git a/libs/application-generic/src/services/queues/standard-queue.service.ts b/libs/application-generic/src/services/queues/standard-queue.service.ts
+index 6d9231c19748..203439914e68 100644
+--- a/libs/application-generic/src/services/queues/standard-queue.service.ts
++++ b/libs/application-generic/src/services/queues/standard-queue.service.ts
+@@ -1,7 +1,11 @@
+ import { Injectable, Logger } from '@nestjs/common';
+-import { JobTopicNameEnum } from '@novu/shared';
++import { CommunityOrganizationRepository } from '@novu/dal';
++import { CloudflareSchedulerMode, FeatureFlagsKeysEnum, JobTopicNameEnum } from '@novu/shared';
+ import { IStandardBulkJobDto, IStandardJobDto } from '../../dtos';
++import { PinoLogger } from '../../logging';
+ import { BullMqService } from '../bull-mq';
++import { CloudflareSchedulerService } from '../cloudflare-scheduler';
++import { FeatureFlagsService } from '../feature-flags';
+ import { WorkflowInMemoryProviderService } from '../in-memory-provider';
+ import { QueueBaseService } from './queue-base.service';
+ 
+@@ -9,19 +13,125 @@ const LOG_CONTEXT = 'StandardQueueService';
+ 
+ @Injectable()
+ export class StandardQueueService extends QueueBaseService {
+-  constructor(public workflowInMemoryProviderService: WorkflowInMemoryProviderService) {
++  constructor(
++    public workflowInMemoryProviderService: WorkflowInMemoryProviderService,
++    private cloudflareSchedulerService: CloudflareSchedulerService,
++    private featureFlagsService: FeatureFlagsService,
++    private organizationRepository: CommunityOrganizationRepository,
++    private logger: PinoLogger
++  ) {
+     super(JobTopicNameEnum.STANDARD, new BullMqService(workflowInMemoryProviderService));
+ 
+     Logger.log(`Creating queue ${this.topic}`, LOG_CONTEXT);
+ 
+     this.createQueue();
++    this.logger.setContext(LOG_CONTEXT);
+   }
+ 
+   public async add(data: IStandardJobDto) {
+-    return await super.add(data);
++    const delay = data.options?.delay || 0;
++    const hasDelay = delay > 0;
++
++    if (!hasDelay) {
++      return await super.add(data);
++    }
++
++    const organization = await this.organizationRepository.findOne(
++      { _id: data.data._organizationId },
++      'apiServiceLevel',
++      { readPreference: 'secondaryPreferred' }
++    );
++    if (!organization) {
++      throw new Error(`Organization ${data.data._organizationId} not found`);
++    }
++
++    const schedulerMode = await this.featureFlagsService.getFlag<string>({
++      key: FeatureFlagsKeysEnum.CF_SCHEDULER_MODE,
++      defaultValue: CloudflareSchedulerMode.OFF,
++      organization: { _id: data.data._organizationId, apiServiceLevel: organization.apiServiceLevel },
++      environment: { _id: data.data._environmentId },
++    });
++
++    const shouldUseCFScheduler = schedulerMode !== CloudflareSchedulerMode.OFF;
++
++    this.logger.debug(
++      {
++        jobId: data.data._id,
++        schedulerMode,
++        shouldUseCFScheduler,
++        delay,
++        organizationId: data.data._organizationId,
++        apiServiceLevel: organization.apiServiceLevel,
++        environmentId: data.data._environmentId,
++      },
++      'CF Scheduler mode evaluation'
++    );
++
++    if (!shouldUseCFScheduler) {
++      return await super.add(data);
++    }
++
++    await this.handleCFSchedulerMode(data, delay, schedulerMode);
+   }
+ 
+   public async addBulk(data: IStandardBulkJobDto[]) {
+     return await super.addBulk(data);
+   }
++
++  private async handleCFSchedulerMode(originalData: IStandardJobDto, delay: number, mode: string) {
++    const schedulerRequest = {
++      jobId: originalData.data._id,
++      scheduledFor: Date.now() + delay,
++      mode,
++      data: {
++        _environmentId: originalData.data._environmentId,
++        _id: originalData.data._id,
++        _organizationId: originalData.data._organizationId,
++        _userId: originalData.data._userId,
++      },
++    };
++
++    switch (mode) {
++      case 'shadow':
++        this.logger.info(
++          { jobId: originalData.data._id },
++          'Shadow mode: BullMQ will process, CF Scheduler for validation'
++        );
++
++        await super.add(originalData);
++
++        try {
++          await this.cloudflareSchedulerService.scheduleJob(schedulerRequest);
++        } catch (error) {
++          this.logger.warn(
++            { jobId: originalData.data._id, error: error instanceof Error ? error.message : String(error) },
++            'CF Scheduler failed in shadow mode, but BullMQ job was added successfully'
++          );
++        }
++        break;
++
++      case 'live':
++        this.logger.info({ jobId: originalData.data._id }, 'Live mode: CF Scheduler will process, BullMQ is shadow');
++
++        await this.cloudflareSchedulerService.scheduleJob(schedulerRequest);
++
++        await super.add({
++          ...originalData,
++          data: {
++            ...originalData.data,
++            skipProcessing: true,
++          },
++        });
++        break;
++
++      case 'complete':
++        this.logger.info({ jobId: originalData.data._id }, 'Complete mode: Adding only to CF Scheduler');
++        await this.cloudflareSchedulerService.scheduleJob(schedulerRequest);
++        break;
++
++      default:
++        this.logger.warn({ mode }, 'Unknown CF Scheduler mode, falling back to BullMQ');
++        await super.add(originalData);
++    }
++  }
+ }
+diff --git a/libs/application-generic/src/services/readiness/readiness.service.spec.ts b/libs/application-generic/src/services/readiness/readiness.service.spec.ts
+index c2952a709777..732743c62600 100644
+--- a/libs/application-generic/src/services/readiness/readiness.service.spec.ts
++++ b/libs/application-generic/src/services/readiness/readiness.service.spec.ts
+@@ -1,10 +1,13 @@
++import { CommunityOrganizationRepository } from '@novu/dal';
+ import {
+   StandardQueueServiceHealthIndicator,
+   SubscriberProcessQueueHealthIndicator,
+   WorkflowQueueServiceHealthIndicator,
+ } from '../../health';
+-
++import { PinoLogger } from '../../logging';
+ import { BullMqService } from '../bull-mq';
++import { CloudflareSchedulerService } from '../cloudflare-scheduler';
++import { FeatureFlagsService } from '../feature-flags';
+ import { WorkflowInMemoryProviderService } from '../in-memory-provider';
+ import { StandardQueueService, SubscriberProcessQueueService, WorkflowQueueService } from '../queues';
+ import { StandardWorkerService, WorkerBaseService } from '../workers';
+@@ -16,12 +19,38 @@ let workflowQueueService: WorkflowQueueService;
+ let subscriberProcessQueueService: SubscriberProcessQueueService;
+ let testWorker: WorkerBaseService;
+ 
++const mockCloudflareSchedulerService = {
++  scheduleJob: jest.fn(),
++} as unknown as CloudflareSchedulerService;
++
++const mockFeatureFlagsService = {
++  getFlag: jest.fn(),
++} as unknown as FeatureFlagsService;
++
++const mockOrganizationRepository = {
++  findOne: jest.fn(),
++} as unknown as CommunityOrganizationRepository;
++
++const mockLogger = {
++  setContext: jest.fn(),
++  debug: jest.fn(),
++  info: jest.fn(),
++  warn: jest.fn(),
++  error: jest.fn(),
++} as unknown as PinoLogger;
++
+ describe('Readiness Service', () => {
+   beforeAll(async () => {
+     process.env.IN_MEMORY_CLUSTER_MODE_ENABLED = 'false';
+     process.env.IS_IN_MEMORY_CLUSTER_MODE_ENABLED = 'false';
+ 
+-    standardQueueService = new StandardQueueService(new WorkflowInMemoryProviderService());
++    standardQueueService = new StandardQueueService(
++      new WorkflowInMemoryProviderService(),
++      mockCloudflareSchedulerService,
++      mockFeatureFlagsService,
++      mockOrganizationRepository,
++      mockLogger
++    );
+     workflowQueueService = new WorkflowQueueService(new WorkflowInMemoryProviderService());
+     subscriberProcessQueueService = new SubscriberProcessQueueService(new WorkflowInMemoryProviderService());
+ 
+@@ -76,7 +105,7 @@ describe('Readiness Service', () => {
+ 
+       const getWorkerProcessor = () => {
+         return async ({ data }) => {
+-          return await new Promise((resolve, reject) => {
++          return await new Promise((resolve) => {
+             resolve(data);
+           });
+         };
+diff --git a/packages/shared/src/types/feature-flags.ts b/packages/shared/src/types/feature-flags.ts
+index 87223278b1c5..5127a46b87a3 100644
+--- a/packages/shared/src/types/feature-flags.ts
++++ b/packages/shared/src/types/feature-flags.ts
+@@ -74,6 +74,9 @@ export enum FeatureFlagsKeysEnum {
+   IS_ANALYTICS_WORKFLOW_FILTER_ENABLED = 'IS_ANALYTICS_WORKFLOW_FILTER_ENABLED',
+   IS_CONTEXTUAL_HELP_DRAWER_ENABLED = 'IS_CONTEXTUAL_HELP_DRAWER_ENABLED',
+ 
++  // String flags
++  CF_SCHEDULER_MODE = 'CF_SCHEDULER_MODE', // Values: "off" | "shadow" | "live" | "complete"
++
+   // Numeric flags
+   MAX_WORKFLOW_LIMIT_NUMBER = 'MAX_WORKFLOW_LIMIT_NUMBER',
+   MAX_LAYOUT_LIMIT_NUMBER = 'MAX_LAYOUT_LIMIT_NUMBER',
+@@ -86,6 +89,13 @@ export enum FeatureFlagsKeysEnum {
+   IS_LEGACY_SELECTOR_BUTTON_VISIBLE = 'IS_LEGACY_SELECTOR_BUTTON_VISIBLE',
+ }
+ 
++export enum CloudflareSchedulerMode {
++  OFF = 'off',
++  SHADOW = 'shadow',
++  LIVE = 'live',
++  COMPLETE = 'complete',
++}
++
+ export type FeatureFlags = {
+-  [key in FeatureFlagsKeysEnum]: boolean | number | undefined;
++  [key in FeatureFlagsKeysEnum]: boolean | number | string | undefined;
+ };
