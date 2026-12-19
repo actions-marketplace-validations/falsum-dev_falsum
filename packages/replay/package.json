@@ -8,6 +8,8 @@
     "node": ">=24"
   },
   "dependencies": {
-    "@falsum/core": "0.1.0-alpha.0"
+    "@falsum/core": "0.1.0-alpha.0",
+    "@vscode/tree-sitter-wasm": "^0.3.1",
+    "web-tree-sitter": "~0.25.10"
   }
 }

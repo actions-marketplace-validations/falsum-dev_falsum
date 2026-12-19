@@ -37,8 +37,15 @@ export function dependencies(languages: Languages, files: FileDiff[], sources: S
     (u) => u.side === 'old' || classify(u.path) === 'test',
   );
   return withTrees(languages, units, (roots) => {
-    const keys = { old: new Set<string>(), new: new Set<string>(), checkCallers: false };
+    const keys = {
+      old: new Set<string>(),
+      new: new Set<string>(),
+      assertionModules: new Set<string>(),
+      checkCallers: false,
+    };
     for (const [u, root] of roots) {
+      if (u.side === 'old' && descendants(root, 'call_expression').some((c) => assertion(c)))
+        keys.assertionModules.add(u.path);
       if (classify(u.path) === 'test')
         for (const key of helperImports(root, u.path)) keys[u.side].add(key);
       if (

@@ -1,106 +1,96 @@
-import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, realpathSync, rmSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { classify } from '@falsum/core';
 import { git, paths, revisions } from './git.ts';
+import { restore } from './restore.ts';
 import { infra, run, type Result } from './runner.ts';
 
 export { git, paths, revisions };
+export { blobs } from './git.ts';
+export { grammars } from './grammars.ts';
 export type { Result };
 
 export interface ReplayOptions {
   cwd: string;
   base: string;
   head?: string;
+  dependencyRoot?: string;
   command?: readonly string[];
   timeoutMs?: number;
 }
 
-function testAsset(file: string): boolean {
-  return (
-    classify(file) === 'test' ||
-    file.endsWith('.snap') ||
-    file
-      .split('/')
-      .some((p) => ['__tests__', '__snapshots__', 'test', 'tests', '__mocks__'].includes(p))
-  );
+function canonical(path: string) {
+  const full = lstatSync(path, { throwIfNoEntry: false }) ? realpathSync(path) : resolve(path);
+  return process.platform === 'win32' ? full.toLowerCase() : full;
 }
 
-function restoreTests(dir: string, ancestor: string, tip: string, npm: boolean) {
-  const base = paths(dir, ancestor);
-  if (!base.some((p) => classify(p) === 'test'))
-    throw new Error('Merge base contains no test files');
-  const files = new Set([...base, ...paths(dir, tip)].filter(testAsset));
-  // NUL-delimited literal pathspecs handle spaces, wildcards and long argument lists.
-  git(
-    dir,
-    [
-      'restore',
-      '--source=' + ancestor,
-      '--staged',
-      '--worktree',
-      '--pathspec-from-file=-',
-      '--pathspec-file-nul',
-    ],
-    [...files].join('\0') + '\0',
-  );
-  if (npm) {
-    const original = JSON.parse(git(dir, ['show', ancestor + ':package.json']));
-    const current = JSON.parse(git(dir, ['show', tip + ':package.json']));
-    if (typeof original.scripts?.test !== 'string')
-      throw new Error('Missing npm test script at merge base');
-    current.scripts = original.scripts;
-    const path = join(dir, 'package.json');
-    // Avoid following a PR-controlled symlink. Keep HEAD module resolution and exports.
-    unlinkSync(path);
-    writeFileSync(path, JSON.stringify(current), { flag: 'wx' });
+function registered(cwd: string, dir: string) {
+  return git(cwd, ['worktree', 'list', '--porcelain', '-z'])
+    .split('\0')
+    .some((entry) => entry.startsWith('worktree ') && canonical(entry.slice(9)) === canonical(dir));
+}
+
+function cleanup(cwd: string, temp: string, links: string[], attached: boolean) {
+  const dir = join(temp, 'tree');
+  // Never ask Git or recursive deletion to walk a borrowed dependency tree.
+  for (const link of links.reverse()) {
+    const stat = lstatSync(link, { throwIfNoEntry: false });
+    if (stat?.isSymbolicLink()) unlinkSync(link);
+  }
+  const remove = { recursive: true, force: true, maxRetries: 6, retryDelay: 150 };
+  try {
+    if (attached || registered(cwd, dir)) {
+      try {
+        git(cwd, ['worktree', 'remove', '--force', dir]);
+      } catch {
+        rmSync(dir, remove);
+        try {
+          git(cwd, ['worktree', 'remove', '--force', '--force', dir]);
+        } catch {
+          // Git prune has repository-wide scope. Never prune another stale worktree.
+          if (!registered(cwd, dir)) return;
+          const pending = git(cwd, ['worktree', 'prune', '--expire=now', '--dry-run', '--verbose'])
+            .trim()
+            .split('\n');
+          if (pending.length !== 1)
+            throw new Error('Cannot safely prune temporary worktree ' + dir);
+          git(cwd, ['worktree', 'prune', '--expire=now']);
+          if (registered(cwd, dir)) throw new Error('Cannot unregister temporary worktree ' + dir);
+        }
+      }
+    }
+  } finally {
+    rmSync(temp, remove);
   }
 }
 
 export async function replay(options: ReplayOptions): Promise<Result> {
-  const { cwd, base, head, timeoutMs = 30000, command = ['npm', 'test'] } = options;
-  let result: Result;
-  let temp: string | undefined;
-  let attached = false;
+  const { base, head, timeoutMs = 30000, command = ['npm', 'test'] } = options;
+  const links: string[] = [];
   try {
+    const cwd = realpathSync(options.cwd);
     const { ancestor, tip } = revisions(cwd, base, head);
-    temp = mkdtempSync(join(tmpdir(), 'falsum-replay-'));
-    const dir = join(temp, 'tree');
-    git(cwd, ['worktree', 'add', '--detach', dir, tip]);
-    attached = true;
-    restoreTests(dir, ancestor, tip, command[0] === 'npm');
-    result = await run(dir, command, timeoutMs);
-  } catch (error) {
-    result = infra(error);
-  } finally {
-    if (temp) {
-      const dir = join(temp, 'tree');
-      try {
-        if (
-          attached ||
-          git(cwd, ['worktree', 'list', '--porcelain', '-z'])
-            .split('\0')
-            .some(
-              (entry) => entry.startsWith('worktree ') && resolve(entry.slice(9)) === resolve(dir),
-            )
-        ) {
-          try {
-            git(cwd, ['worktree', 'remove', '--force', dir]);
-          } catch {
-            rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
-            git(cwd, ['worktree', 'remove', '--force', '--force', dir]);
-          }
-        }
-      } catch (error) {
-        result = infra(error);
-      } finally {
-        try {
-          rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
-        } catch (error) {
-          result = infra(error);
-        }
-      }
+    const basePaths = paths(cwd, ancestor);
+    const tests = basePaths.filter((p) => classify(p) === 'test');
+    if (!tests.length) return { verdict: 'SKIPPED', reason: 'No tests at merge base' };
+    if (['npm', 'npm.cmd'].includes(command[0] ?? '') && command[1] === 'test') {
+      const pkg = JSON.parse(git(cwd, ['show', ancestor + ':package.json']));
+      if (typeof pkg.scripts?.test !== 'string' || !pkg.scripts.test.trim())
+        throw new Error('Missing npm test script at merge base');
     }
+    const temp = mkdtempSync(join(realpathSync(tmpdir()), 'falsum-replay-'));
+    const dir = join(temp, 'tree');
+    let attached = false;
+    try {
+      git(cwd, ['worktree', 'add', '--detach', dir, tip]);
+      attached = true;
+      await restore(dir, ancestor, tip, basePaths, tests, options.dependencyRoot ?? cwd, links);
+      return await run(dir, command, timeoutMs);
+    } finally {
+      cleanup(cwd, temp, links, attached);
+    }
+  } catch (error) {
+    return infra(error);
   }
-  return result;
 }

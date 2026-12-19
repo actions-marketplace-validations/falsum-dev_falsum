@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { inspect } from '../packages/core/src/index.ts';
 import { fragments } from './fragments.ts';
-import { grammars } from '../packages/cli/src/grammars.ts';
+import { grammars } from '../packages/replay/src/grammars.ts';
 import manifest from '../corpus/engine1-diffs/manifest.json' with { type: 'json' };
 
 const languages = await grammars();

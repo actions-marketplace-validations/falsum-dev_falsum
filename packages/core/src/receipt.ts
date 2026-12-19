@@ -24,7 +24,7 @@ export interface Receipt {
   verdict: 'PASS' | 'BLOCK' | 'INFRA_ERROR';
   findings: Finding[];
   errors: string[];
-  replay?: { verdict: 'PASS' | 'CONTRACT_DRIFT' | 'INFRA_ERROR'; reason: string };
+  replay?: { verdict: 'PASS' | 'CONTRACT_DRIFT' | 'INFRA_ERROR' | 'SKIPPED'; reason: string };
 }
 
 export function failure(error: unknown): Receipt {

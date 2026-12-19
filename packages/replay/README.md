@@ -1,18 +1,21 @@
 # @falsum/replay
 
-`replay({cwd, base, command, timeoutMs})` pins HEAD and the merge base to commit
-IDs. A detached temporary worktree receives the base suite, including deleted
-tests, snapshots and test directories. HEAD-only tests are removed. Production
-files and module exports come from HEAD. The default `npm test` uses scripts
-from the base package. A custom command is an argv array, with no shell expansion.
+Replay runs the merge-base suite against production code from the requested
+tip in a temporary detached Git worktree. It restores runner settings,
+test assets, one-hop local test helpers and package scripts. Other package
+metadata, including exports, stays at the tip. A project without base tests
+returns SKIPPED. A runner reporting zero tests returns INFRA_ERROR.
 
-The runner has a 30 second default timeout. Node TAP, Node spec, Jest and Vitest
-style reports are recognized. A failing assertion with a failed test and exit 1
-yields CONTRACT_DRIFT. Missing evidence of executed tests, unrecognized output,
-runner errors, timeouts and Git or cleanup failures yield INFRA_ERROR.
-A failing base assertion can also indicate a deliberate change or a flaky test.
+Root and nested package node_modules directories are linked into the worktree
+when dependency lockfiles are unchanged. The links are removed before Git
+cleanup. A changed lockfile disables reuse. Replay never installs dependencies.
 
-The worktree isolates files only. Run untrusted code in a disposable worker
-without secrets. This adapter never installs dependencies or links to the
-caller's node_modules. Supply a trusted command that prepares dependencies
-inside the worktree if needed. A missing runner fails closed.
+The default command is `npm test`. Pass a custom argv array for other runners.
+On Windows standard JS shims resolve to the entry script without invoking
+a shell. TAP, Node spec, Jest and Vitest reports are recognized. A failing
+assertion or broken export in a base test yields CONTRACT_DRIFT. Unknown
+reports, crashes, timeouts and Git failures yield INFRA_ERROR. The default
+timeout is 30 seconds plus a shutdown grace period of up to two seconds.
+
+Run untrusted code in a disposable worker without secrets. Worktrees share
+Git metadata, and writes through dependency links can modify the originals.

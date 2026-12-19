@@ -9,9 +9,8 @@ import {
   parseDiff,
   type Receipt,
 } from '@falsum/core';
-import { git, paths, replay } from '@falsum/replay';
-import { grammars } from './grammars.ts';
-import { blobs, type Revision } from './repository.ts';
+import { blobs, git, grammars, paths, replay } from '@falsum/replay';
+import type { Revision } from './repository.ts';
 
 function policy(text: string) {
   const data = parse(text);
@@ -39,7 +38,10 @@ function policy(text: string) {
   return { ignore, replay, command, timeoutMs };
 }
 
-export async function check({ cwd, ancestor, tip }: Revision, noReplay: boolean): Promise<Receipt> {
+export async function check(
+  { cwd, ancestor, tip, dependencyRoot = cwd }: Revision,
+  noReplay: boolean,
+): Promise<Receipt> {
   const basePaths = paths(cwd, ancestor);
   const config = '.falsum.toml';
   const pinned = policy(
@@ -104,6 +106,7 @@ export async function check({ cwd, ancestor, tip }: Revision, noReplay: boolean)
   if (result.verdict !== 'PASS' || noReplay || !pinned.replay) return result;
   const outcome = await replay({
     cwd,
+    dependencyRoot,
     base: ancestor,
     head: tip,
     command: pinned.command,

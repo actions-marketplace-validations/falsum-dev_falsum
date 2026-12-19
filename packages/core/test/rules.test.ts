@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { grammars } from '../../cli/src/grammars.ts';
+import { grammars } from '../../replay/src/grammars.ts';
 import { analyze } from '../src/index.ts';
 
 const languages = await grammars();
