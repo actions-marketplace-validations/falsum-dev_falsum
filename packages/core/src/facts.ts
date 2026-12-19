@@ -1569,9 +1569,21 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
     const owner = (n: Node) => cases.findLast((t) => inside(t.node, n)) ?? outer;
     const testTokens = basenameTokens(u.path);
     const targetStem = testTargetStem(u.path);
+    const testDir = u.path.split('/').slice(0, -1).join('/');
     const testFile = isTestFilename(u.path);
     const hasUnmockedLocalProd = [...importedLocalProdKeys].some((k) => !hasMatchingKey(mockedKeys, k));
     const mocksAllImportedLocalProd = importedLocalProdKeys.size > 0 && !hasUnmockedLocalProd;
+    // If the test imports an unmocked sibling SUT with the exact targetStem in the SAME directory
+    // (e.g. `agents/run.test.ts` imports `./run`), mocking a different directory's same-named module
+    // (`../chains/run`) is a collaborator mock, not a SUT bypass.
+    const hasColocatedUnmockedSut = Boolean(
+      targetStem &&
+        [...importedLocalProdKeys].some((k) => {
+          if (hasMatchingKey(mockedKeys, k)) return false;
+          const kDir = k.split('/').slice(0, -1).join('/');
+          return kDir === testDir && mockTargetStem(k) === targetStem;
+        }),
+    );
 
     // Pass 1: populate all assertions and delegated helpers per case so silentCatch knows
     // whether a test case actually has strict non-tautological assertions OUTSIDE the catch.
@@ -1709,7 +1721,10 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
           const stem = key.split('/').at(-1)?.toLowerCase() ?? '';
           const isCollaborator = COLLABORATOR_MODULES.has(stem) && !testTokens.has(stem);
           const mStem = mockTargetStem(key);
-          const exactStemMatch = Boolean(targetStem && mStem && targetStem === mStem);
+          const mockDir = key.split('/').slice(0, -1).join('/');
+          const exactStemMatch =
+            Boolean(targetStem && mStem && targetStem === mStem) &&
+            !(hasColocatedUnmockedSut && mockDir !== testDir);
           const isDirectProd =
             (exactStemMatch &&
               (hasMatchingKey(importedKeys, key) || hasMatchingKey(prod, key) || !u.complete)) ||

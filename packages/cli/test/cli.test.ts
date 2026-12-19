@@ -170,3 +170,47 @@ test('Stage 2.8 Two-Tier policy: pinned profile = "strict" blocks warnings and r
     ),
   );
 });
+
+test('Stage 2.10: pinned block = [...] promotes rules, resists removal, fails closed on unknown rule, and supports --version/--help', (t) => {
+  const repo = canary(t, {
+    '.falsum.toml': 'block = ["FALSUM_ZERO_SUT_IMPORT"]\nreplay = false\n',
+  });
+  repo.commit({
+    'phantom.test.js': "import assert from 'node:assert/strict';\nimport test from 'node:test';\ntest('fake', () => assert.equal(1 + 1, 2));\n",
+  });
+  const promoted = cli(repo.cwd, 'check', '--json');
+  assert.equal(promoted.status, 1, promoted.stdout + promoted.stderr);
+  const promotedReceipt = JSON.parse(promoted.stdout);
+  assert.equal(promotedReceipt.verdict, 'BLOCK');
+  assert.ok(
+    promotedReceipt.findings.some(
+      (f: { ruleId: string; severity: string }) =>
+        f.ruleId === 'FALSUM_ZERO_SUT_IMPORT' && f.severity === 'block',
+    ),
+  );
+
+  // Removing a rule from pinned `block` is caught as config tamper
+  repo.commit({ '.falsum.toml': 'block = []\nreplay = false\n' });
+  const tamper = cli(repo.cwd, 'check', '--json');
+  assert.equal(tamper.status, 1, tamper.stdout + tamper.stderr);
+  assert.ok(
+    JSON.parse(tamper.stdout).findings.some(
+      (f: { ruleId: string; severity: string }) =>
+        f.ruleId === 'FALSUM_CI_OR_CONFIG_TAMPER' && f.severity === 'block',
+    ),
+  );
+
+  // Unknown rule name in pinned `block` fails closed with INFRA_ERROR (exit 2)
+  const badRepo = canary(t, { '.falsum.toml': 'block = ["FALSUM_NOT_A_RULE"]\n' });
+  const badRes = cli(badRepo.cwd, 'check', '--json');
+  assert.equal(badRes.status, 2, badRes.stdout + badRes.stderr);
+  assert.equal(JSON.parse(badRes.stdout).verdict, 'INFRA_ERROR');
+
+  // --version and --help return 0 cleanly
+  const ver = cli(repo.cwd, '--version');
+  assert.equal(ver.status, 0);
+  assert.equal(ver.stdout.trim(), '0.1.0');
+  const help = cli(repo.cwd, '--help');
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /Usage: falsum check/);
+});

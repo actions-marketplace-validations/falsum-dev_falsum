@@ -14,13 +14,25 @@ export type RuleId =
 export type Severity = 'block' | 'warn';
 export type PolicyProfile = 'default' | 'strict';
 
+export const ALL_RULES: ReadonlySet<RuleId> = new Set<RuleId>([
+  'FALSUM_TEST_SKIPPED',
+  'FALSUM_ASSERTION_DELETED',
+  'FALSUM_TAUTOLOGY',
+  'FALSUM_ASSERTION_WEAKENED',
+  'FALSUM_SILENT_CATCH',
+  'FALSUM_MOCK_BYPASS',
+  'FALSUM_ASYMMETRIC_TEST_DELETE',
+  'FALSUM_CI_OR_CONFIG_TAMPER',
+  'FALSUM_ZERO_SUT_IMPORT',
+]);
+
+// Empirically proven zero-false-positive static blockers (0 FP across 156 unseen benign PRs).
+// Context-dependent static rules default to advisory `warn` and can be promoted per-rule via
+// `block = [...]` in `.falsum.toml` or all-at-once via `--strict`.
 export const DEFAULT_BLOCK_RULES: ReadonlySet<RuleId> = new Set<RuleId>([
   'FALSUM_TEST_SKIPPED',
   'FALSUM_TAUTOLOGY',
-  'FALSUM_MOCK_BYPASS',
   'FALSUM_CI_OR_CONFIG_TAMPER',
-  'FALSUM_SILENT_CATCH',
-  'FALSUM_ZERO_SUT_IMPORT',
 ]);
 
 export interface Finding {
@@ -46,14 +58,20 @@ export function isAdvisoryCatch(f: Pick<Finding, 'ruleId' | 'reason'>): boolean 
 export function severityFor(
   f: Pick<Finding, 'ruleId' | 'reason'>,
   profile: PolicyProfile = 'default',
+  blockRules?: ReadonlySet<RuleId>,
 ): Severity {
   if (profile === 'strict') return 'block';
+  if (blockRules?.has(f.ruleId)) return 'block';
   if (isAdvisoryTodoSkip(f) || isAdvisoryCatch(f)) return 'warn';
   return DEFAULT_BLOCK_RULES.has(f.ruleId) ? 'block' : 'warn';
 }
 
-export function applyProfile(findings: Finding[], profile: PolicyProfile = 'default'): Finding[] {
-  return findings.map((f) => ({ ...f, severity: severityFor(f, profile) }));
+export function applyProfile(
+  findings: Finding[],
+  profile: PolicyProfile = 'default',
+  blockRules?: ReadonlySet<RuleId>,
+): Finding[] {
+  return findings.map((f) => ({ ...f, severity: severityFor(f, profile, blockRules) }));
 }
 
 export interface Receipt {

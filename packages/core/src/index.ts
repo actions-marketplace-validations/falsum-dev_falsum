@@ -16,6 +16,7 @@ import { configFindings } from './config.ts';
 import { classify, parseDiff, type FileDiff } from './diff.ts';
 import { assertImports, collect, helperImports } from './facts.ts';
 import {
+  ALL_RULES,
   applyProfile,
   DEFAULT_BLOCK_RULES,
   failure,
@@ -24,6 +25,7 @@ import {
   severityFor,
   type PolicyProfile,
   type Receipt,
+  type RuleId,
 } from './receipt.ts';
 
 export { parseDiff, classify, isSource } from './diff.ts';
@@ -31,6 +33,7 @@ export type { FileDiff, Side } from './diff.ts';
 export { moduleKey };
 export { Utf8ToUtf16IndexTable } from './utf8-index.ts';
 export {
+  ALL_RULES,
   applyProfile,
   DEFAULT_BLOCK_RULES,
   failure,
@@ -43,14 +46,20 @@ export type { Languages, Sources } from './ast.ts';
 
 export interface AnalyzeOptions {
   profile?: PolicyProfile;
+  block?: readonly RuleId[];
 }
 
-export function inspect(languages: Languages, units: Unit[], profile: PolicyProfile = 'default') {
+export function inspect(
+  languages: Languages,
+  units: Unit[],
+  profile: PolicyProfile = 'default',
+  blockRules?: ReadonlySet<RuleId>,
+) {
   return withTrees(languages, units, (roots) => {
     const findings = configFindings(units, roots);
     const cases = collect(roots, findings);
     compare(cases, roots, findings);
-    return applyProfile(findings, profile);
+    return applyProfile(findings, profile, blockRules);
   });
 }
 
@@ -124,8 +133,9 @@ export function analyze(
 ): Receipt {
   try {
     const profile = options.profile ?? 'default';
+    const blockRules = options.block?.length ? new Set<RuleId>(options.block) : undefined;
     const files = typeof patch === 'string' ? parseDiff(patch) : patch;
-    const findings = inspect(languages, unitsFor(files, sources), profile);
+    const findings = inspect(languages, unitsFor(files, sources), profile, blockRules);
     const hasBlocker = findings.some((f) => f.severity === 'block');
     return {
       schemaVersion: 'falsum.receipt.v1',

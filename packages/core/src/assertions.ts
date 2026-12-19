@@ -429,17 +429,27 @@ function isFailCall(call: Node): boolean {
   );
 }
 
-function propagates(stmt: Node, error: string, done: boolean): boolean {
+function propagates(
+  stmt: Node,
+  error: string,
+  done: boolean,
+  assertBindings?: ReadonlyMap<string, string>,
+): boolean {
   if (stmt.type === 'statement_block' || stmt.type === 'else_clause') {
     const statements = children(stmt);
     if (statements.slice(0, -1).some((s) => hasEarlyExit(s))) return false;
     const last = statements.at(-1);
-    return !!last && propagates(last, error, done);
+    return !!last && propagates(last, error, done, assertBindings);
   }
   if (stmt.type === 'if_statement') {
     const yes = field(stmt, 'consequence'),
       no = field(stmt, 'alternative');
-    return !!yes && !!no && propagates(yes, error, done) && propagates(no, error, done);
+    return (
+      !!yes &&
+      !!no &&
+      propagates(yes, error, done, assertBindings) &&
+      propagates(no, error, done, assertBindings)
+    );
   }
   if (stmt.type === 'throw_statement') {
     // Re-throwing the caught error, a rebound variable, or a wrapped Error({ cause })
@@ -447,6 +457,17 @@ function propagates(stmt: Node, error: string, done: boolean): boolean {
   }
   const call = directCall(stmt);
   if (call && isFailCall(call)) return true;
+  if (call && error) {
+    const a = assertion(call, assertBindings);
+    if (
+      a &&
+      a.positive &&
+      a.target === error &&
+      ['ifError', 'toBeFalsy', 'toBeUndefined', 'toBeNull'].includes(a.matcher)
+    ) {
+      return true;
+    }
+  }
   return (
     done &&
     !!error &&
@@ -932,7 +953,7 @@ export function silentCatch(
   const body = field(n, 'body')!;
   const caught = field(handler, 'body')!;
   const error = field(handler, 'parameter')?.text ?? '';
-  if (propagates(caught, error, callbackHasDone(callback))) return false;
+  if (propagates(caught, error, callbackHasDone(callback), assertBindings)) return false;
   const calls = descendants(body, 'call_expression');
   const bodyStmts = children(body).filter((s) => s.type !== 'comment');
   const last = bodyStmts.at(-1);
@@ -1016,10 +1037,20 @@ export function silentPromiseCatch(
 
   // Unconditional propagation (`catch(e => { throw e; })`, `catch(e => fail())`) is safe
   if (body.type === 'statement_block') {
-    if (propagates(body, error, callbackHasDone(callback))) return false;
+    if (propagates(body, error, callbackHasDone(callback), assertBindings)) return false;
   } else if (
     body.type === 'call_expression' &&
     (isFailCall(body) ||
+      (error &&
+        (() => {
+          const a = assertion(body, assertBindings);
+          return Boolean(
+            a &&
+              a.positive &&
+              a.target === error &&
+              ['ifError', 'toBeFalsy', 'toBeUndefined', 'toBeNull'].includes(a.matcher),
+          );
+        })()) ||
       (callbackHasDone(callback) &&
         error &&
         field(body, 'function')?.text === 'done' &&

@@ -11,7 +11,21 @@ interface HookPayload {
   status?: string;
 }
 
+const VERSION = '0.1.0';
+const USAGE =
+  'Usage: falsum check [--base <ref>] [--json] [--no-replay] [--strict]\n' +
+  '       falsum hook <claude-code|cursor> [--base <ref>] [--strict]\n' +
+  '       falsum --version | --help';
+
 const args = process.argv.slice(2);
+if (args.length === 1 && (args[0] === '--version' || args[0] === '-v')) {
+  console.log(VERSION);
+  process.exit(0);
+}
+if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
+  console.log(USAGE);
+  process.exit(0);
+}
 const hook = args[0] === 'hook';
 const cursor = hook && args[1] === 'cursor';
 const json = !hook && args.includes('--json');

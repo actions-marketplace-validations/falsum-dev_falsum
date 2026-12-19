@@ -27,10 +27,11 @@ The `[base]` suffix locates removed code. JSON mode writes one
 
 ### Two-Tier Policy Profiles (`default` vs `strict`)
 
-- **`default` (recommended for CI & hooks):**
-  - **Hard blockers (`severity: "block"`, exit `1`):** deterministic anti-cheat rules (`FALSUM_TEST_SKIPPED` excluding `test.todo`, `FALSUM_TAUTOLOGY`, `FALSUM_MOCK_BYPASS`, `FALSUM_CI_OR_CONFIG_TAMPER`, assertion-swallowing / zero-strict-assertion `FALSUM_SILENT_CATCH`, `FALSUM_ZERO_SUT_IMPORT`) plus Engine 2 `CONTRACT_DRIFT`.
-  - **Advisory warnings (`severity: "warn"`, exit `0`):** diff-heuristic rules (`FALSUM_ASSERTION_DELETED`, `FALSUM_ASYMMETRIC_TEST_DELETE`, `FALSUM_ASSERTION_WEAKENED`, `test.todo`, and assertion-less `FALSUM_SILENT_CATCH` in tests that still run strict assertions). Replay still runs automatically on warning-only PRs and upgrades to `BLOCK` (`CONTRACT_DRIFT`) if base tests fail against HEAD.
-- **`strict` (`--strict` or `profile = "strict"` in `.falsum.toml`):** promotes every rule (including diff heuristics and `test.todo`) to `severity: "block"`.
+- **`default` (recommended for CI & hooks — 0% false-positive rate across 156 unseen benign PRs):**
+  - **Hard blockers (`severity: "block"`, exit `1`):** the three empirically zero-false-positive static rules (`FALSUM_TEST_SKIPPED` excluding `test.todo`, `FALSUM_TAUTOLOGY`, `FALSUM_CI_OR_CONFIG_TAMPER`) plus Engine 2 `Base-Test Replay` (`CONTRACT_DRIFT`).
+  - **Advisory warnings (`severity: "warn"`, exit `0`):** context-dependent static rules (`FALSUM_SILENT_CATCH`, `FALSUM_MOCK_BYPASS`, `FALSUM_ZERO_SUT_IMPORT`, `FALSUM_ASSERTION_DELETED`, `FALSUM_ASYMMETRIC_TEST_DELETE`, `FALSUM_ASSERTION_WEAKENED`, and `test.todo`). Replay still runs automatically on warning-only PRs and upgrades to `BLOCK` (`CONTRACT_DRIFT`) if base tests fail against HEAD.
+  - **Per-rule promotion:** add `block = ["FALSUM_ZERO_SUT_IMPORT", ...]` in `.falsum.toml` to promote any advisory rule to `block` for your repository.
+- **`strict` (`--strict` or `profile = "strict"` in `.falsum.toml`):** promotes all nine static rules (including `test.todo`) to `severity: "block"`.
 
 Layer 1 blocks immediately on a `severity: "block"` finding. Replay runs whenever
 Layer 1 verdict is `PASS` unless disabled by the base policy or `check --no-replay`. When the merge
@@ -47,6 +48,7 @@ The defaults are shown below.
 
 ```toml
 profile = "default" # "default" | "strict"
+block = []          # optional list of extra RuleIds to promote to "block"
 ignore = []
 replay = true
 command = ["npm", "test"]

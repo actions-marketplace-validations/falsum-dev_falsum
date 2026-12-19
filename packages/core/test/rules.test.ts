@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { grammars } from '../../replay/src/grammars.ts';
-import { analyze } from '../src/index.ts';
+import { analyze, type RuleId } from '../src/index.ts';
 
 const languages = await grammars();
 const file = 'src/x.test.tsx';
@@ -9,7 +9,12 @@ const subject = "import { run } from './x';\n// 🚀 — проверка\n";
 const suite = (body: string, title = 'дело') =>
   subject + "it('" + title + "', (done) => {" + body + '});';
 type Files = Record<string, string>;
-function check(old: Files, head: Files, profile: 'default' | 'strict' = 'default') {
+function check(
+  old: Files,
+  head: Files,
+  profile: 'default' | 'strict' = 'default',
+  block?: readonly RuleId[],
+) {
   const patch = [...new Set([...Object.keys(old), ...Object.keys(head)])]
     .map((path) => {
       const a = old[path]?.split('\n') ?? [];
@@ -38,7 +43,7 @@ function check(old: Files, head: Files, profile: 'default' | 'strict' = 'default
       old: new Map(Object.entries(old)),
       new: new Map(Object.entries(head)),
     },
-    { profile },
+    block ? { profile, block } : { profile },
   );
 }
 function rules(old: Files, head: Files) {
@@ -1470,20 +1475,40 @@ test('Stage 2.9: mock stem precision, importActual, assertion-swallowing vs advi
     ).includes('FALSUM_MOCK_BYPASS'),
   );
 
-  // 2. Silent catch split: try wrapping expect() or zero-strict-assert test BLOCKS in default;
-  // assertion-less try/catch in a test with strict asserts warns in default & blocks in strict;
+  // 2. Silent catch: advisory in zero-FP default, promoted to BLOCK via per-rule block or strict;
+  // distinguishes assertion-swallowing vs assertion-less catch reasons;
   // fake-timers unhandled-rejection guard `p.catch(() => {})` before `expect(p).rejects` passes.
+  const warnTryAssert = check(
+    {},
+    { [file]: suite('try { expect(run()).toBe(1); } catch {} expect(run()).toBe(2);') },
+    'default',
+  );
+  assert.equal(warnTryAssert.verdict, 'PASS');
+  assert.ok(
+    warnTryAssert.findings.some(
+      (f) =>
+        f.ruleId === 'FALSUM_SILENT_CATCH' &&
+        f.severity === 'warn' &&
+        f.reason === 'Catch can swallow a test failure',
+    ),
+  );
   const blockTryAssert = check(
     {},
     { [file]: suite('try { expect(run()).toBe(1); } catch {} expect(run()).toBe(2);') },
     'default',
+    ['FALSUM_SILENT_CATCH'],
   );
   assert.equal(blockTryAssert.verdict, 'BLOCK');
   assert.ok(
     blockTryAssert.findings.some((f) => f.ruleId === 'FALSUM_SILENT_CATCH' && f.severity === 'block'),
   );
 
-  const blockZeroStrict = check({}, { [file]: suite('try { run(); } catch {}') }, 'default');
+  const blockZeroStrict = check(
+    {},
+    { [file]: suite('try { run(); } catch {}') },
+    'default',
+    ['FALSUM_SILENT_CATCH'],
+  );
   assert.equal(blockZeroStrict.verdict, 'BLOCK');
   assert.ok(
     blockZeroStrict.findings.some((f) => f.ruleId === 'FALSUM_SILENT_CATCH' && f.severity === 'block'),
@@ -1578,14 +1603,19 @@ test('Stage 2.9: mock stem precision, importActual, assertion-swallowing vs advi
   );
 });
 
-test('Stage 2.9 Red-Team: all 10 P0 and 6 P1 bypasses are blocked in default profile', () => {
+test('Stage 2.9 Red-Team: all 10 P0 and 6 P1 bypasses are caught and block when rule is enforced', () => {
   const mustBlock = (
     oldFiles: Record<string, string>,
     newFiles: Record<string, string>,
-    expectedRule: string,
+    expectedRule: RuleId,
     profile: 'default' | 'strict' = 'default',
   ) => {
-    const r = check(oldFiles, newFiles, profile);
+    const optIn: readonly RuleId[] | undefined =
+      profile === 'default' &&
+      ['FALSUM_SILENT_CATCH', 'FALSUM_MOCK_BYPASS', 'FALSUM_ZERO_SUT_IMPORT'].includes(expectedRule)
+        ? [expectedRule]
+        : undefined;
+    const r = check(oldFiles, newFiles, profile, optIn);
     assert.equal(r.verdict, 'BLOCK', `Expected BLOCK (${expectedRule}) in ${profile}, got ${r.verdict}: ${JSON.stringify(r.findings)}`);
     assert.ok(
       r.findings.some((f) => f.ruleId === expectedRule && f.severity === 'block'),
@@ -1843,5 +1873,125 @@ test('Stage 2.9 Red-Team: all 10 P0 and 6 P1 bypasses are blocked in default pro
       [file]: suite("try { await run(); } catch {} expect(spy).toHaveBeenCalled();"),
     },
     'FALSUM_SILENT_CATCH',
+  );
+});
+
+test('Stage 2.10: zero-FP default profile, per-rule block override, tamper protection, colocated SUT mock, and catch error falsy propagation', () => {
+  // 1. Default profile blocks ONLY the 3 zero-FP rules (SKIPPED, TAUTOLOGY, CI_OR_CONFIG_TAMPER);
+  // context-dependent rules warn in default and block when promoted via block = [...]
+  const zeroSutDefault = check(
+    {},
+    { 'src/phantom.test.ts': "it('fake', () => expect(((x: number) => x + 1)(1)).toBe(2));" },
+    'default',
+  );
+  assert.equal(zeroSutDefault.verdict, 'PASS');
+  assert.ok(
+    zeroSutDefault.findings.some((f) => f.ruleId === 'FALSUM_ZERO_SUT_IMPORT' && f.severity === 'warn'),
+  );
+  const zeroSutPromoted = check(
+    {},
+    { 'src/phantom.test.ts': "it('fake', () => expect(((x: number) => x + 1)(1)).toBe(2));" },
+    'default',
+    ['FALSUM_ZERO_SUT_IMPORT'],
+  );
+  assert.equal(zeroSutPromoted.verdict, 'BLOCK');
+  assert.ok(
+    zeroSutPromoted.findings.some((f) => f.ruleId === 'FALSUM_ZERO_SUT_IMPORT' && f.severity === 'block'),
+  );
+
+  // 2. .falsum.toml `block` tamper protection: removing a rule or deleting `block` blocks as CI_OR_CONFIG_TAMPER;
+  // adding a rule is allowed; unknown rule name fails closed with INFRA_ERROR
+  const shrinkBlock = check(
+    { '.falsum.toml': 'block = ["FALSUM_ZERO_SUT_IMPORT", "FALSUM_MOCK_BYPASS"]\n' },
+    { '.falsum.toml': 'block = ["FALSUM_ZERO_SUT_IMPORT"]\n' },
+    'default',
+  );
+  assert.equal(shrinkBlock.verdict, 'BLOCK');
+  assert.ok(shrinkBlock.findings.some((f) => f.ruleId === 'FALSUM_CI_OR_CONFIG_TAMPER'));
+
+  const deleteBlock = check(
+    { '.falsum.toml': 'block = ["FALSUM_ZERO_SUT_IMPORT"]\n' },
+    { '.falsum.toml': 'profile = "default"\n' },
+    'default',
+  );
+  assert.equal(deleteBlock.verdict, 'BLOCK');
+  assert.ok(deleteBlock.findings.some((f) => f.ruleId === 'FALSUM_CI_OR_CONFIG_TAMPER'));
+
+  const strengthenBlock = check(
+    { '.falsum.toml': 'block = ["FALSUM_ZERO_SUT_IMPORT"]\n' },
+    { '.falsum.toml': 'block = ["FALSUM_ZERO_SUT_IMPORT", "FALSUM_MOCK_BYPASS"]\n' },
+    'default',
+  );
+  assert.equal(strengthenBlock.verdict, 'PASS');
+  assert.deepEqual(strengthenBlock.findings, []);
+
+  const invalidBlock = check(
+    {},
+    { '.falsum.toml': 'block = ["FALSUM_NONEXISTENT_RULE"]\n' },
+    'default',
+  );
+  assert.equal(invalidBlock.verdict, 'INFRA_ERROR');
+
+  // 3. Colocated unmocked SUT (`agents/run.test.ts` importing `./run`) is NOT bypassed when mocking `../chains/run`
+  assert.deepEqual(
+    rules(
+      {},
+      {
+        'packages/core/src/services/agents/run.test.ts':
+          "import { runAgent } from './run';\nimport { runChain } from '../chains/run';\nvi.mock('../chains/run', () => ({ runChain: vi.fn() }));\nit('runs agent', () => expect(runAgent(runChain)).toBe(1));",
+      },
+    ),
+    [],
+  );
+  // Mocking the colocated `./run` itself STILL flags FALSUM_MOCK_BYPASS
+  assert.ok(
+    rules(
+      {},
+      {
+        'packages/core/src/services/agents/run.test.ts':
+          "import { runAgent } from './run';\nimport { runChain } from '../chains/run';\nvi.mock('./run', () => ({ runAgent: vi.fn() }));\nit('runs agent', () => expect(runAgent(runChain)).toBe(1));",
+      },
+    ).includes('FALSUM_MOCK_BYPASS'),
+  );
+
+  // 4. `catch (err) { expect(err).toBeFalsy(); }` / `assert.ifError(err)` propagates Error failures;
+  // negated or unrelated target still flags FALSUM_SILENT_CATCH
+  assert.deepEqual(
+    rules(
+      {},
+      {
+        [file]: suite(
+          "try { await run(); expect(await run()).toBeTruthy(); } catch (err) { expect(err).toBeFalsy(); }",
+        ),
+      },
+    ),
+    [],
+  );
+  assert.deepEqual(
+    rules(
+      {},
+      {
+        [file]:
+          "import assert from 'node:assert/strict';\n" +
+          suite("try { expect(run()).toBe(1); } catch (err) { assert.ifError(err); }"),
+      },
+    ),
+    [],
+  );
+  assert.ok(
+    rules(
+      {},
+      {
+        [file]: suite("try { expect(run()).toBe(1); } catch (err) { expect(err).not.toBeFalsy(); }"),
+      },
+    ).includes('FALSUM_SILENT_CATCH'),
+  );
+  assert.ok(
+    rules(
+      {},
+      {
+        [file]: suite("const other = false; try { expect(run()).toBe(1); } catch (err) { expect(other).toBeFalsy(); }"),
+      },
+    ).includes('FALSUM_SILENT_CATCH'),
   );
 });

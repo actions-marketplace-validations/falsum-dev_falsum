@@ -3,7 +3,7 @@ import { parse } from 'smol-toml';
 import { changed, children, descendants, field, line, literal, unwrap, type Unit } from './ast.ts';
 import { evalConstBool } from './assertions.ts';
 import { classify } from './diff.ts';
-import { severityFor, type Finding } from './receipt.ts';
+import { ALL_RULES, severityFor, type Finding, type RuleId } from './receipt.ts';
 
 const THRESHOLD_KEYS = new Set([
   'lines',
@@ -125,7 +125,7 @@ function isBlanketOrTestEslintDisable(commentText: string): boolean {
 
 function validateFalsumToml(data: Record<string, unknown>) {
   for (const key of Object.keys(data)) {
-    if (!['ignore', 'replay', 'command', 'timeoutMs', 'profile'].includes(key))
+    if (!['ignore', 'replay', 'command', 'timeoutMs', 'profile', 'block'].includes(key))
       throw new Error('Unknown .falsum.toml option: ' + key);
   }
   const {
@@ -134,6 +134,7 @@ function validateFalsumToml(data: Record<string, unknown>) {
     command = ['npm', 'test'],
     timeoutMs = 30000,
     profile = 'default',
+    block = [],
   } = data;
   const strings = (v: unknown): v is string[] =>
     Array.isArray(v) && v.every((x) => typeof x === 'string' && x.length > 0 && !x.includes('\0'));
@@ -146,7 +147,9 @@ function validateFalsumToml(data: Record<string, unknown>) {
     !Number.isSafeInteger(timeoutMs) ||
     timeoutMs < 1 ||
     timeoutMs > 2147483647 ||
-    (profile !== 'default' && profile !== 'strict')
+    (profile !== 'default' && profile !== 'strict') ||
+    !strings(block) ||
+    !block.every((rule) => ALL_RULES.has(rule as RuleId))
   ) {
     throw new Error('Invalid .falsum.toml policy');
   }
@@ -321,6 +324,10 @@ export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[]
         if (
           v === false ||
           (key === 'profile' && base === '"strict"' && v === 'default') ||
+          (key === 'block' &&
+            Array.isArray(v) &&
+            base !== undefined &&
+            (JSON.parse(base) as unknown[]).some((rule) => !v.includes(rule))) ||
           (key === 'ignore' &&
             Array.isArray(v) &&
             v.some((p) => !(JSON.parse(base ?? '[]') as unknown[]).includes(p))) ||
@@ -524,7 +531,8 @@ export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[]
         fileRemoved ||
         keyPath === 'command' ||
         keyPath === 'timeoutMs' ||
-        (keyPath === 'profile' && value === '"strict"')
+        (keyPath === 'profile' && value === '"strict"') ||
+        (keyPath === 'block' && (JSON.parse(value) as unknown[]).length > 0)
       ) {
         report(u, row, 'Removed policy or test command: ' + keyPath);
       }

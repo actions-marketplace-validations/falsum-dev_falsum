@@ -1,6 +1,7 @@
 import { basename, posix } from 'node:path';
 import { parse } from 'smol-toml';
 import {
+  ALL_RULES,
   analyze,
   classify,
   dependencies,
@@ -10,6 +11,7 @@ import {
   type FileDiff,
   type PolicyProfile,
   type Receipt,
+  type RuleId,
 } from '@falsum/core';
 import { blobs, git, grammars, paths, replay } from '@falsum/replay';
 import type { Revision } from './repository.ts';
@@ -17,7 +19,7 @@ import type { Revision } from './repository.ts';
 function policy(text: string) {
   const data = parse(text);
   for (const key of Object.keys(data))
-    if (!['ignore', 'replay', 'command', 'timeoutMs', 'profile'].includes(key))
+    if (!['ignore', 'replay', 'command', 'timeoutMs', 'profile', 'block'].includes(key))
       throw new Error('Unknown .falsum.toml option: ' + key);
   const {
     ignore = [],
@@ -25,6 +27,7 @@ function policy(text: string) {
     command = ['npm', 'test'],
     timeoutMs = 30000,
     profile = 'default',
+    block = [],
   } = data;
   function strings(value: unknown): value is string[] {
     return (
@@ -41,10 +44,19 @@ function policy(text: string) {
     !Number.isSafeInteger(timeoutMs) ||
     timeoutMs < 1 ||
     timeoutMs > 2147483647 ||
-    (profile !== 'default' && profile !== 'strict')
+    (profile !== 'default' && profile !== 'strict') ||
+    !strings(block) ||
+    !block.every((rule) => ALL_RULES.has(rule as RuleId))
   )
     throw new Error('Invalid .falsum.toml policy');
-  return { ignore, replay, command, timeoutMs, profile: profile as PolicyProfile };
+  return {
+    ignore,
+    replay,
+    command,
+    timeoutMs,
+    profile: profile as PolicyProfile,
+    block: block as RuleId[],
+  };
 }
 
 function isPureDocumentationPath(path: string): boolean {
@@ -201,7 +213,10 @@ export async function check(
       sources[side].set(path, blob);
   }
   const effectiveProfile: PolicyProfile = strict || pinned.profile === 'strict' ? 'strict' : 'default';
-  const result = analyze(languages, changes, sources, { profile: effectiveProfile });
+  const result = analyze(languages, changes, sources, {
+    profile: effectiveProfile,
+    block: pinned.block,
+  });
   if (result.verdict !== 'PASS' || noReplay || !pinned.replay) return result;
   if (hook && !hasReplayRelevantChanges(allChanges)) {
     result.replay = { verdict: 'SKIPPED', reason: 'No code or config changes to replay' };
