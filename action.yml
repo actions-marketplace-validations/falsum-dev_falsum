@@ -7,9 +7,9 @@ branding:
 
 inputs:
   base:
-    description: 'Base Git ref to compare against (must be fetched locally, e.g. origin/main)'
+    description: 'Base Git ref to compare against (defaults to origin/<github.base_ref> on pull_request, else auto-resolves origin/HEAD -> origin/main -> main -> origin/master -> master)'
     required: false
-    default: 'origin/main'
+    default: ''
   strict:
     description: 'Promote all 9 static AST rules to blocking severity'
     required: false
@@ -19,27 +19,64 @@ inputs:
     required: false
     default: 'false'
   json:
-    description: 'Output falsum.receipt.v1 JSON to stdout'
+    description: 'Output falsum.receipt.v1 JSON to stdout (overrides format)'
     required: false
     default: 'false'
-  node-version:
-    description: 'Node.js version to run Falsum (>=24)'
+  format:
+    description: 'Output format: github (default in Action), text, or json'
     required: false
-    default: '24'
+    default: ''
+  node-version:
+    description: 'Override Node.js version (>=22.18 / >=23.6 / 24+; by default reuses compatible runner Node, otherwise installs 24)'
+    required: false
+    default: ''
 
 runs:
   using: 'composite'
   steps:
+    - name: Detect existing Node.js runtime
+      id: check-node
+      shell: bash
+      env:
+        REQUESTED_NODE: ${{ inputs.node-version }}
+      run: |
+        if [ -n "$REQUESTED_NODE" ]; then
+          if [[ "$REQUESTED_NODE" == *$'\n'* || "$REQUESTED_NODE" == *$'\r'* ]]; then
+            echo "::error title=Falsum%3A INFRA_ERROR::Invalid node-version input containing newline"
+            exit 2
+          fi
+          echo "needs_setup=true" >> "$GITHUB_OUTPUT"
+          echo "version=$REQUESTED_NODE" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        if command -v node >/dev/null 2>&1; then
+          COMPAT="$(node -p 'const [a,b]=process.versions.node.split(".").map(Number); (a>=24 || (a===23 && b>=6) || (a===22 && b>=18)) ? "ok" : "old"' 2>/dev/null || true)"
+          if [ "$COMPAT" = "ok" ]; then
+            echo "needs_setup=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+        fi
+        echo "needs_setup=true" >> "$GITHUB_OUTPUT"
+        echo "version=24" >> "$GITHUB_OUTPUT"
+
     - name: Setup Node.js for Falsum
-      uses: actions/setup-node@v4
+      if: steps.check-node.outputs.needs_setup == 'true'
+      uses: actions/setup-node@v7
       with:
-        node-version: ${{ inputs.node-version }}
+        node-version: ${{ steps.check-node.outputs.version }}
+        package-manager-cache: false
 
     - name: Install Falsum runtime dependencies
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
-      run: npm --prefix "$ACTION_PATH" ci --omit=dev --ignore-scripts
+      run: |
+        env -u npm_config_userconfig -u npm_config_globalconfig -u npm_config_registry -u npm_config_offline -u npm_config_engine_strict \
+            -u NPM_CONFIG_OFFLINE -u NPM_CONFIG_REGISTRY -u NODE_AUTH_TOKEN \
+          NPM_CONFIG_USERCONFIG="$ACTION_PATH/.falsum-empty-userconfig" \
+          NPM_CONFIG_GLOBALCONFIG="$ACTION_PATH/.falsum-empty-globalconfig" \
+          NPM_CONFIG_ENGINE_STRICT=false \
+          npm --prefix "$ACTION_PATH" ci --omit=dev --ignore-scripts --registry=https://registry.npmjs.org/ --no-audit --no-fund
 
     - name: Run Falsum integrity gate
       shell: bash
@@ -49,9 +86,34 @@ runs:
         FALSUM_STRICT: ${{ inputs.strict }}
         FALSUM_NO_REPLAY: ${{ inputs.no-replay }}
         FALSUM_JSON: ${{ inputs.json }}
+        FALSUM_FORMAT: ${{ inputs.format }}
       run: |
-        ARGS=(check --base "$FALSUM_BASE")
+        COMPAT="$(node -p 'const [a,b]=process.versions.node.split(".").map(Number); (a>=24 || (a===23 && b>=6) || (a===22 && b>=18)) ? "ok" : "old"' 2>/dev/null || true)"
+        if [ "$COMPAT" != "ok" ]; then
+          echo "::error title=Falsum%3A INFRA_ERROR::Falsum GitHub Action requires Node.js >=22.18, >=23.6, or 24+ (found $(node -v 2>/dev/null || echo missing))"
+          exit 2
+        fi
+        for pair in "strict:$FALSUM_STRICT" "no-replay:$FALSUM_NO_REPLAY" "json:$FALSUM_JSON"; do
+          key="${pair%%:*}"
+          val="${pair#*:}"
+          if [ "$val" != "true" ] && [ "$val" != "false" ]; then
+            echo "::error title=Falsum%3A INFRA_ERROR::Invalid boolean input '$key' (expected 'true' or 'false')"
+            exit 2
+          fi
+        done
+        ARGS=(check)
+        if [ -n "$FALSUM_BASE" ]; then
+          ARGS+=(--base "$FALSUM_BASE")
+        elif [ -n "$GITHUB_BASE_REF" ]; then
+          ARGS+=(--base "origin/$GITHUB_BASE_REF")
+        fi
         if [ "$FALSUM_STRICT" = "true" ]; then ARGS+=(--strict); fi
         if [ "$FALSUM_NO_REPLAY" = "true" ]; then ARGS+=(--no-replay); fi
-        if [ "$FALSUM_JSON" = "true" ]; then ARGS+=(--json); fi
-        node --conditions=falsum-source "$ACTION_PATH/packages/cli/src/bin.ts" "${ARGS[@]}"
+        if [ "$FALSUM_JSON" = "true" ]; then
+          ARGS+=(--json)
+        elif [ -n "$FALSUM_FORMAT" ]; then
+          ARGS+=(--format "$FALSUM_FORMAT")
+        else
+          ARGS+=(--format github)
+        fi
+        node --disable-warning=ExperimentalWarning --conditions=falsum-source "$ACTION_PATH/packages/cli/src/bin.ts" "${ARGS[@]}"

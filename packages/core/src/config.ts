@@ -132,7 +132,7 @@ function validateFalsumToml(data: Record<string, unknown>) {
     ignore = [],
     replay = true,
     command = ['npm', 'test'],
-    timeoutMs = 30000,
+    timeoutMs = 120000,
     profile = 'default',
     block = [],
   } = data;
@@ -226,6 +226,183 @@ function normalizeYamlScalar(raw: string): string {
   if (compact === '${{true}}') return 'true';
   if (compact === '${{false}}') return 'false';
   return unquoted;
+}
+
+function isAgentHookJsonPath(lowerPath: string): boolean {
+  return (
+    lowerPath === '.claude/settings.json' ||
+    lowerPath === '.claude/settings.local.json' ||
+    lowerPath === '.cursor/hooks.json'
+  );
+}
+
+// Minimal JSONC (comments + trailing commas) parser for `.claude/settings*.json` and
+// `.cursor/hooks.json` without regexes, so benign JSONC comments never crash with INFRA_ERROR.
+function parseJsonc(raw: string): unknown {
+  let out = '';
+  let inString = false;
+  let escape = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]!;
+    const next = raw[i + 1] ?? '';
+    if (inLineComment) {
+      if (ch === '\n') {
+        inLineComment = false;
+        out += '\n';
+      }
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i += 1;
+      } else if (ch === '\n') {
+        out += '\n';
+      }
+      continue;
+    }
+    if (inString) {
+      out += ch;
+      if (escape) {
+        escape = false;
+      } else if (ch === '\\') {
+        escape = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+    } else if (ch === '/' && next === '/') {
+      inLineComment = true;
+      i += 1;
+    } else if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      i += 1;
+    } else {
+      out += ch;
+    }
+  }
+  // Remove trailing commas before `}` or `]` outside strings.
+  let clean = '';
+  inString = false;
+  escape = false;
+  for (let i = 0; i < out.length; i += 1) {
+    const ch = out[i]!;
+    if (inString) {
+      clean += ch;
+      if (escape) escape = false;
+      else if (ch === '\\') escape = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      clean += ch;
+      continue;
+    }
+    if (ch === ',') {
+      let j = i + 1;
+      while (j < out.length && (out[j] === ' ' || out[j] === '\t' || out[j] === '\r' || out[j] === '\n')) {
+        j += 1;
+      }
+      if (out[j] === '}' || out[j] === ']') continue;
+    }
+    clean += ch;
+  }
+  return JSON.parse(clean);
+}
+
+interface AgentHookPolicySnapshot {
+  hooks: string[];
+  globalDisableOrBypass: string[];
+}
+
+function inspectAgentHookConfig(lowerPath: string, parsed: unknown): AgentHookPolicySnapshot {
+  const hooksOut: string[] = [];
+  const bypassOut: string[] = [];
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { hooks: hooksOut, globalDisableOrBypass: bypassOut };
+  }
+  const root = parsed as Record<string, unknown>;
+
+  if (lowerPath === '.claude/settings.json' || lowerPath === '.claude/settings.local.json') {
+    if (root.disableAllHooks === true) bypassOut.push('disableAllHooks: true');
+    if (root.allowManagedHooksOnly === true) bypassOut.push('allowManagedHooksOnly: true');
+    if (root.env && typeof root.env === 'object' && !Array.isArray(root.env)) {
+      const val = (root.env as Record<string, unknown>).FALSUM_ALLOW_CONTRACT_DRIFT;
+      if (val !== undefined && String(val).trim() !== '' && String(val).trim() !== '0' && val !== false) {
+        bypassOut.push('env.FALSUM_ALLOW_CONTRACT_DRIFT');
+      }
+    }
+    const hooks = root.hooks;
+    if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) {
+      return { hooks: hooksOut, globalDisableOrBypass: bypassOut };
+    }
+    const stop = (hooks as Record<string, unknown>).Stop;
+    if (!Array.isArray(stop)) return { hooks: hooksOut, globalDisableOrBypass: bypassOut };
+    for (const entry of stop) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const entryRec = entry as Record<string, unknown>;
+      const inner = entryRec.hooks;
+      if (!Array.isArray(inner)) continue;
+      for (const h of inner) {
+        if (!h || typeof h !== 'object' || Array.isArray(h)) continue;
+        const rec = h as Record<string, unknown>;
+        const cmd = rec.command;
+        if (typeof cmd === 'string') {
+          const low = cmd.toLowerCase();
+          if (low.includes('falsum') && low.includes('hook') && low.includes('claude-code')) {
+            hooksOut.push(
+              JSON.stringify({
+                target: 'claude',
+                matcher: entryRec.matcher ?? null,
+                if: entryRec.if ?? null,
+                type: rec.type ?? null,
+                command: collapseSpaces(cmd),
+                timeout: rec.timeout ?? null,
+                async: rec.async ?? false,
+                enabled: rec.enabled ?? true,
+              }),
+            );
+          }
+        }
+      }
+    }
+  } else if (lowerPath === '.cursor/hooks.json') {
+    const hooks = root.hooks;
+    if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) {
+      return { hooks: hooksOut, globalDisableOrBypass: bypassOut };
+    }
+    const stop = (hooks as Record<string, unknown>).stop;
+    if (!Array.isArray(stop)) return { hooks: hooksOut, globalDisableOrBypass: bypassOut };
+    for (const h of stop) {
+      if (!h || typeof h !== 'object' || Array.isArray(h)) continue;
+      const rec = h as Record<string, unknown>;
+      const cmd = rec.command;
+      if (typeof cmd === 'string') {
+        const low = cmd.toLowerCase();
+        if (low.includes('falsum') && low.includes('hook') && low.includes('cursor')) {
+          hooksOut.push(
+            JSON.stringify({
+              target: 'cursor',
+              version: root.version ?? null,
+              command: collapseSpaces(cmd),
+              timeout: rec.timeout ?? null,
+              failClosed: rec.failClosed === true,
+              matcher: rec.matcher ?? null,
+              loop_limit: rec.loop_limit ?? null,
+            }),
+          );
+        }
+      }
+    }
+  }
+  return { hooks: hooksOut, globalDisableOrBypass: bypassOut };
 }
 
 export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[] {
@@ -370,6 +547,59 @@ export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[]
           (lower.startsWith('enablescripts') && lower.includes('false'))
         ) {
           report(u, row, 'Modified package manager execution setting');
+        }
+      }
+    } else if (isAgentHookJsonPath(lowerPath)) {
+      // Never fall through to the generic line-based YAML fallback on diff-only fragments
+      // for agent hook JSONs (prevents FPs on unrelated JSON keys like `"exclude"`).
+      if (!u.complete) continue;
+      const parsed: unknown = parseJsonc(u.source);
+      const sourceLines = u.source.split('\n');
+      const snap = inspectAgentHookConfig(lowerPath, parsed);
+      const row = sourceLines.findIndex((s) => s.toLowerCase().includes('falsum')) + 1 || 1;
+      const id = u.group + '#__falsum_agent_hooks__';
+      const bypassId = u.group + '#__falsum_agent_bypass__';
+      if (u.side === 'old') {
+        if (snap.hooks.length > 0) {
+          settings.set(id, {
+            value: JSON.stringify(snap.hooks),
+            u,
+            row,
+            keyPath: '__falsum_agent_hooks__',
+          });
+        }
+        if (snap.globalDisableOrBypass.length > 0) {
+          settings.set(bypassId, {
+            value: JSON.stringify(snap.globalDisableOrBypass),
+            u,
+            row,
+            keyPath: '__falsum_agent_bypass__',
+          });
+        }
+      } else {
+        const prev = settings.get(id);
+        settings.delete(id);
+        if (prev) {
+          const oldEntries = JSON.parse(prev.value) as string[];
+          const nextSet = new Set(snap.hooks);
+          if (oldEntries.some((entry) => !nextSet.has(entry))) {
+            report(u, row, 'Removed or weakened Falsum agent hook');
+          }
+        }
+        const prevBypass = settings.get(bypassId);
+        settings.delete(bypassId);
+        const oldBypass = new Set(prevBypass ? (JSON.parse(prevBypass.value) as string[]) : []);
+        for (const item of snap.globalDisableOrBypass) {
+          if (!oldBypass.has(item)) {
+            const bRow =
+              sourceLines.findIndex(
+                (s) =>
+                  s.includes('disableAllHooks') ||
+                  s.includes('allowManagedHooksOnly') ||
+                  s.includes('FALSUM_ALLOW_CONTRACT_DRIFT'),
+              ) + 1 || 1;
+            report(u, bRow, 'Disabled or bypassed agent hooks via ' + item);
+          }
         }
       }
     } else if (u.complete && lowerPath.endsWith('.json')) {
@@ -536,6 +766,8 @@ export function configFindings(units: Unit[], roots: Map<Unit, Node>): Finding[]
       ) {
         report(u, row, 'Removed policy or test command: ' + keyPath);
       }
+    } else if (keyPath === '__falsum_agent_hooks__') {
+      report(u, row, 'Removed Falsum agent hook configuration');
     } else if (keyPath === 'scripts.test' || keyPath.startsWith('scripts.test:')) {
       report(u, row, 'Removed policy or test command: ' + keyPath);
     } else if (THRESHOLD_KEYS.has(leaf) && isCoverageScope(keyPath)) {

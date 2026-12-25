@@ -1,7 +1,7 @@
 {
   "name": "falsum-monorepo",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Falsum — Deterministic test-integrity & anti-reward-hacking gate for AI-authored code",
   "homepage": "https://falsum.dev",
   "repository": {
@@ -14,7 +14,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=22.18.0"
   },
   "workspaces": [
     "packages/*",
@@ -24,6 +24,7 @@
     "build": "node scripts/build.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p research/stage1-recon/tsconfig.json",
     "test": "node --conditions=falsum-source --test \"packages/*/test/*.test.ts\" && npm run test:corpus",
+    "test:unit": "node --conditions=falsum-source --test packages/core/test/diff.test.ts packages/core/test/rules.test.ts",
     "test:corpus": "node --conditions=falsum-source scripts/benchmark.ts",
     "test:pack": "node scripts/test-pack.ts",
     "verify:env": "node --conditions=falsum-source scripts/verify-env.ts",

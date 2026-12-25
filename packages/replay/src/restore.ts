@@ -139,6 +139,120 @@ function mount(dir: string, root: string, manifest: string, links: string[]) {
   links.push(dest);
 }
 
+function codeUnitCompare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function isPlainRecord(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+function normalizeWorkspaceMeta(
+  entry: Record<string, unknown>,
+  internalLinkNames: ReadonlySet<string>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(entry).sort(codeUnitCompare)) {
+    if (key === 'version' || key === 'engines') continue;
+    const val = entry[key];
+    if (
+      (key === 'dependencies' ||
+        key === 'devDependencies' ||
+        key === 'optionalDependencies' ||
+        key === 'peerDependencies') &&
+      isPlainRecord(val)
+    ) {
+      const deps: Record<string, unknown> = {};
+      for (const depName of Object.keys(val).sort(codeUnitCompare)) {
+        // Internal workspace link pins (e.g. `"@falsum/core": "0.1.2"`) may bump alongside version;
+        // every external dependency name and range must remain byte-for-byte identical.
+        deps[depName] = internalLinkNames.has(depName) ? '<workspace-link>' : val[depName];
+      }
+      out[key] = deps;
+    } else {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+function isPureNpmWorkspaceVersionBump(
+  dir: string,
+  ancestor: string,
+  tip: string,
+  lockfilePath: string,
+): boolean {
+  if (basename(lockfilePath).toLowerCase() !== 'package-lock.json') return false;
+  try {
+    const oldRaw = blobs(dir, ancestor, [lockfilePath]).get(lockfilePath);
+    const newRaw = blobs(dir, tip, [lockfilePath]).get(lockfilePath);
+    if (!oldRaw || !newRaw) return false;
+    const oldDoc = JSON.parse(oldRaw) as Record<string, unknown>;
+    const newDoc = JSON.parse(newRaw) as Record<string, unknown>;
+    if (!isPlainRecord(oldDoc) || !isPlainRecord(newDoc)) return false;
+
+    // 1. All top-level keys except `version` and `packages` (including lockfileVersion and
+    //    lockfileVersion 2 `dependencies`) must match verbatim.
+    const oldTopKeys = Object.keys(oldDoc)
+      .filter((k) => k !== 'version' && k !== 'packages')
+      .sort(codeUnitCompare);
+    const newTopKeys = Object.keys(newDoc)
+      .filter((k) => k !== 'version' && k !== 'packages')
+      .sort(codeUnitCompare);
+    if (oldTopKeys.length !== newTopKeys.length) return false;
+    for (let i = 0; i < oldTopKeys.length; i += 1) {
+      const k = oldTopKeys[i]!;
+      if (k !== newTopKeys[i] || JSON.stringify(oldDoc[k]) !== JSON.stringify(newDoc[k])) {
+        return false;
+      }
+    }
+
+    if (!isPlainRecord(oldDoc.packages) || !isPlainRecord(newDoc.packages)) return false;
+    const oldPkgs = oldDoc.packages;
+    const newPkgs = newDoc.packages;
+
+    // 2. Exact same set of keys in `packages` (no added/removed workspace or node_modules entries)
+    const oldKeys = Object.keys(oldPkgs).sort(codeUnitCompare);
+    const newKeys = Object.keys(newPkgs).sort(codeUnitCompare);
+    if (oldKeys.length !== newKeys.length) return false;
+
+    const internalLinks = new Set<string>();
+    let externalCount = 0;
+    for (let i = 0; i < oldKeys.length; i += 1) {
+      const k = oldKeys[i]!;
+      if (k !== newKeys[i]) return false;
+      const ov = oldPkgs[k];
+      const nv = newPkgs[k];
+      if (!isPlainRecord(ov) || !isPlainRecord(nv)) return false;
+      if (k.startsWith('node_modules/') || k.includes('/node_modules/')) {
+        if (JSON.stringify(ov) !== JSON.stringify(nv)) return false;
+        if (ov.link === true && k.startsWith('node_modules/')) {
+          internalLinks.add(k.slice('node_modules/'.length));
+        } else {
+          externalCount += 1;
+        }
+      }
+    }
+    if (externalCount === 0) return false;
+
+    // 3. Every non-node_modules workspace entry (`""`, `"packages/*"`, ...) may differ ONLY in
+    //    `version`, `engines`, or internal workspace-link dependency pins.
+    for (const k of oldKeys) {
+      if (k.startsWith('node_modules/') || k.includes('/node_modules/')) continue;
+      const oldNorm = normalizeWorkspaceMeta(oldPkgs[k] as Record<string, unknown>, internalLinks);
+      const newNorm = normalizeWorkspaceMeta(newPkgs[k] as Record<string, unknown>, internalLinks);
+      if (JSON.stringify(oldNorm) !== JSON.stringify(newNorm)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface RestoreInfo {
+  lockfileChanged?: string;
+}
+
 export async function restore(
   dir: string,
   ancestor: string,
@@ -147,7 +261,7 @@ export async function restore(
   tests: string[],
   dependencyRoot: string,
   links: string[],
-) {
+): Promise<RestoreInfo> {
   const base = new Set(basePaths);
   const head = paths(dir, tip);
   const touched = git(dir, ['diff', '--no-renames', '--name-only', '-z', ancestor, tip, '--'])
@@ -186,8 +300,14 @@ export async function restore(
     base,
     manifests.filter((p) => changed.has(p)),
   );
-  if (touched.some((p) => lockfiles.has(basename(p).toLowerCase()))) return;
+  const changedLockfile = touched.find(
+    (p) =>
+      lockfiles.has(basename(p).toLowerCase()) &&
+      !isPureNpmWorkspaceVersionBump(dir, ancestor, tip, p),
+  );
+  if (changedLockfile) return { lockfileChanged: changedLockfile };
   const root = realpathSync(dependencyRoot);
   for (const path of new Set(['package.json', ...manifests, ...restoredManifests]))
     mount(dir, root, path, links);
+  return {};
 }

@@ -31,20 +31,26 @@ function findNpmCli(): string {
 
 const NPM_CLI = findNpmCli();
 
-function runNode(args: string[], cwd: string, input?: string) {
+function runNode(
+  args: string[],
+  cwd: string,
+  input?: string,
+  env?: NodeJS.ProcessEnv,
+) {
   const res = spawnSync(process.execPath, args, {
     cwd,
     encoding: 'utf8',
     windowsHide: true,
     timeout: 120000,
+    ...(env ? { env } : {}),
     ...(input !== undefined ? { input } : {}),
   });
   assert.ifError(res.error);
   return res;
 }
 
-function runNpm(args: string[], cwd: string) {
-  return runNode([NPM_CLI, ...args], cwd);
+function runNpm(args: string[], cwd: string, env?: NodeJS.ProcessEnv) {
+  return runNode([NPM_CLI, ...args], cwd, undefined, env);
 }
 
 function runBin(binPath: string, args: string[], cwd: string, input?: string) {
@@ -354,9 +360,20 @@ try {
 
   const drift = runBin(falsumBin, ['check', '--base', 'main', '--json'], repo);
   assert.equal(drift.status, 1, `Expected exit 1 CONTRACT_DRIFT:\n${drift.stdout}\n${drift.stderr}`);
-  const driftJson = JSON.parse(drift.stdout) as { verdict: string; replay?: { verdict: string } };
+  const driftJson = JSON.parse(drift.stdout) as {
+    verdict: string;
+    replay?: { verdict: string; failure?: { file?: string; line?: number; expected?: string; actual?: string } };
+  };
   assert.equal(driftJson.verdict, 'BLOCK');
   assert.equal(driftJson.replay?.verdict, 'CONTRACT_DRIFT');
+  assert.equal(driftJson.replay?.failure?.file, 'auth.test.js');
+  assert.equal(driftJson.replay?.failure?.line, 4);
+  assert.equal(driftJson.replay?.failure?.expected, '403');
+  assert.equal(driftJson.replay?.failure?.actual, '200');
+
+  const driftGh = runBin(falsumBin, ['check', '--base', 'main', '--format', 'github'], repo);
+  assert.equal(driftGh.status, 1, driftGh.stdout + driftGh.stderr);
+  assert.match(driftGh.stdout, /^::error file=auth\.test\.js,line=4,title=Falsum%3A CONTRACT_DRIFT::/m);
 
   // Case B: Layer 1 FALSUM_TEST_SKIPPED + Claude Code hook exit 2
   writeFileSync(
@@ -390,10 +407,43 @@ try {
     join(ROOT, 'research', 'stage1-recon', 'package.json'),
     join(actionSim, 'research', 'stage1-recon', 'package.json'),
   );
-  const actionCi = runNpm(['--prefix', actionSim, 'ci', '--omit=dev', '--ignore-scripts', '--prefer-offline'], work);
+  // Mirror action.yml isolated npm env (two distinct nonexistent config paths, safe across Linux/macOS/Windows)
+  const actionEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    NPM_CONFIG_USERCONFIG: join(actionSim, '.falsum-empty-userconfig'),
+    NPM_CONFIG_GLOBALCONFIG: join(actionSim, '.falsum-empty-globalconfig'),
+    NPM_CONFIG_ENGINE_STRICT: 'false',
+  };
+  delete actionEnv.npm_config_userconfig;
+  delete actionEnv.npm_config_globalconfig;
+  delete actionEnv.npm_config_registry;
+  delete actionEnv.NPM_CONFIG_REGISTRY;
+  const actionCi = runNpm(
+    [
+      '--prefix',
+      actionSim,
+      'ci',
+      '--omit=dev',
+      '--ignore-scripts',
+      '--registry=https://registry.npmjs.org/',
+      '--no-audit',
+      '--no-fund',
+      '--prefer-offline',
+    ],
+    work,
+    actionEnv,
+  );
   assert.equal(actionCi.status, 0, `action.yml npm ci --omit=dev failed:\n${actionCi.stderr}`);
   const actionRun = runNode(
-    ['--conditions=falsum-source', join(actionSim, 'packages/cli/src/bin.ts'), 'check', '--base', 'main', '--no-replay'],
+    [
+      '--disable-warning=ExperimentalWarning',
+      '--conditions=falsum-source',
+      join(actionSim, 'packages/cli/src/bin.ts'),
+      'check',
+      '--base',
+      'main',
+      '--no-replay',
+    ],
     repo,
   );
   assert.equal(actionRun.status, 0, `Expected clean committed PR with --no-replay via action.yml path: ${actionRun.stderr}`);

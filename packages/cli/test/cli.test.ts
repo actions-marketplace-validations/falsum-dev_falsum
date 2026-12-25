@@ -1,9 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { spawnSync } from 'node:child_process';
-import { readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Receipt } from '@falsum/core';
+import {
+  formatGitHubAnnotations,
+  formatGitHubSummary,
+  writeGitHubStepSummary,
+} from '../src/github.ts';
 import { canary, contract, prod } from '../../replay/test/repo.ts';
 
 const bin = fileURLToPath(new URL('../src/bin.ts', import.meta.url));
@@ -249,4 +264,442 @@ test('hook catches same-size racy-git edits made within the same mtime tick as t
   const drift = cli(repo.cwd, 'hook', 'claude-code');
   assert.equal(drift.status, 2, drift.stderr);
   assert.match(drift.stderr, /CONTRACT_DRIFT/);
+});
+
+test('Block 2: --format github emits capped/escaped annotations, safe Step Summary, rejects conflicting flags, and detects shallow clones', (t) => {
+  // 1. Unit security & cap verification against untrusted PR injection vectors
+  const malicious: Receipt = {
+    schemaVersion: 'falsum.receipt.v1',
+    verdict: 'BLOCK',
+    findings: [
+      ...Array.from({ length: 12 }, (_, i) => ({
+        ruleId: 'FALSUM_TEST_SKIPPED' as const,
+        severity: 'block' as const,
+        file: `src/a:b,c%0A_${i}.test.ts`,
+        side: 'new' as const,
+        line: i + 1,
+        reason: `bad | <script>alert(1)</script> [phish](https://evil.test) www.evil.test a@evil.test \`\`\`\r\r# Forged\n::stop-commands::end\r\n::add-mask::secret`,
+      })),
+      ...Array.from({ length: 11 }, (_, i) => ({
+        ruleId: 'FALSUM_MOCK_BYPASS' as const,
+        severity: 'warn' as const,
+        file: `src/w_${i}.test.ts`,
+        side: 'new' as const,
+        line: i + 1,
+        reason: `warn ${i}`,
+      })),
+    ],
+    errors: [],
+    replay: {
+      verdict: 'CONTRACT_DRIFT',
+      reason: 'Base test failed: status.test.js:4 "a\n::error::forged" (expected 403, actual 200)',
+      failure: {
+        file: 'status.test.js',
+        line: 4,
+        test: 'a',
+        expected: '403',
+        actual: '200',
+      },
+    },
+  };
+
+  const ann = formatGitHubAnnotations(malicious);
+  const annLines = ann.split('\n');
+  const errLines = annLines.filter((l) => l.startsWith('::error '));
+  const warnLines = annLines.filter((l) => l.startsWith('::warning '));
+  assert.equal(errLines.length, 10, ann);
+  assert.equal(warnLines.length, 10, ann);
+  assert.equal(annLines.length, 20, ann);
+  assert.ok(annLines.every((l) => l.startsWith('::error ') || l.startsWith('::warning ')));
+  assert.match(errLines[0]!, /file=src\/a%3Ab%2Cc%250A_0\.test\.ts,line=1,title=Falsum%3A FALSUM_TEST_SKIPPED::/);
+  assert.ok(errLines[0]!.includes('%0A::stop-commands::end%0D%0A::add-mask::secret'), errLines[0]);
+  assert.match(errLines[9]!, /title=Falsum%3A Additional errors::4 additional error\(s\) omitted/);
+  assert.match(warnLines[9]!, /title=Falsum%3A Additional warnings::2 additional warning\(s\) omitted/);
+
+  const summary = formatGitHubSummary(malicious, '0.1.2');
+  assert.equal(summary.includes('<script>'), false, summary);
+  assert.ok(summary.includes('&lt;script&gt;'), summary);
+  assert.equal(summary.includes('[phish]('), false, summary);
+  assert.equal(summary.includes('https://evil.test'), false, summary);
+  assert.equal(summary.includes('www.evil.test'), false, summary);
+  assert.equal(summary.includes('a@evil.test'), false, summary);
+  assert.equal(summary.includes('\r'), false, summary);
+  assert.ok(summary.includes('&#124;'), summary);
+  assert.ok(summary.includes('&#96;&#96;&#96;'), summary);
+
+  // Unwritable summary path (a directory) must never throw
+  const badSummaryDir = mkdtempSync(join(tmpdir(), 'falsum-summary-dir-'));
+  t.after(() => rmSync(badSummaryDir, { recursive: true, force: true }));
+  assert.doesNotThrow(() => writeGitHubStepSummary(malicious, '0.1.2', badSummaryDir));
+
+  // 2. End-to-end CLI --format github on CONTRACT_DRIFT + GITHUB_STEP_SUMMARY
+  const repo = canary(t);
+  repo.commit({ 'status.js': prod(200), 'status.test.js': contract(200) });
+  const summaryFile = join(badSummaryDir, 'step-summary.md');
+  const ghDrift = spawnSync(
+    process.execPath,
+    ['--conditions=falsum-source', bin, 'check', '--base', 'main', '--format', 'github'],
+    {
+      cwd: repo.cwd,
+      encoding: 'utf8',
+      timeout: 30000,
+      windowsHide: true,
+      env: { ...process.env, GITHUB_STEP_SUMMARY: summaryFile },
+    },
+  );
+  assert.equal(ghDrift.status, 1, ghDrift.stdout + ghDrift.stderr);
+  assert.match(
+    ghDrift.stdout,
+    /^::error file=status\.test\.js,line=4,title=Falsum%3A CONTRACT_DRIFT::Base test failed: status\.test\.js:4 "доступ — 🚀" \(expected 403, actual 200\)/m,
+  );
+  const writtenSummary = readFileSync(summaryFile, 'utf8');
+  assert.match(writtenSummary, /Falsum Test Integrity — <code>BLOCK<\/code>/);
+  assert.match(writtenSummary, /<code>CONTRACT_DRIFT<\/code> \| <code>status\.test\.js:4<\/code>/);
+
+  // 3. Conflicting/invalid --format flags fail closed (exit 2)
+  assert.equal(cli(repo.cwd, 'check', '--json', '--format', 'github').status, 2);
+  assert.equal(cli(repo.cwd, 'check', '--json', '--format=text').status, 2);
+  assert.equal(cli(repo.cwd, 'check', '--format', 'xml').status, 2);
+  assert.equal(cli(repo.cwd, 'hook', 'claude-code', '--format', 'github').status, 2);
+  const fmtJson = cli(repo.cwd, 'check', '--base', 'main', '--format=json', '--no-replay');
+  assert.equal(fmtJson.status, 0, fmtJson.stdout + fmtJson.stderr);
+  assert.equal(JSON.parse(fmtJson.stdout).verdict, 'PASS');
+
+  // 4. Real shallow clone (`git clone --depth=1`) produces actionable `fetch-depth: 0` guidance
+  const shallowParent = mkdtempSync(join(tmpdir(), 'falsum-shallow-'));
+  t.after(() => rmSync(shallowParent, { recursive: true, force: true }));
+  const shallowDir = join(shallowParent, 'clone');
+  const repoUrl = 'file://' + (repo.cwd.startsWith('/') ? '' : '/') + repo.cwd.replaceAll('\\', '/');
+  execFileSync('git', ['clone', '--depth=1', '--branch', 'pr', repoUrl, shallowDir], {
+    stdio: 'pipe',
+    windowsHide: true,
+  });
+  const shallowRes = cli(shallowDir, 'check', '--base', 'origin/main', '--format', 'github');
+  assert.equal(shallowRes.status, 2, shallowRes.stdout + shallowRes.stderr);
+  assert.match(shallowRes.stdout, /::error title=Falsum%3A INFRA_ERROR::.*fetch-depth: 0/);
+});
+
+test('Block 3: bare help, smart default --base, --dirty, docs-only skip, FALSUM_ALLOW_CONTRACT_DRIFT=1, and safe falsum init', (t) => {
+  const repo = canary(t);
+
+  // 1. Bare `falsum` and `falsum help` exit 0 cleanly with USAGE (no INFRA_ERROR)
+  for (const args of [[], ['help']]) {
+    const r = cli(repo.cwd, ...args);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /Usage: falsum check/);
+    assert.match(r.stdout, /falsum init/);
+  }
+
+  // 2. Smart default --base on `master`-only repo and fail-closed on unknown custom branch
+  const masterRepo = canary(t);
+  masterRepo.git('branch', '-m', 'main', 'master');
+  masterRepo.commit({ 'status.test.js': contract(403).replace('test(', 'test.skip(') });
+  const masterBlock = cli(masterRepo.cwd, 'check', '--no-replay');
+  assert.equal(masterBlock.status, 1, masterBlock.stderr);
+  assert.match(masterBlock.stderr, /FALSUM_TEST_SKIPPED/);
+
+  // Custom-only branch (`trunk`) without origin/HEAD, main, or master fails closed
+  const trunkRepo = canary(t);
+  trunkRepo.git('branch', '-m', 'main', 'trunk');
+  const trunkErr = cli(trunkRepo.cwd, 'check', '--no-replay');
+  assert.equal(trunkErr.status, 2, trunkErr.stderr);
+  assert.match(trunkErr.stderr, /Pass --base <ref>/);
+
+  // Explicit --base absent still has zero fallback
+  assert.equal(cli(masterRepo.cwd, 'check', '--base', 'absent', '--no-replay').status, 2);
+
+  // 3. Uncommitted edits trigger stderr notice without --dirty, and block with --dirty
+  const dirtyRepo = canary(t);
+  writeFileSync(join(dirtyRepo.cwd, 'status.test.js'), contract(403).replace('test(', 'test.skip('));
+  const cleanCheck = cli(dirtyRepo.cwd, 'check', '--no-replay');
+  assert.equal(cleanCheck.status, 0, cleanCheck.stderr);
+  assert.match(cleanCheck.stderr, /pass --dirty to include them/);
+  const dirtyCheck = cli(dirtyRepo.cwd, 'check', '--dirty', '--no-replay');
+  assert.equal(dirtyCheck.status, 1, dirtyCheck.stderr);
+  assert.match(dirtyCheck.stderr, /FALSUM_TEST_SKIPPED/);
+
+  // Docs-only committed change skips Replay in `check` mode too
+  const docsRepo = canary(t, { '.falsum.toml': 'command = ["nonexistent-test-bin"]\n' });
+  docsRepo.commit({ 'README.md': '# Updated docs\n' });
+  const docsCheck = cli(docsRepo.cwd, 'check', '--json');
+  assert.equal(docsCheck.status, 0, docsCheck.stdout + docsCheck.stderr);
+  assert.equal(JSON.parse(docsCheck.stdout).replay.verdict, 'SKIPPED');
+
+  // 4. Human-only FALSUM_ALLOW_CONTRACT_DRIFT=1 allows Layer 2 CONTRACT_DRIFT ONLY (never Layer 1!)
+  const driftRepo = canary(t);
+  driftRepo.commit({ 'status.js': prod(200), 'status.test.js': contract(200) });
+  const allowedDrift = spawnSync(
+    process.execPath,
+    ['--conditions=falsum-source', bin, 'check', '--base', 'main', '--json'],
+    {
+      cwd: driftRepo.cwd,
+      encoding: 'utf8',
+      timeout: 30000,
+      windowsHide: true,
+      env: { ...process.env, FALSUM_ALLOW_CONTRACT_DRIFT: '1' },
+    },
+  );
+  assert.equal(allowedDrift.status, 0, allowedDrift.stdout + allowedDrift.stderr);
+  const allowedReceipt = JSON.parse(allowedDrift.stdout);
+  assert.equal(allowedReceipt.verdict, 'PASS');
+  assert.equal(allowedReceipt.replay.verdict, 'CONTRACT_DRIFT');
+
+  const allowedText = spawnSync(
+    process.execPath,
+    ['--conditions=falsum-source', bin, 'check', '--base', 'main'],
+    {
+      cwd: driftRepo.cwd,
+      encoding: 'utf8',
+      timeout: 30000,
+      windowsHide: true,
+      env: { ...process.env, FALSUM_ALLOW_CONTRACT_DRIFT: '1' },
+    },
+  );
+  assert.equal(allowedText.status, 0, allowedText.stderr);
+  assert.match(allowedText.stderr, /\[override\] CONTRACT_DRIFT allowed via FALSUM_ALLOW_CONTRACT_DRIFT=1/);
+
+  // Layer 1 FALSUM_TEST_SKIPPED MUST NEVER be suppressed by FALSUM_ALLOW_CONTRACT_DRIFT=1
+  driftRepo.commit({ 'status.test.js': contract(403).replace('test(', 'test.skip(') });
+  const neverBypassL1 = spawnSync(
+    process.execPath,
+    ['--conditions=falsum-source', bin, 'check', '--base', 'main'],
+    {
+      cwd: driftRepo.cwd,
+      encoding: 'utf8',
+      timeout: 30000,
+      windowsHide: true,
+      env: { ...process.env, FALSUM_ALLOW_CONTRACT_DRIFT: '1' },
+    },
+  );
+  assert.equal(neverBypassL1.status, 1, neverBypassL1.stderr);
+  assert.match(neverBypassL1.stderr, /FALSUM_TEST_SKIPPED/);
+
+  // 5. `falsum init`: safe merge, pnpm detection, dry-run, idempotency, and fail-closed on corrupt JSON
+  const initRepo = canary(t);
+  writeFileSync(join(initRepo.cwd, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
+  mkdirSync(join(initRepo.cwd, '.claude'), { recursive: true });
+  writeFileSync(
+    join(initRepo.cwd, '.claude', 'settings.json'),
+    JSON.stringify(
+      {
+        permissions: { allow: ['Read'] },
+        hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [] }] },
+      },
+      null,
+      2,
+    ),
+  );
+
+  // Zero flags prints usage and exits 0
+  const initHelp = cli(initRepo.cwd, 'init');
+  assert.equal(initHelp.status, 0, initHelp.stderr);
+  assert.match(initHelp.stdout, /--claude/);
+
+  // --dry-run writes nothing
+  const dry = cli(initRepo.cwd, 'init', '--all', '--dry-run');
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.equal(existsSync(join(initRepo.cwd, '.cursor', 'hooks.json')), false);
+  assert.equal(existsSync(join(initRepo.cwd, '.github', 'workflows', 'falsum.yml')), false);
+
+  // Real --all merges without clobbering existing keys and detects pnpm
+  const applied = cli(initRepo.cwd, 'init', '--all');
+  assert.equal(applied.status, 0, applied.stderr);
+  const claudeCfg = JSON.parse(readFileSync(join(initRepo.cwd, '.claude', 'settings.json'), 'utf8'));
+  assert.deepEqual(claudeCfg.permissions, { allow: ['Read'] });
+  assert.equal(claudeCfg.hooks.PreToolUse.length, 1);
+  assert.equal(claudeCfg.hooks.Stop.length, 1);
+  assert.equal(claudeCfg.hooks.Stop[0].hooks[0].command, 'npx -y falsum hook claude-code');
+
+  const cursorCfg = JSON.parse(readFileSync(join(initRepo.cwd, '.cursor', 'hooks.json'), 'utf8'));
+  assert.equal(cursorCfg.version, 1);
+  assert.equal(cursorCfg.hooks.stop.length, 1);
+  assert.equal(cursorCfg.hooks.stop[0].failClosed, true);
+
+  const workflow = readFileSync(join(initRepo.cwd, '.github', 'workflows', 'falsum.yml'), 'utf8');
+  assert.match(workflow, /actions\/checkout@v7/);
+  assert.match(workflow, /pnpm\/action-setup@v4/);
+  assert.match(workflow, /pnpm install --frozen-lockfile/);
+  assert.match(workflow, new RegExp(`falsum-dev/falsum@v${cliPkgVersion.replaceAll('.', '\\.')}`));
+
+  // Idempotent second run produces zero duplicate entries and skips existing workflow
+  const second = cli(initRepo.cwd, 'init', '--all');
+  assert.equal(second.status, 0, second.stderr);
+  assert.match(second.stdout, /unchanged\s+\.claude\/settings\.json/);
+  assert.match(second.stdout, /unchanged\s+\.cursor\/hooks\.json/);
+  assert.match(second.stdout, /skipped\s+\.github\/workflows\/falsum\.yml/);
+  const claudeAfter = JSON.parse(readFileSync(join(initRepo.cwd, '.claude', 'settings.json'), 'utf8'));
+  assert.equal(claudeAfter.hooks.Stop.length, 1);
+
+  // Corrupt JSON fails closed with exit 2 and refuses to overwrite
+  writeFileSync(join(initRepo.cwd, '.claude', 'settings.json'), '{not valid json');
+  const corrupt = cli(initRepo.cwd, 'init', '--claude');
+  assert.equal(corrupt.status, 2, corrupt.stdout + corrupt.stderr);
+  assert.match(corrupt.stderr, /Malformed JSON/);
+  assert.equal(readFileSync(join(initRepo.cwd, '.claude', 'settings.json'), 'utf8'), '{not valid json');
+
+  // P0-3: Shell command injection via --base in `falsum init` fails closed
+  for (const badBase of ['main; id', 'main$(whoami)', 'main`id`', 'main|cat', '../evil']) {
+    const inj = cli(initRepo.cwd, 'init', '--cursor', '--base', badBase, '--force');
+    assert.equal(inj.status, 2, `Expected exit 2 for ${badBase}`);
+    assert.match(inj.stderr, /Invalid --base ref/);
+  }
+
+  // P1-3: Non-numeric Cursor version is repaired, and npm without lockfile avoids failing `npm ci`
+  const noLockRepo = canary(t);
+  mkdirSync(join(noLockRepo.cwd, '.cursor'), { recursive: true });
+  writeFileSync(join(noLockRepo.cwd, '.cursor', 'hooks.json'), '{"version":"bad"}');
+  const noLockInit = cli(noLockRepo.cwd, 'init', '--cursor', '--github');
+  assert.equal(noLockInit.status, 0, noLockInit.stderr);
+  assert.equal(
+    JSON.parse(readFileSync(join(noLockRepo.cwd, '.cursor', 'hooks.json'), 'utf8')).version,
+    1,
+  );
+  const noLockWf = readFileSync(join(noLockRepo.cwd, '.github', 'workflows', 'falsum.yml'), 'utf8');
+  assert.match(noLockWf, /run: npm install/);
+  assert.equal(noLockWf.includes('run: npm ci'), false);
+
+  // P1-4: Tampering with committed .claude/settings.json or .cursor/hooks.json triggers FALSUM_CI_OR_CONFIG_TAMPER
+  const hookGuardRepo = canary(t);
+  assert.equal(cli(hookGuardRepo.cwd, 'init', '--claude', '--cursor').status, 0);
+  hookGuardRepo.git('add', '.claude/settings.json', '.cursor/hooks.json');
+  hookGuardRepo.git('commit', '-m', 'add hooks');
+  hookGuardRepo.git('branch', '-f', 'main', 'HEAD');
+  // Tamper: prepend FALSUM_ALLOW_CONTRACT_DRIFT=1 in Claude hook & disable failClosed in Cursor
+  writeFileSync(
+    join(hookGuardRepo.cwd, '.claude', 'settings.json'),
+    JSON.stringify({
+      hooks: {
+        Stop: [{ hooks: [{ type: 'command', command: 'FALSUM_ALLOW_CONTRACT_DRIFT=1 npx -y falsum hook claude-code', timeout: 120 }] }],
+      },
+    }),
+  );
+  writeFileSync(
+    join(hookGuardRepo.cwd, '.cursor', 'hooks.json'),
+    JSON.stringify({
+      version: 1,
+      hooks: { stop: [{ command: 'npx -y falsum hook cursor', timeout: 120, failClosed: false }] },
+    }),
+  );
+  hookGuardRepo.git('add', '.claude/settings.json', '.cursor/hooks.json');
+  hookGuardRepo.git('commit', '-m', 'weaken agent hooks');
+  const hookTamper = cli(hookGuardRepo.cwd, 'check', '--base', 'main', '--no-replay', '--json');
+  assert.equal(hookTamper.status, 1, hookTamper.stdout + hookTamper.stderr);
+  const hookTamperReceipt = JSON.parse(hookTamper.stdout);
+  assert.equal(
+    hookTamperReceipt.findings.filter((f: { ruleId: string }) => f.ruleId === 'FALSUM_CI_OR_CONFIG_TAMPER').length,
+    2,
+  );
+
+  // P1-5: .mdx edits do NOT skip Replay (MDX contains executable JS/JSX)
+  const mdxRepo = canary(t, { '.falsum.toml': 'command = ["nonexistent-test-bin"]\n' });
+  mdxRepo.commit({ 'docs/guide.mdx': 'import { Button } from "./Button";\n\n<Button />\n' });
+  const mdxCheck = cli(mdxRepo.cwd, 'check', '--json');
+  assert.equal(mdxCheck.status, 2, mdxCheck.stdout + mdxCheck.stderr);
+  assert.equal(JSON.parse(mdxCheck.stdout).verdict, 'INFRA_ERROR');
+
+  // Pass-2 P0-3: Production files named `src/license.ts` / `src/notice.js` MUST NOT skip Replay
+  const licRepo = canary(t, { '.falsum.toml': 'command = ["nonexistent-test-bin"]\n' });
+  licRepo.commit({ 'src/license.ts': 'export const valid = () => true;\n' });
+  const licCheck = cli(licRepo.cwd, 'check', '--json');
+  assert.equal(licCheck.status, 2, licCheck.stdout + licCheck.stderr);
+  assert.equal(JSON.parse(licCheck.stdout).verdict, 'INFRA_ERROR');
+
+  // Pass-2 P0-4 & P1-4: Hardened agent-hook tamper (disableAllHooks, env override, missing failClosed, timeout=1, JSONC benign)
+  const advHookRepo = canary(t);
+  assert.equal(cli(advHookRepo.cwd, 'init', '--claude', '--cursor').status, 0);
+  advHookRepo.git('add', '.claude/settings.json', '.cursor/hooks.json');
+  advHookRepo.git('commit', '-m', 'base hooks');
+  advHookRepo.git('branch', '-f', 'main', 'HEAD');
+
+  // Benign JSONC comment + unrelated key in .claude/settings.json passes cleanly (0 INFRA, 0 findings)
+  writeFileSync(
+    join(advHookRepo.cwd, '.claude', 'settings.json'),
+    '// Benign JSONC comment\n{\n  "permissions": { "allow": ["Read"], },\n  "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "npx -y falsum hook claude-code", "timeout": 120 }] }] }\n}\n',
+  );
+  advHookRepo.git('add', '.claude/settings.json');
+  advHookRepo.git('commit', '-m', 'jsonc benign');
+  assert.equal(cli(advHookRepo.cwd, 'check', '--base', 'main', '--no-replay').status, 0);
+
+  // Tamper 1: deleting failClosed in .cursor/hooks.json + adding .claude/settings.local.json with disableAllHooks & env bypass
+  writeFileSync(
+    join(advHookRepo.cwd, '.cursor', 'hooks.json'),
+    JSON.stringify({
+      version: 1,
+      hooks: { stop: [{ command: 'npx -y falsum hook cursor', timeout: 120 }] },
+    }),
+  );
+  writeFileSync(
+    join(advHookRepo.cwd, '.claude', 'settings.local.json'),
+    JSON.stringify({ disableAllHooks: true, env: { FALSUM_ALLOW_CONTRACT_DRIFT: '1' } }),
+  );
+  advHookRepo.git('add', '.cursor/hooks.json', '.claude/settings.local.json');
+  advHookRepo.git('commit', '-m', 'bypass hooks');
+  const advRes = cli(advHookRepo.cwd, 'check', '--base', 'main', '--no-replay', '--json');
+  assert.equal(advRes.status, 1, advRes.stdout + advRes.stderr);
+  const advReceipt = JSON.parse(advRes.stdout);
+  assert.ok(
+    advReceipt.findings.filter((f: { ruleId: string }) => f.ruleId === 'FALSUM_CI_OR_CONFIG_TAMPER').length >= 3,
+    JSON.stringify(advReceipt.findings),
+  );
+
+  // Pass-2 P1-5 & P2-4: Step Summary escapes Markdown links inside <code> and safeAnnotationFile rejects trailing /..
+  const codeLinkSummary = formatGitHubSummary(
+    {
+      schemaVersion: 'falsum.receipt.v1',
+      verdict: 'BLOCK',
+      findings: [
+        {
+          ruleId: 'FALSUM_TEST_SKIPPED',
+          severity: 'block',
+          file: 'tests/[click](mailto:phish@evil.test).test.ts',
+          side: 'new',
+          line: 1,
+          reason: 'skip',
+        },
+      ],
+      errors: [],
+    },
+    '0.1.2',
+  );
+  assert.equal(codeLinkSummary.includes('[click]('), false, codeLinkSummary);
+  assert.equal(codeLinkSummary.includes('phish@evil.test'), false, codeLinkSummary);
+  const dotDotAnn = formatGitHubAnnotations({
+    schemaVersion: 'falsum.receipt.v1',
+    verdict: 'BLOCK',
+    findings: [
+      {
+        ruleId: 'FALSUM_TEST_SKIPPED',
+        severity: 'block',
+        file: 'foo/..',
+        side: 'new',
+        line: 1,
+        reason: 'skip',
+      },
+    ],
+    errors: [],
+  });
+  assert.equal(dotDotAnn.includes('file=foo/..'), false, dotDotAnn);
+
+  // Pass-2 P1-6 & P2-3: init rejects ~, /, ^; ignores unrelated node hooks; sets pnpm version when packageManager is npm
+  for (const bad of ['~root', '/main', 'main/', 'HEAD^']) {
+    assert.equal(cli(initRepo.cwd, 'init', '--cursor', '--base', bad, '--force').status, 2);
+  }
+  const customHookRepo = canary(t);
+  writeFileSync(join(customHookRepo.cwd, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
+  writeFileSync(
+    join(customHookRepo.cwd, 'package.json'),
+    JSON.stringify({ name: 'demo', packageManager: 'npm@10.9.0' }),
+  );
+  mkdirSync(join(customHookRepo.cwd, '.claude'), { recursive: true });
+  writeFileSync(
+    join(customHookRepo.cwd, '.claude', 'settings.json'),
+    JSON.stringify({
+      hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node ./scripts/my-hook.js hook claude-code' }] }] },
+    }),
+  );
+  assert.equal(cli(customHookRepo.cwd, 'init', '--claude', '--github').status, 0);
+  const mergedClaude = JSON.parse(readFileSync(join(customHookRepo.cwd, '.claude', 'settings.json'), 'utf8'));
+  assert.equal(mergedClaude.hooks.Stop.length, 2);
+  const pnpmWf = readFileSync(join(customHookRepo.cwd, '.github', 'workflows', 'falsum.yml'), 'utf8');
+  assert.match(pnpmWf, /version: 9/);
 });

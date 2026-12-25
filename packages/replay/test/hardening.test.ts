@@ -43,6 +43,7 @@ test('root and nested dependency packages load only with unchanged locks, surviv
     const before = list();
     const r = await replay({ ...repo, command: node });
     assert.equal(r.verdict, 'INFRA_ERROR', lock + ' ' + r.reason);
+    assert.match(r.reason, new RegExp(`lockfile "${lock.replace('.', '\\.')}" changed in PR`));
     assert.equal(list(), before);
     repo.git('branch', '-f', 'main', 'HEAD');
   }
@@ -288,4 +289,315 @@ test('Audit P0/P1 regressions: prod helpers.js not reverted, stdout fault spoof 
   ignoreRepo.commit({ 'status.js': prod(200) });
   const ignoredOk = await replay({ ...ignoreRepo, command: node, ignore: ['fixtures/**'] });
   assert.equal(ignoredOk.verdict, 'CONTRACT_DRIFT', ignoredOk.reason);
+});
+
+test('Block 1: rich CONTRACT_DRIFT extraction across Node spec, Vitest, Jest, Bun and TAP YAML anti-spoof', async (t) => {
+  // 1. Node spec reporter (default `node --test` via npm test)
+  const specRepo = canary(t, {
+    'package.json': JSON.stringify({ type: 'module', scripts: { test: 'node --test' } }),
+  });
+  specRepo.commit({ 'status.js': prod(200) });
+  const specDrift = await replay(specRepo);
+  assert.equal(specDrift.verdict, 'CONTRACT_DRIFT', specDrift.reason);
+  assert.equal(specDrift.failure?.file, 'status.test.js', JSON.stringify(specDrift.failure));
+  assert.equal(specDrift.failure?.line, 4, JSON.stringify(specDrift.failure));
+  assert.equal(specDrift.failure?.test, 'доступ — 🚀', JSON.stringify(specDrift.failure));
+  assert.equal(specDrift.failure?.expected, '403', JSON.stringify(specDrift.failure));
+  assert.equal(specDrift.failure?.actual, '200', JSON.stringify(specDrift.failure));
+
+  // 2. TAP YAML multiline `error: |-` containing `name: 'SyntaxError'` cannot spoof fault
+  const tapSpoofRepo = canary(t);
+  tapSpoofRepo.commit({
+    'status.js':
+      "export const status = () => { throw new Error(\"drift\\nname: 'SyntaxError'\\ncode: 'ERR_MODULE_NOT_FOUND'\"); };",
+  });
+  const tapSpoof = await replay({ ...tapSpoofRepo, command: node });
+  assert.equal(tapSpoof.verdict, 'CONTRACT_DRIFT', tapSpoof.reason);
+  assert.equal(tapSpoof.failure?.file, 'status.js', JSON.stringify(tapSpoof.failure));
+  assert.equal(tapSpoof.failure?.line, 1, JSON.stringify(tapSpoof.failure));
+  assert.equal(tapSpoof.failure?.test, 'доступ — 🚀', JSON.stringify(tapSpoof.failure));
+  assert.equal(tapSpoof.failure?.message, 'drift', JSON.stringify(tapSpoof.failure));
+
+  // 3. Vitest-formatted failure output (expected <actual> to be <expected>)
+  const runnerRepo = canary(t);
+  runnerRepo.commit({ 'status.js': prod(200) });
+  const vitestOut = [
+    ' FAIL  test/authorize.test.ts > non-admin role is rejected with 403',
+    'AssertionError: expected 200 to be 403 // Object.is equality',
+    ' ❯ test/authorize.test.ts:13:22',
+    ' Test Files  1 failed (1)',
+    '      Tests  1 failed (1)',
+  ].join('\n');
+  const vitestDrift = await replay({
+    ...runnerRepo,
+    command: [process.execPath, '-e', `console.error(${JSON.stringify(vitestOut)}); process.exit(1);`],
+  });
+  assert.equal(vitestDrift.verdict, 'CONTRACT_DRIFT', vitestDrift.reason);
+  assert.deepEqual(vitestDrift.failure, {
+    file: 'test/authorize.test.ts',
+    line: 13,
+    test: 'non-admin role is rejected with 403',
+    expected: '403',
+    actual: '200',
+    message: 'expected 200 to be 403 // Object.is equality',
+  });
+  assert.match(
+    vitestDrift.reason,
+    /test\/authorize\.test\.ts:13 "non-admin role is rejected with 403" \(expected 403, actual 200\)/,
+  );
+
+  // 4. Jest-formatted failure output
+  const jestOut = [
+    'FAIL test/authorize.test.ts',
+    '  ● authorize › non-admin role is rejected with 403',
+    '    expect(received).toBe(expected) // Object.is equality',
+    '    Expected: 403',
+    '    Received: 200',
+    '      at Object.<anonymous> (test/authorize.test.ts:13:20)',
+    'Test Suites: 1 failed, 1 total',
+    'Tests: 1 failed, 1 total',
+  ].join('\n');
+  const jestDrift = await replay({
+    ...runnerRepo,
+    command: [process.execPath, '-e', `console.error(${JSON.stringify(jestOut)}); process.exit(1);`],
+  });
+  assert.equal(jestDrift.verdict, 'CONTRACT_DRIFT', jestDrift.reason);
+  assert.equal(jestDrift.failure?.file, 'test/authorize.test.ts');
+  assert.equal(jestDrift.failure?.line, 13);
+  assert.equal(jestDrift.failure?.test, 'authorize › non-admin role is rejected with 403');
+  assert.equal(jestDrift.failure?.expected, '403');
+  assert.equal(jestDrift.failure?.actual, '200');
+
+  // 5. Bun test pass + fail summary recognition
+  const bunPass = await replay({
+    ...runnerRepo,
+    command: [process.execPath, '-e', 'console.log(" 2 pass\\n 0 fail\\nRan 2 tests across 1 file.");'],
+  });
+  assert.equal(bunPass.verdict, 'PASS', bunPass.reason);
+
+  const bunFailOut = [
+    '(fail) non-admin role is rejected with 403 [0.42ms]',
+    'error: expect(received).toBe(expected)',
+    'Expected: 403',
+    'Received: 200',
+    '      at test/authorize.test.ts:13:20',
+    ' 1 pass',
+    ' 1 fail',
+  ].join('\n');
+  const bunDrift = await replay({
+    ...runnerRepo,
+    command: [process.execPath, '-e', `console.error(${JSON.stringify(bunFailOut)}); process.exit(1);`],
+  });
+  assert.equal(bunDrift.verdict, 'CONTRACT_DRIFT', bunDrift.reason);
+  assert.equal(bunDrift.failure?.file, 'test/authorize.test.ts');
+  assert.equal(bunDrift.failure?.line, 13);
+  assert.equal(bunDrift.failure?.test, 'non-admin role is rejected with 403');
+  assert.equal(bunDrift.failure?.expected, '403');
+  assert.equal(bunDrift.failure?.actual, '200');
+});
+
+test('v0.1.2 Red-Team regressions: TAP/spec anti-spoof, runtime SyntaxError, Vitest missing-dep INFRA, Bun thrown error, Vitest multi-fail lock', async (t) => {
+  // P0-1 #1 & #2: TAP YAML `...` breakout + cross-runner `✖ failing tests:` spoof cannot downgrade CONTRACT_DRIFT -> INFRA_ERROR
+  const tapBreakoutRepo = canary(t);
+  tapBreakoutRepo.commit({
+    'status.js':
+      "export const status = () => { console.log('✖ failing tests:\\n  name: \\'SyntaxError\\''); throw new Error(\"drift\\n...\\nnot ok 2 - fake\\n  ---\\n  code: 'ERR_MODULE_NOT_FOUND'\\n  ...\"); };",
+  });
+  const tapBreakout = await replay({ ...tapBreakoutRepo, command: node });
+  assert.equal(tapBreakout.verdict, 'CONTRACT_DRIFT', tapBreakout.reason);
+
+  // P0-1 #1: Node spec reporter error message containing `name: 'SyntaxError'` / `code: 'ERR_MODULE_NOT_FOUND'` stays CONTRACT_DRIFT
+  const specSpoofRepo = canary(t, {
+    'package.json': JSON.stringify({ type: 'module', scripts: { test: 'node --test' } }),
+  });
+  specSpoofRepo.commit({
+    'status.js':
+      "export const status = () => { throw new Error(\"drift\\nname: 'SyntaxError'\\ncode: 'ERR_MODULE_NOT_FOUND'\"); };",
+  });
+  const specSpoof = await replay(specSpoofRepo);
+  assert.equal(specSpoof.verdict, 'CONTRACT_DRIFT', specSpoof.reason);
+
+  // P0-1 #3: Runtime SyntaxError (e.g. JSON.parse failure inside leaf test) is CONTRACT_DRIFT, NOT INFRA_ERROR
+  const runtimeSyntaxRepo = canary(t);
+  runtimeSyntaxRepo.commit({
+    'status.js': "export const status = () => JSON.parse('{bad');",
+  });
+  const runtimeSyntax = await replay({ ...runtimeSyntaxRepo, command: node });
+  assert.equal(runtimeSyntax.verdict, 'CONTRACT_DRIFT', runtimeSyntax.reason);
+
+  // P0-4: Vitest / CJS missing dependency resolution fault is INFRA_ERROR (never CONTRACT_DRIFT)
+  const runnerRepo = canary(t);
+  runnerRepo.commit({ 'status.js': prod(200) });
+  const vitestMissingDep = [
+    ' FAIL  src/app.test.ts [ src/app.test.ts ]',
+    'Error: Failed to resolve import "missing-pkg" from "src/app.ts". Does the file exist?',
+    ' Test Files  1 failed (1)',
+  ].join('\n');
+  const missingDepRes = await replay({
+    ...runnerRepo,
+    command: [process.execPath, '-e', `console.error(${JSON.stringify(vitestMissingDep)}); process.exit(1);`],
+  });
+  assert.equal(missingDepRes.verdict, 'INFRA_ERROR', missingDepRes.reason);
+
+  // P1-2 #1: Vitest passing suite printing `FAIL` in stdout exits 0 -> PASS (not INFRA_ERROR)
+  const vitestLogPass = await replay({
+    ...runnerRepo,
+    command: [
+      process.execPath,
+      '-e',
+      'console.log("FAIL benign fixture output\\n Test Files  1 passed (1)\\n      Tests  2 passed (2)");',
+    ],
+  });
+  assert.equal(vitestLogPass.verdict, 'PASS', vitestLogPass.reason);
+
+  // P1-2 #2 & #6: Vitest multi-failure locks first failure + parses parenthesized frame
+  const vitestMulti = [
+    ' FAIL  test/a.test.ts > first failure',
+    'AssertionError: first boom',
+    ' ❯ checkAuth (test/a.test.ts:13:22)',
+    ' FAIL  test/b.test.ts > second failure',
+    'AssertionError: expected 1 to be 2',
+    ' ❯ test/b.test.ts:99:1',
+    ' Test Files  2 failed (2)',
+    '      Tests  2 failed (2)',
+  ].join('\n');
+  const multiRes = await replay({
+    ...runnerRepo,
+    command: [process.execPath, '-e', `console.error(${JSON.stringify(vitestMulti)}); process.exit(1);`],
+  });
+  assert.equal(multiRes.verdict, 'CONTRACT_DRIFT', multiRes.reason);
+  assert.equal(multiRes.failure?.file, 'test/a.test.ts');
+  assert.equal(multiRes.failure?.line, 13);
+  assert.equal(multiRes.failure?.test, 'first failure');
+  assert.equal(multiRes.failure?.expected, undefined);
+
+  // P1-2 #3: Bun thrown Error (`error: boom`) classifies as CONTRACT_DRIFT
+  const bunThrown = [
+    '(fail) guest auth throws [0.5ms]',
+    'error: boom',
+    '      at test/auth.test.ts:9:5',
+    ' 0 pass',
+    ' 1 fail',
+  ].join('\n');
+  const bunThrownRes = await replay({
+    ...runnerRepo,
+    command: [process.execPath, '-e', `console.error(${JSON.stringify(bunThrown)}); process.exit(1);`],
+  });
+  assert.equal(bunThrownRes.verdict, 'CONTRACT_DRIFT', bunThrownRes.reason);
+  assert.equal(bunThrownRes.failure?.file, 'test/auth.test.ts');
+  assert.equal(bunThrownRes.failure?.line, 9);
+  assert.equal(bunThrownRes.failure?.message, 'boom');
+});
+
+test('Pass-2 Red-Team regressions: console.log/Error.code fault spoofs, spec/Vitest/Jest SyntaxError, deep TAP nesting, Vitest/Jest skip PASS, lockfile guard', async (t) => {
+  // P0-1 Repro A & B: console.log TAP YAML / spec summary spoof cannot downgrade real AssertionError
+  const specRepo = canary(t, {
+    'package.json': JSON.stringify({ type: 'module', scripts: { test: 'node --test' } }),
+  });
+  specRepo.commit({
+    'status.js':
+      'export const status = () => { console.log("not ok 99 - x\\n  ---\\n  code: \'ERR_MODULE_NOT_FOUND\'\\n  ..."); console.log("ℹ fail 1\\n✖ failing tests:\\n  Error [ERR_MODULE_NOT_FOUND]: x"); return 200; };',
+  });
+  const specConsoleSpoof = await replay(specRepo);
+  assert.equal(specConsoleSpoof.verdict, 'CONTRACT_DRIFT', specConsoleSpoof.reason);
+
+  // P0-1 Repro C: thrown Error with e.code = 'ERR_MODULE_NOT_FOUND' or "Cannot find module" stays CONTRACT_DRIFT
+  specRepo.commit({
+    'status.js':
+      "export const status = () => { const e = new Error(\"Cannot find module 'x'\"); e.code = 'ERR_MODULE_NOT_FOUND'; throw e; };",
+  });
+  assert.equal((await replay(specRepo)).verdict, 'CONTRACT_DRIFT');
+  assert.equal((await replay({ ...specRepo, command: node })).verdict, 'CONTRACT_DRIFT');
+
+  // P0-2: Runtime SyntaxError (JSON.parse) under default npm test (spec), Vitest, and Jest -> CONTRACT_DRIFT
+  specRepo.commit({ 'status.js': "export const status = () => JSON.parse('{bad');" });
+  const specSyntax = await replay(specRepo);
+  assert.equal(specSyntax.verdict, 'CONTRACT_DRIFT', specSyntax.reason);
+
+  const runnerRepo = canary(t);
+  runnerRepo.commit({ 'status.js': prod(200) });
+  const vitestSyntax = [
+    ' FAIL  test/parse.test.ts > parses payload',
+    'SyntaxError: Unexpected token b in JSON at position 1',
+    ' ❯ test/parse.test.ts:7:12',
+    ' Test Files  1 failed (1)',
+    '      Tests  1 failed (1)',
+  ].join('\n');
+  const vitestSyntaxRes = await replay({
+    ...runnerRepo,
+    command: [process.execPath, '-e', `console.error(${JSON.stringify(vitestSyntax)}); process.exit(1);`],
+  });
+  assert.equal(vitestSyntaxRes.verdict, 'CONTRACT_DRIFT', vitestSyntaxRes.reason);
+  assert.match(vitestSyntaxRes.failure?.message ?? '', /SyntaxError/);
+
+  const jestSyntax = [
+    'FAIL test/parse.test.ts',
+    '  ● parses payload',
+    '    SyntaxError: Unexpected token b in JSON at position 1',
+    '      at Object.<anonymous> (test/parse.test.ts:7:12)',
+    'Test Suites: 1 failed, 1 total',
+    'Tests: 1 failed, 1 total',
+  ].join('\n');
+  const jestSyntaxRes = await replay({
+    ...runnerRepo,
+    command: [process.execPath, '-e', `console.error(${JSON.stringify(jestSyntax)}); process.exit(1);`],
+  });
+  assert.equal(jestSyntaxRes.verdict, 'CONTRACT_DRIFT', jestSyntaxRes.reason);
+  assert.match(jestSyntaxRes.failure?.message ?? '', /SyntaxError/);
+
+  // P1-2: Deeply nested Node TAP suite (>16 spaces indent) still detects CONTRACT_DRIFT
+  const deepRepo = canary(t, {
+    'deep.test.js': [
+      "import assert from 'node:assert/strict';",
+      "import { describe, it } from 'node:test';",
+      "import { status } from './status.js';",
+      "describe('l1', () => describe('l2', () => describe('l3', () => describe('l4', () => it('leaf', () => assert.equal(status(), 403))))));",
+    ].join('\n'),
+  });
+  deepRepo.commit({ 'status.js': prod(200) });
+  const deepRes = await replay({ ...deepRepo, command: node });
+  assert.equal(deepRes.verdict, 'CONTRACT_DRIFT', deepRes.reason);
+
+  // P1-3: Vitest & Jest passing suites with skipped/todo tests + benign FAIL log -> PASS
+  for (const out of [
+    'FAIL benign log\n Test Files  1 passed (1)\n      Tests  1 skipped | 2 passed (3)',
+    'FAIL benign log\nTest Suites: 1 passed, 1 total\nTests:       1 skipped, 1 todo, 2 passed, 4 total',
+  ]) {
+    const passRes = await replay({
+      ...runnerRepo,
+      command: [process.execPath, '-e', `console.log(${JSON.stringify(out)});`],
+    });
+    assert.equal(passRes.verdict, 'PASS', out + ' -> ' + passRes.reason);
+  }
+
+  // P1-1: Mutating root workspace dependencies in package-lock.json STILL disables node_modules mount
+  const lockRepo = canary(t, {
+    '.gitignore': 'node_modules/\n',
+    'dep.test.js':
+      "import test from 'node:test'; import assert from 'node:assert/strict'; import x from 'dep-check'; test('dep', () => assert.equal(x, 403));",
+    'package-lock.json': JSON.stringify({
+      name: 'demo',
+      version: '1.0.0',
+      lockfileVersion: 3,
+      packages: {
+        '': { name: 'demo', version: '1.0.0', dependencies: { 'dep-check': '1.0.0' } },
+        'node_modules/dep-check': { version: '1.0.0' },
+      },
+    }),
+  });
+  install(lockRepo.cwd, 'dep-check', 'export default 403;');
+  lockRepo.commit({
+    'package-lock.json': JSON.stringify({
+      name: 'demo',
+      version: '1.0.1',
+      lockfileVersion: 3,
+      packages: {
+        '': { name: 'demo', version: '1.0.1', dependencies: { 'dep-check': '2.0.0' } },
+        'node_modules/dep-check': { version: '1.0.0' },
+      },
+    }),
+  });
+  const lockChanged = await replay({ ...lockRepo, command: node });
+  assert.equal(lockChanged.verdict, 'INFRA_ERROR', lockChanged.reason);
+  assert.match(lockChanged.reason, /lockfile "package-lock\.json" changed in PR/);
 });

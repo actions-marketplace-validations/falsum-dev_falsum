@@ -27,7 +27,7 @@ function policy(text: string) {
     ignore = [],
     replay = true,
     command = ['npm', 'test'],
-    timeoutMs = 30000,
+    timeoutMs = 120000,
     profile = 'default',
     block = [],
   } = data;
@@ -61,8 +61,22 @@ function policy(text: string) {
   };
 }
 
+const PURE_DOC_FILENAMES = new Set([
+  'license',
+  'license.md',
+  'license.txt',
+  'license.rst',
+  'notice',
+  'notice.md',
+  'notice.txt',
+  'authors',
+  'authors.md',
+  'authors.txt',
+  'codeowners',
+]);
+
 function isPureDocumentationPath(path: string): boolean {
-  if (!path || classify(path) === 'ci') return false;
+  if (!path || isSource(path) || classify(path) === 'ci') return false;
   const segments = path.toLowerCase().split('/');
   const name = segments.at(-1) ?? '';
   if (
@@ -83,16 +97,10 @@ function isPureDocumentationPath(path: string): boolean {
   }
   return (
     name.endsWith('.md') ||
-    name.endsWith('.mdx') ||
     name.endsWith('.markdown') ||
     name.endsWith('.rst') ||
     name.endsWith('.adoc') ||
-    name === 'license' ||
-    name.startsWith('license.') ||
-    name === 'notice' ||
-    name.startsWith('notice.') ||
-    name === 'authors' ||
-    name === 'codeowners'
+    PURE_DOC_FILENAMES.has(name)
   );
 }
 
@@ -139,14 +147,19 @@ export interface CheckOptions {
   noReplay?: boolean;
   hook?: boolean;
   strict?: boolean;
+  allowContractDrift?: boolean;
 }
 
 export async function check(
   { cwd, ancestor, tip, dependencyRoot = cwd }: Revision,
   options: boolean | CheckOptions = false,
 ): Promise<Receipt> {
-  const { noReplay = false, hook = false, strict = false } =
-    typeof options === 'boolean' ? { noReplay: options } : options;
+  const {
+    noReplay = false,
+    hook = false,
+    strict = false,
+    allowContractDrift = false,
+  } = typeof options === 'boolean' ? { noReplay: options } : options;
   const basePaths = paths(cwd, ancestor);
   const config = '.falsum.toml';
   const pinned = policy(
@@ -220,7 +233,7 @@ export async function check(
     block: pinned.block,
   });
   if (result.verdict !== 'PASS' || noReplay || !pinned.replay) return result;
-  if (hook && !hasReplayRelevantChanges(allChanges)) {
+  if ((hook || allChanges.length > 0) && !hasReplayRelevantChanges(allChanges)) {
     result.replay = { verdict: 'SKIPPED', reason: 'No code or config changes to replay' };
     return result;
   }
@@ -237,6 +250,8 @@ export async function check(
   if (outcome.verdict === 'INFRA_ERROR') {
     result.verdict = 'INFRA_ERROR';
     result.errors.push(outcome.reason);
-  } else if (outcome.verdict === 'CONTRACT_DRIFT') result.verdict = 'BLOCK';
+  } else if (outcome.verdict === 'CONTRACT_DRIFT' && !allowContractDrift) {
+    result.verdict = 'BLOCK';
+  }
   return result;
 }
