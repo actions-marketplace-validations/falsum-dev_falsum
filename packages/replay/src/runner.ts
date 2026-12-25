@@ -10,13 +10,17 @@ import { cleanGitEnv } from './git.ts';
 export interface Result {
   verdict: 'PASS' | 'CONTRACT_DRIFT' | 'INFRA_ERROR' | 'SKIPPED';
   reason: string;
+  command?: string[];
+  hint?: string;
   failure?: ReplayFailure;
 }
 
-export function infra(reason: unknown): Result {
+export function infra(reason: unknown, extra?: { command?: string[]; hint?: string }): Result {
   return {
     verdict: 'INFRA_ERROR',
     reason: reason instanceof Error ? reason.message : String(reason),
+    ...(extra?.command ? { command: extra.command } : {}),
+    ...(extra?.hint ? { hint: extra.hint } : {}),
   };
 }
 
@@ -67,9 +71,12 @@ function shimTarget(path: string): string {
 }
 
 function resolveCommand(cwd: string, exe: string, args: string[]) {
-  const name = basename(exe).replace(/\.cmd$/i, '');
+  const name = basename(exe).replace(/\.(?:cmd|exe)$/i, '');
   const lowerName = name.toLowerCase();
-  const bare = name === exe || exe.toLowerCase() === lowerName + '.cmd';
+  const bare =
+    name === exe ||
+    exe.toLowerCase() === lowerName + '.cmd' ||
+    exe.toLowerCase() === lowerName + '.exe';
   const js = (script: string) => ({ file: process.execPath, args: [script, ...args] });
   if (bare && (lowerName === 'npm' || lowerName === 'npx')) {
     const bundled = join(
@@ -99,6 +106,33 @@ function resolveCommand(cwd: string, exe: string, args: string[]) {
     if (win && isRegularFile(path + '.cmd')) return js(shimTarget(path + '.cmd'));
   }
   return { file: exe, args };
+}
+
+// Strip monorepo task-runner line prefixes (`@scope/pkg:test: ` from turbo,
+// `packages/core test: ` from pnpm -r) while preserving post-prefix indentation
+// so TAP/Node spec indentation checks keep working and `<file>:<line>:<col>:`
+// or ISO timestamps are never mangled.
+function stripMonorepoTaskPrefix(rawNoAnsi: string): string {
+  // Monorepo task prefixes (`@scope/pkg:test: `, `packages/core test: `) always begin at column 0;
+  // never trim leading indentation first so indented TAP YAML / Node spec lines stay untouched.
+  const turbo = rawNoAnsi.match(
+    /^(?:@[A-Za-z0-9._-]+\/)?[A-Za-z0-9._-]+:[A-Za-z][A-Za-z0-9._-]*(?::[A-Za-z][A-Za-z0-9._-]*)?:\s(.*)$/,
+  );
+  if (turbo) {
+    const head = rawNoAnsi.slice(0, rawNoAnsi.indexOf(':'));
+    if (
+      !/^(?:Error|TypeError|SyntaxError|ReferenceError|RangeError|AssertionError|FAIL|PASS|Tests?|Test|http|https|file|node)$/i.test(
+        head,
+      )
+    ) {
+      return turbo[1]!;
+    }
+  }
+  const pnpmR = rawNoAnsi.match(
+    /^(?:(?:packages|apps|libs|modules|workspaces)\/[A-Za-z0-9._/-]+|\.)\s+[A-Za-z][A-Za-z0-9._:-]*:\s(.*)$/,
+  );
+  if (pnpmR) return pnpmR[1]!;
+  return rawNoAnsi;
 }
 
 function cleanText(raw: string, maxLen: number): string {
@@ -266,7 +300,6 @@ class Report {
   hasUserCodeTestFailure = false;
   failure = '';
   detail: ReplayFailure | undefined = undefined;
-  tail = '';
   private readonly worktreeCwd: string;
   private sawTap = false;
   private sawSpecFailSummary = false;
@@ -368,10 +401,34 @@ class Report {
     }
   }
 
+  tailLines: string[] = [];
+
+  get tail(): string {
+    const nonNoise = this.tailLines.filter((l) => !/^npm warn\b/i.test(l));
+    const source = nonNoise.length ? nonNoise : this.tailLines;
+    const chosen: string[] = [];
+    let len = 0;
+    for (let i = source.length - 1; i >= 0; i -= 1) {
+      const rawLine = source[i]!;
+      const clipped = rawLine.length > 300 ? rawLine.slice(0, 299) + '…' : rawLine;
+      const add = chosen.length ? clipped.length + 1 : clipped.length;
+      if (chosen.length && len + add > 900) break;
+      chosen.push(clipped);
+      len += add;
+      if (chosen.length >= 20) break;
+    }
+    return chosen.reverse().join('\n');
+  }
+
   line(raw: string, stream: 'stdout' | 'stderr' = 'stdout') {
-    const noAnsi = raw.replaceAll(/\x1b\[[0-9;]*m/g, '').replaceAll('\r', ' ');
+    const rawNoAnsi = raw.replaceAll(/\x1b\[[0-9;]*m/g, '').replaceAll('\r', ' ');
+    const rawTrimmed = rawNoAnsi.trim();
+    if (rawTrimmed) {
+      this.tailLines.push(rawTrimmed);
+      if (this.tailLines.length > 40) this.tailLines.shift();
+    }
+    const noAnsi = stripMonorepoTaskPrefix(rawNoAnsi);
     const s = noAnsi.trim();
-    this.tail = (this.tail + '\n' + s).slice(-600);
 
     // Track structured TAP YAML diagnostic blocks (`not ok N` -> `  ---` ... `  ...`)
     // strictly on stdout after a real TAP header (`TAP version N`) and scoped by exact
@@ -584,33 +641,36 @@ class Report {
         ) {
           this.moduleResolutionFault = true;
         }
-        if (!this.specLocked && this.specHasEntryHeader) {
-          if (!this.specBlock.stackFile && /^at\s+/.test(s)) {
+        if (this.specHasEntryHeader) {
+          if (/^at\s+/.test(s)) {
             const loc = extractLocation(s, this.worktreeCwd);
             if (loc) {
-              this.specBlock.stackFile = loc.file;
-              if (loc.line !== undefined) this.specBlock.stackLine = loc.line;
               this.hasUserCodeTestFailure = true;
+              if (!this.specLocked && !this.specBlock.stackFile) {
+                this.specBlock.stackFile = loc.file;
+                if (loc.line !== undefined) this.specBlock.stackLine = loc.line;
+              }
             }
           }
           const mExp = s.match(/^expected:\s*(.+?),?$/);
-          if (mExp && this.specBlock.expected === undefined) {
-            this.specBlock.expected = unquoteYaml(mExp[1]!);
+          if (mExp) {
             this.hasAssertionFailure = true;
+            if (!this.specLocked && this.specBlock.expected === undefined) {
+              this.specBlock.expected = unquoteYaml(mExp[1]!);
+            }
           }
           const mAct = s.match(/^actual:\s*(.+?),?$/);
-          if (mAct && this.specBlock.actual === undefined) {
+          if (!this.specLocked && mAct && this.specBlock.actual === undefined) {
             this.specBlock.actual = unquoteYaml(mAct[1]!);
           }
           if (
-            !this.specBlock.message &&
             /^(?!Error\s+\[(?:ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND)\])(?:[A-Z]\w*Error|Error)(?:\s+\[.*?\])?:/.test(
               s,
             )
           ) {
-            this.specBlock.message = s;
             this.failure ||= s.slice(0, 240);
             if (/^AssertionError\b/.test(s)) this.hasAssertionFailure = true;
+            if (!this.specLocked && !this.specBlock.message) this.specBlock.message = s;
           }
         }
       } else {
@@ -646,7 +706,6 @@ class Report {
     if (vitestFail) {
       if (this.inVitestFailure) {
         this.vitestLocked = true;
-        this.inVitestFailure = false;
         this.inVitestDiff = false;
       } else if (!this.vitestLocked && !this.detail) {
         this.inVitestFailure = true;
@@ -670,13 +729,15 @@ class Report {
       if (vitestAssertion) {
         this.hasAssertionFailure = true;
         this.failure ||= s.slice(0, 240);
-        this.detail.message ||= cleanText(vitestAssertion[1]!, 200);
-        const eq = vitestAssertion[1]!.match(
-          /^expected (.+?) to (?:deeply |strictly )?(?:equal|be) (.+?)(?:\s*\/\/.*)?$/,
-        );
-        if (eq && this.detail.expected === undefined && this.detail.actual === undefined) {
-          this.detail.actual = cleanText(eq[1]!, 80);
-          this.detail.expected = cleanText(eq[2]!, 80);
+        if (!this.vitestLocked) {
+          this.detail.message ||= cleanText(vitestAssertion[1]!, 200);
+          const eq = vitestAssertion[1]!.match(
+            /^expected (.+?) to (?:deeply |strictly )?(?:equal|be) (.+?)(?:\s*\/\/.*)?$/,
+          );
+          if (eq && this.detail.expected === undefined && this.detail.actual === undefined) {
+            this.detail.actual = cleanText(eq[1]!, 80);
+            this.detail.expected = cleanText(eq[2]!, 80);
+          }
         }
       } else {
         const vitestErr = s.match(/^((?:[A-Z]\w*Error|Error)):\s*(.+)$/);
@@ -685,25 +746,29 @@ class Report {
           !/^(?:Failed to resolve import|Cannot find module|Cannot find package)\b/.test(vitestErr[2]!)
         ) {
           this.failure ||= s.slice(0, 240);
-          this.detail.message ||= cleanText(s, 200);
+          if (!this.vitestLocked) this.detail.message ||= cleanText(s, 200);
         }
       }
-      if (/^- Expected\b/.test(s) || /^\+ Received\b/.test(s)) {
-        this.inVitestDiff = true;
-      } else if (this.inVitestDiff) {
-        if (s.startsWith('- ') && this.detail.expected === undefined) {
-          this.detail.expected = cleanText(s.slice(2), 80);
-        } else if (s.startsWith('+ ') && this.detail.actual === undefined) {
-          this.detail.actual = cleanText(s.slice(2), 80);
+      if (!this.vitestLocked) {
+        if (/^- Expected\b/.test(s) || /^\+ Received\b/.test(s)) {
+          this.inVitestDiff = true;
+        } else if (this.inVitestDiff) {
+          if (s.startsWith('- ') && this.detail.expected === undefined) {
+            this.detail.expected = cleanText(s.slice(2), 80);
+          } else if (s.startsWith('+ ') && this.detail.actual === undefined) {
+            this.detail.actual = cleanText(s.slice(2), 80);
+          }
         }
       }
       const vitestLoc = s.match(/^❯\s+(.+)$/);
-      if (vitestLoc && this.detail.line === undefined) {
+      if (vitestLoc) {
         const loc = extractLocation(vitestLoc[1]!, this.worktreeCwd);
         if (loc) {
-          this.detail.file = loc.file;
-          if (loc.line !== undefined) this.detail.line = loc.line;
           this.hasUserCodeTestFailure = true;
+          if (!this.vitestLocked && this.detail.line === undefined) {
+            this.detail.file = loc.file;
+            if (loc.line !== undefined) this.detail.line = loc.line;
+          }
         }
       }
       if (/^Test Files\s+/.test(s)) {
@@ -868,7 +933,10 @@ export async function run(
     const report = new Report(cwd);
     capture(child.stdout, report, 'stdout');
     capture(child.stderr, report, 'stderr');
-    const timeout = infra('Runner timeout after ' + timeoutMs + 'ms');
+    const timeout = infra('Runner timeout after ' + timeoutMs + 'ms', {
+      command: [...command],
+      hint: 'Increase timeoutMs in .falsum.toml (default 120000ms) or point command to unit tests only.',
+    });
     let grace: NodeJS.Timeout | undefined;
     const timer = setTimeout(() => {
       grace = setTimeout(() => {
@@ -882,13 +950,28 @@ export async function run(
     child.once('error', (error) => {
       if (!grace) {
         clearTimeout(timer);
-        finish(infra(error));
+        const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+        finish(
+          infra(error, {
+            command: [...command],
+            ...(code === 'ENOENT'
+              ? {
+                  hint: `Test runner binary "${exe}" was not found on PATH. Install "${exe}" or set command = [...] in .falsum.toml.`,
+                }
+              : {}),
+          }),
+        );
       }
     });
     child.once('close', (code, signal) => {
       clearTimeout(timer);
       clearTimeout(grace);
-      finish(grace ? timeout : classifyExit(code, signal, report));
+      if (grace) {
+        finish(timeout);
+        return;
+      }
+      const res = classifyExit(code, signal, report);
+      finish({ ...res, command: [...command] });
     });
   });
 }

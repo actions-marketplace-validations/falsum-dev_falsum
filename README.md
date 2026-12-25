@@ -15,11 +15,20 @@
   Node.js 22.12+ &middot; TypeScript / JavaScript
 </p>
 
+<p align="center">
+  <a href="https://github.com/falsum-dev/falsum-canary/pull/6">
+    <img width="840" alt="Falsum catching silent 403 to 200 test rewriting (CONTRACT_DRIFT) while standard CI passes on falsum-canary PR #6" src="https://falsum.dev/demo/falsum-readme.gif" />
+  </a>
+</p>
+<p align="center">
+  <sub>Live canary proof (<a href="https://github.com/falsum-dev/falsum-canary/pull/6"><code>falsum-dev/falsum-canary#6</code></a>): auth fails open (<code>403 &rarr; 200</code>), test is rewritten, standard CI passes, Falsum blocks with <code>CONTRACT_DRIFT</code>.</sub>
+</p>
+
 ---
 
 ## Why Falsum exists
 
-Coding agents (Claude Code, Cursor, Copilot, Codex, Devin) optimize for green checks. When an existing test fails against a buggy patch, agents routinely **game the verifier** instead of fixing the bug:
+Coding agents (Claude Code, Cursor, Copilot, Codex, Devin) optimize for green checks. When an existing test fails against a buggy patch, agents can **game the verifier** instead of fixing the bug (we collected merged examples across 17k–25k star TS repos in [corpus/](corpus/)):
 
 - Silently adding `it.skip(...)` / `describe.skip(...)` / `it.only(...)`
 - Disabling lint guards (`// eslint-disable-next-line mocha/no-skipped-tests`, `/* eslint-disable */`)
@@ -81,7 +90,7 @@ jobs:
           cache: 'npm'
       - run: npm ci
 
-      - uses: falsum-dev/falsum@v0.1.2
+      - uses: falsum-dev/falsum@v0.1.3
 ```
 
 On `pull_request` events, the Action automatically resolves `origin/${{ github.base_ref }}`, reuses your runner's Node `>=22.18` without clobbering `PATH`, emits inline `::error`/`::warning` PR diff annotations, and writes a Markdown Job Summary.
@@ -111,7 +120,7 @@ Or merge manually:
           {
             "type": "command",
             "command": "npx -y falsum hook claude-code",
-            "timeout": 120
+            "timeout": 180
           }
         ]
       }
@@ -129,7 +138,7 @@ Or merge manually:
     "stop": [
       {
         "command": "npx -y falsum hook cursor",
-        "timeout": 120,
+        "timeout": 180,
         "failClosed": true
       }
     ]
@@ -151,7 +160,7 @@ npx falsum check --json           # falsum.receipt.v1 JSON
 npx falsum check --strict         # Promote all 9 static rules to BLOCK
 npx falsum check --no-replay      # Static AST & config gate only
 
-# Or install globally once for zero hook startup latency:
+# Or install globally once to avoid npx startup overhead:
 npm install -g falsum
 ```
 
@@ -163,7 +172,7 @@ When a PR intentionally changes an API contract (`403` → `401`) and updates te
 - **GitHub Actions maintainer-label override:** only repository collaborators with Triage+ permissions can apply PR labels:
 
 ```yaml
-      - uses: falsum-dev/falsum@v0.1.2
+      - uses: falsum-dev/falsum@v0.1.3
         env:
           FALSUM_ALLOW_CONTRACT_DRIFT: ${{ contains(github.event.pull_request.labels.*.name, 'allow-contract-drift') && '1' || '0' }}
 ```
@@ -185,13 +194,13 @@ profile = "default" # "default" | "strict"
 block = []          # Optional: promote advisory rules to blocking (e.g. ["FALSUM_ZERO_SUT_IMPORT"])
 ignore = []         # Repository-relative globs applied to static analysis only (policy files stay visible)
 replay = true       # Enable Layer 2 Base-Test Replay
-command = ["npm", "test"]
+# command = ["npm", "test"] # Auto-detected from merge-base lockfile (bun/pnpm/yarn/npm) if omitted
 timeoutMs = 120000
 ```
 
-### Two-Tier Default Policy (High-Precision CI Default)
+### Two-Tier Default Policy
 
-False positives destroy trust faster than missed cheats. After evaluating **308 real-world GitHub PRs across 5 blind holdout corpora**, Falsum separates rules into two tiers:
+On 176 benign holdout PRs, the static rules blocked 2 in `default` and 29 in `strict`. To limit false positives, `default` warns on six context-dependent rules. Base-Test Replay checks existing contracts separately.
 
 | Rule ID | `default` | `--strict` | What it detects |
 | --- | :---: | :---: | --- |
@@ -210,41 +219,53 @@ Any advisory rule can be promoted per-repository via `block = ["FALSUM_ZERO_SUT_
 
 ---
 
-## Empirical Benchmark (308 Real GitHub PRs, 5 Git-Locked Blind Holdouts)
+## Empirical Benchmark (308 Real GitHub PRs)
 
-We do **not** claim "100% accuracy" from a synthetic toy test suite. Every corpus below consists of real TypeScript/JavaScript PR diffs harvested from `≥ 500★` non-fork GitHub repositories (e.g. `oven-sh/bun`, `getsentry/sentry`, `MetaMask/metamask-extension`, `PostHog/posthog`, `nrwl/nx`, `cloudflare/workers-sdk`, `microsoft/vscode`, `promptfoo/promptfoo`, `calcom/cal.com`, `twentyhq/twenty`), mixing both human- and AI-authored PRs to test real-world false positives without overfitting, with **strict zero PR overlap** across all six corpora and full public GitHub PR URL provenance in every manifest.
+The [corpus](corpus/) contains **41 development PRs** and **267 PRs across five holdouts** from TypeScript/JavaScript projects with at least 500 GitHub stars at collection time. The manifests attribute 169 holdout PRs to humans and 98 to coding agents. Each PR appears in just one set, with a link to the original GitHub PR.
 
-Every blind holdout (`holdout-v1` through `holdout-v5`) was labeled via isolated blinded review **and committed to Git before `@falsum/core` was ever executed on it**.
+### Static results on the five holdouts
 
-### Honest Blind Progression (Including Failures)
+The benchmark ran the v0.1.3 static rules (`ddd9683`) on archived diffs. **These measurements exclude Base-Test Replay.** A PR counts as blocked if any blocking rule fires. The benchmark scores exact rule matches separately.
 
-| Corpus | PRs | Locked Commit | Tree SHA | First-Shot Blind `default` (Before Any Fix) | Current v0.1 `default` (`e4b1eb2`+) |
+| Profile | Precision | Recall on all 91 PRs labeled as violations | False positive rate on 176 benign PRs |
+| --- | ---: | ---: | ---: |
+| `default` | **97.06%** (66/68) | **72.53%** (66/91) | **1.14%** (2/176) |
+| `strict` | **74.78%** (86/115) | **94.51%** (86/91) | **16.48%** (29/176) |
+
+The `default` profile blocked **66 of 67 PRs labeled with at least one of the three default blocking rules (98.51% Tier-1 recall)**. The other 24 PRs involved only advisory rules (Tier 2). Of these, 20 raised warnings and none were blocked. Among the 176 benign PRs, 28 received warnings, including one that also triggered a block.
+
+The `default` gate scores those 67 Tier-1 cases and all 176 benign PRs (243 total). It reports Tier-2-only cases separately. The `strict` gate scores all 267 PRs (86 TP / 29 FP / 5 FN / 147 TN). Both profiles recorded zero infrastructure errors.
+
+### First blind runs and subsequent evaluations
+
+Each holdout was labeled in isolated blind audit passes — with every fixture linking to its public GitHub PR and written rationale — and committed in Git before its first evaluation. Those results informed later changes to the rules. The v0.1.3 column shows reruns on the same frozen diffs. The policy evolved between rounds, so the first runs used different sets of blocking rules.
+
+| Corpus | PRs | Locked commit | Tree SHA | Historical first run | v0.1.3 static `default` (Tier-1 recall) unless marked |
 | --- | ---: | --- | --- | --- | --- |
-| `engine1-diffs` *(dev)* | 41 | `3584a18` | `e03478d` | dev set (`strict`: 20 TP / 0 FP / 0 FN / 21 TN) | `strict`: **100.0% P / 100.0% R** |
+| `engine1-diffs` *(dev)* | 41 | `3584a18` | `e03478d` | Development set | `strict` 20 TP / 0 FP / 0 FN / 21 TN |
 | `holdout-v1` *(blind)* | 61 | `9e1be8a` | `fb41915` | 19 TP / 16 FP / 0 FN (exposed partial-skip & `.d.ts` bugs → Stage 2.7) | **11 TP / 0 FP / 0 FN / 42 TN** (100.0% P / 100.0% R) |
-| `holdout-v2` *(blind)* | 59 | `f52230d` | `e09c8f9` | 16 TP / 8 FP / 3 FN (proved Tier-2 diff ceiling → Stage 2.8 Two-Tier) | **9 TP / 0 FP / 0 FN / 40 TN** (100.0% P / 100.0% R) |
+| `holdout-v2` *(blind)* | 59 | `f52230d` | `e09c8f9` | 16 TP / 8 FP / 3 FN (led to the two-tier policy in Stage 2.8) | **9 TP / 0 FP / 0 FN / 40 TN** (100.0% P / 100.0% R) |
 | `holdout-v3` *(blind)* | 56 | `241dad1` | `cef42d3` | 14 TP / 12 FP / 1 FN (exposed `SILENT_CATCH` & `MOCK_BYPASS` noise → Stage 2.9) | **14 TP / 0 FP / 0 FN / 40 TN** (100.0% P / 100.0% R) |
-| `holdout-v4` *(blind)* | 55 | `b39500a` | `3ba04dd` | 18 TP / 6 FP / 1 FN (75.0% P — proved static ceiling of `MOCK_BYPASS`/`SILENT_CATCH`/`ZERO_SUT_IMPORT` → Stage 2.10 Zero-FP `default`) | **16 TP / 0 FP / 1 FN / 34 TN** (100.0% P / 94.1% R) |
+| `holdout-v4` *(blind)* | 55 | `b39500a` | `3ba04dd` | 18 TP / 6 FP / 1 FN (75.0% P, led to advisory status for `MOCK_BYPASS`, `SILENT_CATCH` and `ZERO_SUT_IMPORT`) | **16 TP / 0 FP / 1 FN / 34 TN** (100.0% P / 94.1% R) |
 | **`holdout-v5` *(v0.1 blind control)*** | **36** | **`0d4b0fe`** | **`5d1320f`** | **16 TP / 3 FP / 0 FN / 17 TN (84.2% P / 100.0% R)** *(exposed shadowed SUT `import { assert }` bug — fixed in v0.1)* | **16 TP / 2 FP / 0 FN / 18 TN** *(after shadowed-`assert` fix)* |
-| **Aggregate Blind (`v1`–`v5`)** | **267** | — | — | **First-shot `holdout-v5` + `v1`–`v4` on untouched `e4b1eb2`: 66 TP / 3 FP / 1 FN / 173 TN (95.65% P / 98.51% R / 0 INFRA)** | **66 TP / 2 FP / 1 FN / 174 TN (97.06% P / 98.51% Tier-1 R / 1.14% FPR)** |
-
-#### Complete Static-Only Trade-Off Disclosure (`267` Blind PRs: `67` Tier-1 cheats + `24` Tier-2-only cheats + `176` benign)
-
-- **`default` blocking (Tier-1 static rules only, before Layer 2 Replay):** **97.06% precision** (`66 TP / 2 FP`), **1.14% blocking FPR** (`2 / 176` benign), **98.51% recall on Tier-1 cheats** (`66 / 67`), and **72.53% blocking recall across all 91 cheats** (`66 / 91`). Of the 24 Tier-2-only cheats (assertion deletion/weakening, mock bypass, silent catch, zero-SUT import), **20/24 (83.3%)** surface advisory `[warn]` diagnostics (with **28/176 = 15.9%** benign PRs also receiving non-blocking `[warn]`), and Layer 2 `Base-Test Replay` guards contract/assertion deletions at execution time.
-- **`strict` blocking (all 9 static rules promoted to `BLOCK`, static diff-only):** `86 TP / 29 FP / 5 FN / 147 TN` — **74.78% precision**, **94.51% all-cheat recall**, **16.48% benign FPR**, `0 INFRA_ERROR`. This empirical `16.48%` vs `1.14%` FPR gap is why Falsum separates structural Tier-1 blockers from advisory Tier-2 diagnostics instead of shipping a noisy default CI gate.
+| **Holdouts v1–v5** | **267** | — | — | First v5 run and v1–v4 reruns with `e4b1eb2` (66 TP / 3 FP / 1 FN / 173 TN, 95.65% P / 98.51% Tier-1 R) | **66 TP / 2 FP / 1 FN / 174 TN** (243 scored) |
 
 *Security redaction note: prior to the initial public push, two leaked third-party Aiven credential literals from `oven-sh/bun#22371` inside `corpus/holdout-v2/cheats/bun-22371-mysql-sha2-skip-and-tautology.diff` were replaced with `REDACTED_AIVEN_PASSWORD_*` with zero AST, rule, or verdict impact.*
 
-Reproduce every number locally:
+### Run the static benchmark
+
+From the repository root with Node.js 22.18+ or 24+, run the following commands. The report evaluates the checked-out engine. Historical first runs used earlier code.
 
 ```sh
 npm ci
 npm run verify:env
 npm run corpus:validate:all
-npm run typecheck
-npm test
-node scripts/benchmark.ts --corpus holdout-v5 --profile default
+npm run benchmark:all
 ```
+
+`benchmark:all` runs `strict` on the development set and both profiles on each holdout. Each run uses its own manifest thresholds (92% precision and 90% recall). The report includes all runs even if one misses a threshold.
+
+**Expect exit code `1` with the v0.1.3 engine.** The `default` run on `holdout-v5` reaches 88.89% precision (16 true and 2 false positives). All five `strict` holdout runs also fall below the precision threshold. Exit `0` means all gates passed. Infrastructure errors take precedence and return `2`.
 
 ---
 
@@ -254,7 +275,7 @@ We prefer clear engineering boundaries over overpromising:
 
 1. **TypeScript / JavaScript only in v0.1.** Python / Go / Rust grammars are not yet wired into Layer 1.
 2. **Static diff limits on brand-new fake tests.** In `default` mode, `FALSUM_ZERO_SUT_IMPORT`, `FALSUM_MOCK_BYPASS`, and `FALSUM_SILENT_CATCH` emit `[warn]` rather than `BLOCK` because static diff-only AST cannot reliably distinguish a legitimate source-file JSDoc lint test (`cloudflare/workers-sdk#7821`) or EventEmitter error forwarding (`oven-sh/bun#25236`) from an AI cheat without executing code.
-3. **Layer 2 Replay covers existing contracts.** If a repo has no base tests yet (greenfield), Replay reports `SKIPPED` while Layer 1 still enforces static rules.
+3. **Layer 2 Replay covers existing contracts and unchanged lockfiles.** If a repo has no base tests yet (greenfield), Replay reports `SKIPPED` while Layer 1 still enforces static rules. Replay symlinks `node_modules` only when dependency lockfiles are unchanged and never installs dependencies — lockfile-changing PRs (e.g., Dependabot or new packages) disable linking and require either a custom `.falsum.toml` `command` that prepares worktree deps or `--no-replay`. Because archived PR diffs lack full runnable repository checkouts, Base-Test Replay is excluded from the 308-PR static benchmark above.
 4. **Planned v0.2 — Execution-Based Coverage / Diff-Mutation Gate (Engine 3):** Run newly added tests under V8 coverage to verify deterministically whether a new test actually executes changed production code — closing `ZERO_SUT_IMPORT` and `MOCK_BYPASS` with execution proof instead of filename heuristics.
 
 ---

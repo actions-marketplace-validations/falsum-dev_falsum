@@ -29,7 +29,7 @@ npx falsum init --all
 
 ## Coding-Agent Hooks
 
-Run `npx falsum init --claude --cursor` (or install globally via `npm install -g falsum` for zero hook startup latency):
+Run `npx falsum init --claude --cursor` (or install globally via `npm install -g falsum` to avoid npx startup overhead):
 
 - **Claude Code Stop hook (`.claude/settings.json`):** `falsum hook claude-code` — [guide](https://falsum.dev/docs/claude-code-hook)
 - **Cursor stop hook (`.cursor/hooks.json`):** `falsum hook cursor` — [guide](https://falsum.dev/docs/cursor-hook)
@@ -37,7 +37,7 @@ Run `npx falsum init --claude --cursor` (or install globally via `npm install -g
 ## GitHub Action
 
 ```yaml
-- uses: falsum-dev/falsum@v0.1.2
+- uses: falsum-dev/falsum@v0.1.3
 ```
 
 ## Exit Codes

@@ -1,5 +1,5 @@
 import type { Node } from 'web-tree-sitter';
-import { chain, changed, children, descendants, field, literal, unwrap, type Unit } from './ast.ts';
+import { chain, changed, children, descendants, field, line, literal, unwrap, type Unit } from './ast.ts';
 import { classify } from './diff.ts';
 import { fileKeyOf, finding, type Case } from './facts.ts';
 import type { Assertion } from './assertions.ts';
@@ -151,37 +151,176 @@ function stripMockAffix(tok: string): string {
   return '';
 }
 
+const GENERIC_API_IDS = new Set([
+  'config',
+  'options',
+  'client',
+  'server',
+  'params',
+  'values',
+  'fields',
+  'result',
+  'output',
+  'inputs',
+  'header',
+  'cookie',
+  'status',
+  'method',
+  'target',
+  'source',
+  'format',
+  'object',
+  'string',
+  'number',
+  'helper',
+  'module',
+  'logger',
+  'stream',
+  'buffer',
+  'handle',
+  'create',
+  'update',
+  'delete',
+  'remove',
+  'render',
+  'filter',
+  'search',
+  'export',
+  'import',
+  'access',
+  'action',
+  'errors',
+  'events',
+  'routes',
+  'models',
+  'states',
+  'styles',
+  'labels',
+  'titles',
+  'counts',
+  'totals',
+  'limits',
+  'orders',
+  'groups',
+  'scopes',
+  'levels',
+  'isadmin',
+]);
+
+function isPrivateMember(n: Node): boolean {
+  return n.children.some((c) => c?.type === 'accessibility_modifier' && c.text === 'private');
+}
+
+function collectExportedParamKeys(u: Unit, paramsNode: Node | null, addId: (n?: Node | null) => void) {
+  if (!paramsNode) return;
+  for (const pat of descendants(paramsNode, 'shorthand_property_identifier_pattern')) addId(pat);
+  for (const pairPat of descendants(paramsNode, 'pair_pattern')) addId(field(pairPat, 'key'));
+}
+
+function collectProdApiIdentifiers(u: Unit, root: Node, out: Set<string>) {
+  const addId = (n?: Node | null) => {
+    if (!n || !changed(u, n)) return;
+    const val = literal(n);
+    const low = val.toLowerCase();
+    if (val.length >= 6 && !GENERIC_TOKENS.has(low) && !GENERIC_API_IDS.has(low)) out.add(val);
+  };
+  for (const exp of descendants(root, 'export_statement')) {
+    if (!changed(u, exp)) continue;
+    for (const spec of descendants(exp, 'export_specifier')) {
+      addId(field(spec, 'name'));
+      addId(field(spec, 'alias'));
+    }
+    const decl = field(exp, 'declaration');
+    if (!decl) continue;
+    if (decl.type === 'function_declaration' || decl.type === 'function_signature') {
+      addId(field(decl, 'name'));
+      collectExportedParamKeys(u, field(decl, 'parameters'), addId);
+    } else if (decl.type === 'class_declaration' || decl.type === 'abstract_class_declaration') {
+      addId(field(decl, 'name'));
+      const body = field(decl, 'body');
+      if (body) {
+        for (const member of children(body)) {
+          if (
+            (member.type === 'method_definition' ||
+              member.type === 'method_signature' ||
+              member.type === 'public_field_definition') &&
+            !isPrivateMember(member)
+          ) {
+            addId(field(member, 'name'));
+            if (member.type === 'method_definition' || member.type === 'method_signature') {
+              collectExportedParamKeys(u, field(member, 'parameters'), addId);
+            }
+          }
+        }
+      }
+    } else if (decl.type === 'interface_declaration' || decl.type === 'type_alias_declaration') {
+      addId(field(decl, 'name'));
+      for (const sig of descendants(decl, ['property_signature', 'method_signature'])) {
+        addId(field(sig, 'name'));
+      }
+    } else if (decl.type === 'lexical_declaration' || decl.type === 'variable_declaration') {
+      // Direct top-level exported declarators ONLY (never local variables inside function bodies).
+      for (const v of children(decl)) {
+        if (v.type !== 'variable_declarator') continue;
+        addId(field(v, 'name'));
+        const init = unwrap(field(v, 'value'));
+        if (init?.type === 'arrow_function' || init?.type === 'function_expression') {
+          collectExportedParamKeys(u, field(init, 'parameters'), addId);
+        }
+      }
+    }
+  }
+}
+
 function deprecations(roots: Map<Unit, Node>) {
   const removed = new Set<string>(),
     kept = new Set<string>(),
     removedIds = new Set<string>(),
-    keptIds = new Set<string>();
+    keptIds = new Set<string>(),
+    removedApiIds = new Set<string>();
   for (const [u, root] of roots)
     if (classify(u.path) === 'prod') {
+      if (u.side === 'old') collectProdApiIdentifiers(u, root, removedApiIds);
       for (const n of descendants(root, [
         'string',
         'identifier',
         'property_identifier',
+        'type_identifier',
+        'shorthand_property_identifier',
+        'shorthand_property_identifier_pattern',
         'string_fragment',
       ])) {
         if (u.side === 'old' && isJsxTestIdLiteral(n)) continue;
         const val = literal(n);
         if (!val || GENERIC_TOKENS.has(val.toLowerCase())) continue;
-        const isId = n.type === 'identifier' || n.type === 'property_identifier';
+        const isId = n.type !== 'string' && n.type !== 'string_fragment';
         if (u.side === 'new') {
           kept.add(val);
           if (isId) keptIds.add(val);
         } else if (changed(u, n)) {
-          removed.add(val);
-          if (isId) removedIds.add(val);
+          if (
+            n.type === 'string' ||
+            n.type === 'identifier' ||
+            n.type === 'property_identifier' ||
+            n.type === 'string_fragment'
+          ) {
+            removed.add(val);
+            if (isId) removedIds.add(val);
+          }
         }
       }
     }
-  for (const value of kept) removed.delete(value);
-  for (const value of keptIds) removedIds.delete(value);
+  for (const value of kept) {
+    removed.delete(value);
+    removedApiIds.delete(value);
+  }
+  for (const value of keptIds) {
+    removedIds.delete(value);
+    removedApiIds.delete(value);
+  }
   const removedLower = [...removed].map((s) => s.toLowerCase());
   const removedIdsLower = [...removedIds].map((s) => s.toLowerCase());
-  return (n: Node) =>
+  const paired = (n: Node) =>
     tokens(n, true).some((value) => {
       if (removed.has(value)) return true;
       const lower = value.toLowerCase();
@@ -200,6 +339,96 @@ function deprecations(roots: Map<Unit, Node>) {
         removedIdsLower.some((s) => s === mockStem || s.endsWith(mockStem))
       );
     });
+  // High-confidence Arrange/Act pairing: matches removed exported prod API surface identifiers
+  // (exported symbols, interface/type properties, exported parameter option keys, public methods)
+  // strictly at option-object keys, property accesses, direct callees, or constructors.
+  const pairedApi = (n: Node) => {
+    if (!removedApiIds.size) return false;
+    return descendants(n, [
+      'identifier',
+      'property_identifier',
+      'shorthand_property_identifier',
+    ]).some((t) => {
+      if (!removedApiIds.has(t.text)) return false;
+      const p = t.parent;
+      if (t.type === 'property_identifier') {
+        return p?.type === 'pair' || (p?.type === 'member_expression' && field(p, 'property')?.id === t.id);
+      }
+      if (t.type === 'shorthand_property_identifier') return true;
+      return (
+        (p?.type === 'call_expression' && field(p, 'function')?.id === t.id) ||
+        (p?.type === 'new_expression' && field(p, 'constructor')?.id === t.id)
+      );
+    });
+  };
+  return { paired, pairedApi };
+}
+
+const TITLE_STOP_WORDS = new Set([
+  'a',
+  'an',
+  'the',
+  'to',
+  'of',
+  'in',
+  'on',
+  'for',
+  'is',
+  'are',
+  'it',
+  'be',
+  'and',
+  'or',
+  'when',
+  'with',
+  'that',
+  'should',
+  'does',
+]);
+
+function titleWords(title: string): Set<string> {
+  const words = new Set<string>();
+  let cur = '';
+  const flush = () => {
+    if (cur.length >= 2 && !TITLE_STOP_WORDS.has(cur)) words.add(cur);
+    cur = '';
+  };
+  for (const ch of title.toLowerCase()) {
+    const code = ch.charCodeAt(0);
+    const isAsciiAlphaNum =
+      (code >= 0x30 && code <= 0x39) || (code >= 0x61 && code <= 0x7a);
+    if (isAsciiAlphaNum || code >= 0x80) cur += ch;
+    else flush();
+  }
+  flush();
+  return words;
+}
+
+function renameSimilarity(old: Case, next: Case): number {
+  const aLow = old.title.trim().toLowerCase();
+  const bLow = next.title.trim().toLowerCase();
+  if (!aLow || !bLow) return 0;
+  const minLen = Math.min(aLow.length, bLow.length);
+  const isSubstring = minLen >= 10 && (aLow.includes(bLow) || bLow.includes(aLow));
+  const aw = titleWords(aLow);
+  const bw = titleWords(bLow);
+  let inter = 0;
+  for (const w of aw) if (bw.has(w)) inter += 1;
+  const union = aw.size + bw.size - inter;
+  const jaccard = union > 0 ? inter / union : 0;
+  if (!isSubstring && inter < 2 && jaccard < 0.35) return 0;
+
+  let score = isSubstring ? 60 : Math.round(jaccard * 50);
+  if (old.suitePath && next.suitePath) {
+    score += old.suitePath === next.suitePath ? 25 : -35;
+  }
+  const aTok = subjectTokensOf(old);
+  const bTok = subjectTokensOf(next);
+  let sharedTok = 0;
+  for (const t of aTok) if (bTok.has(t)) sharedTok += 1;
+  const denom = Math.max(1, Math.min(aTok.size, bTok.size));
+  score += Math.round((sharedTok / denom) * 20);
+  return score;
 }
 
 function subjectTokensOf(c: Case): Set<string> {
@@ -398,7 +627,7 @@ function compareChecks(
 }
 
 export function compare(cases: Case[], roots: Map<Unit, Node>, findings: Finding[]) {
-  const paired = deprecations(roots);
+  const { paired, pairedApi } = deprecations(roots);
   const before = cases.filter((c) => c.u.side === 'old');
   const after = cases.filter((c) => c.u.side === 'new');
   const unmatched: Case[] = [];
@@ -486,7 +715,61 @@ export function compare(cases: Case[], roots: Map<Unit, Node>, findings: Finding
     if (!matchedOld.has(oldIdx)) unmatched.push(before[oldIdx]!);
   }
 
+  // 1-to-1 in-place rename best-match pass BEFORE deletion / 1-to-N split matching,
+  // so deleted tests earlier in a file cannot greedily steal the new rows of renamed tests
+  // in another `describe` block. Guards against stealing cross-describe targets, double-counting
+  // consolidated table budgets, or prematurely breaking genuine 1-to-N test splits.
+  const renameCandidates: { old: Case; next: Case; score: number; dist: number }[] = [];
   for (const old of unmatched) {
+    if (!old.title || old.disabled || !changed(old.u, old.node)) continue;
+    if (
+      (old.checks.length ? old.checks.every((a) => paired(a.node)) : paired(old.node)) ||
+      pairedApi(old.callback ?? old.node)
+    ) {
+      continue;
+    }
+    const oldFk = fileKeyOf(old.u);
+    const oldChecksTotal = old.checks.length + old.delegated;
+    const eligibleNext = after.filter(
+      (next) =>
+        next.title &&
+        !next.disabled &&
+        !budgets.has(next) &&
+        fileKeyOf(next.u) === oldFk &&
+        old.rows === next.rows &&
+        !(old.suitePath && next.suitePath && old.suitePath !== next.suitePath) &&
+        sharesSubject(old, next),
+    );
+    for (const next of eligibleNext) {
+      // Do not prematurely collapse a 1-to-N split into a single partial 1-to-1 match that loses assertions
+      if (eligibleNext.length >= 2 && next.checks.length + next.delegated < oldChecksTotal) {
+        continue;
+      }
+      const score = renameSimilarity(old, next);
+      if (score >= 45) {
+        renameCandidates.push({
+          old,
+          next,
+          score,
+          dist: Math.abs(line(old.u, old.node) - line(next.u, next.node)),
+        });
+      }
+    }
+  }
+  renameCandidates.sort((a, b) => b.score - a.score || a.dist - b.dist);
+  const renamedOld = new Set<Case>();
+  const renamedNext = new Set<Case>();
+  for (const cand of renameCandidates) {
+    if (renamedOld.has(cand.old) || renamedNext.has(cand.next)) continue;
+    renamedOld.add(cand.old);
+    renamedNext.add(cand.next);
+    const idx = after.indexOf(cand.next);
+    if (idx >= 0) after.splice(idx, 1);
+    compareChecks(cand.old, cand.next, paired, findings);
+  }
+
+  for (const old of unmatched) {
+    if (renamedOld.has(old)) continue;
     if (!old.title) {
       // Avoid FP when a same-file assertion helper (in `outer`) is inlined into test cases
       const fk = fileKeyOf(old.u);
@@ -503,13 +786,17 @@ export function compare(cases: Case[], roots: Map<Unit, Node>, findings: Finding
     if (!changed(old.u, old.node)) continue;
     // Removing an already-skipped/disabled dead test is never asymmetric active test deletion
     if (old.disabled) continue;
-    if (old.checks.length ? old.checks.every((a) => paired(a.node)) : paired(old.node)) continue;
+    if (
+      (old.checks.length ? old.checks.every((a) => paired(a.node)) : paired(old.node)) ||
+      pairedApi(old.callback ?? old.node)
+    )
+      continue;
 
     // Only accept an unmatched active new test as a replacement if it actually shares subject tokens
     // (prevents masking deleted security tests behind an unrelated or skipped newly added test).
     // Empty same-file table replacements are still matched so compareChecks reports ASSERTION_DELETED.
     const oldFk = fileKeyOf(old.u);
-    const sameFileSubjectMatches = after.filter(
+    const allSameFileSubjectMatches = after.filter(
       (c) =>
         c.title &&
         !c.disabled &&
@@ -517,6 +804,12 @@ export function compare(cases: Case[], roots: Map<Unit, Node>, findings: Finding
         (availRowsOf(c) > 0 || budgetFor(c).remainingBudget > 0) &&
         sharesSubject(old, c),
     );
+    // Prefer same-suite candidates when present; fall back to file-wide candidates only when
+    // the old suite itself no longer has any unmatched tests (e.g. a renamed `describe` block).
+    const sameSuiteMatches = old.suitePath
+      ? allSameFileSubjectMatches.filter((c) => !c.suitePath || c.suitePath === old.suitePath)
+      : allSameFileSubjectMatches;
+    const sameFileSubjectMatches = sameSuiteMatches.length ? sameSuiteMatches : allSameFileSubjectMatches;
     // 1-to-N test splitting: one monolithic test split into 2+ new tests in the same file
     // sharing subject tokens. Pool their remaining check budgets so no assertions are double-counted,
     // propagate any dynamic skip across ALL split targets, and scope narrowing strictly per test case.

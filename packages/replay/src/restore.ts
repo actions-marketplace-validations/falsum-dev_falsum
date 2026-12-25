@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, isAbsolute } from 'node:path';
 import { classify, dependencies, isSource, moduleKey } from '@falsum/core';
-import { blobs, git, paths } from './git.ts';
+import { blobs, candidateCallers, git, helperStems, paths } from './git.ts';
 import { grammars } from './grammars.ts';
 
 const lockfiles = new Set([
@@ -61,23 +61,72 @@ function helperPath(file: string) {
 }
 
 // A relative import alone cannot distinguish a helper from the implementation.
-// Use the base tree for both import resolution and the assertion evidence.
+// Evaluate touched non-test candidates FIRST so unrelated untouched tests are never parsed
+// on normal production PRs; only grep-matched callers are parsed when a touched helper exists.
+// Also catches newly added files that shadow a merge-base index assertion helper (e.g. adding
+// `support/verify.js` to shadow `support/verify/index.js`).
 async function localHelpers(
   cwd: string,
   ancestor: string,
   tests: string[],
   touched: string[],
   base: Set<string>,
+  isIgnored: (p: string) => boolean,
 ) {
-  const candidates = touched.filter((path) => isSource(path) && !testAsset(path));
+  const candidates = touched.filter((path) => isSource(path) && !testAsset(path) && !isIgnored(path));
   if (!candidates.length) return [];
-  const languages = await grammars();
-  const scan = (files: string[]) =>
-    dependencies(languages, [], { old: blobs(cwd, ancestor, files), new: new Map() });
-  const imports = scan(tests).old;
-  const local = candidates.filter((path) => imports.has(moduleKey(path)));
-  const assertions = scan(local.filter((path) => base.has(path))).assertionModules;
-  return local.filter((path) => assertions.has(path) || helperPath(path));
+
+  // Map moduleKey -> base files so newly added files shadowing a base index module are checked too.
+  const baseByKey = new Map<string, string[]>();
+  for (const p of base) {
+    if (!isSource(p) || isIgnored(p)) continue;
+    const k = moduleKey(p);
+    let list = baseByKey.get(k);
+    if (!list) {
+      list = [];
+      baseByKey.set(k, list);
+    }
+    list.push(p);
+  }
+
+  const pathHelpers = new Set(candidates.filter((path) => helperPath(path)));
+  const toScan = new Set<string>();
+  const shadowToBase = new Map<string, string[]>();
+  for (const p of candidates) {
+    if (pathHelpers.has(p)) continue;
+    if (base.has(p)) {
+      toScan.add(p);
+    } else {
+      const shadowed = baseByKey.get(moduleKey(p)) ?? [];
+      if (shadowed.length) {
+        shadowToBase.set(p, shadowed);
+        for (const b of shadowed) {
+          if (testAsset(b) || helperPath(b)) pathHelpers.add(p);
+          else toScan.add(b);
+        }
+      }
+    }
+  }
+
+  let languages: Awaited<ReturnType<typeof grammars>> | undefined;
+  const loadLanguages = async () => (languages ??= await grammars());
+  const scan = async (files: string[]) =>
+    dependencies(await loadLanguages(), [], { old: blobs(cwd, ancestor, files), new: new Map() });
+  const assertions = toScan.size ? (await scan([...toScan])).assertionModules : new Set<string>();
+  const potential = candidates.filter((path) => {
+    if (pathHelpers.has(path) || assertions.has(path)) return true;
+    const shadowed = shadowToBase.get(path);
+    return Boolean(shadowed?.some((b) => assertions.has(b)));
+  });
+  if (!potential.length) return [];
+  const stemSources = new Set<string>(potential);
+  for (const p of potential) {
+    for (const b of shadowToBase.get(p) ?? []) stemSources.add(b);
+  }
+  const matchedTests = candidateCallers(cwd, ancestor, tests, helperStems(stemSources));
+  if (!matchedTests.length) return [];
+  const imports = (await scan(matchedTests)).old;
+  return potential.filter((path) => imports.has(moduleKey(path)));
 }
 
 const PINNED_MANIFEST_KEYS = [
@@ -91,6 +140,10 @@ const PINNED_MANIFEST_KEYS = [
   'nyc',
   'c8',
 ] as const;
+
+function stripBom(raw: string): string {
+  return raw.startsWith('\uFEFF') ? raw.slice(1) : raw;
+}
 
 function patchScripts(
   dir: string,
@@ -106,8 +159,8 @@ function patchScripts(
   );
   const current = blobs(dir, tip, manifests);
   for (const [file, text] of current) {
-    const original = JSON.parse(previous.get(file) ?? '{}') as Record<string, unknown>;
-    const manifest = JSON.parse(text) as Record<string, unknown>;
+    const original = JSON.parse(stripBom(previous.get(file) ?? '{}')) as Record<string, unknown>;
+    const manifest = JSON.parse(stripBom(text)) as Record<string, unknown>;
     let modified = false;
     for (const key of PINNED_MANIFEST_KEYS) {
       if (JSON.stringify(manifest[key]) === JSON.stringify(original[key])) continue;
@@ -147,9 +200,20 @@ function isPlainRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 }
 
+function isNodeModulesEntry(key: string): boolean {
+  return key.startsWith('node_modules/') || key.includes('/node_modules/');
+}
+
+function nodeModulesPackageName(key: string): string {
+  const marker = 'node_modules/';
+  const idx = key.lastIndexOf(marker);
+  return idx >= 0 ? key.slice(idx + marker.length) : '';
+}
+
 function normalizeWorkspaceMeta(
   entry: Record<string, unknown>,
   internalLinkNames: ReadonlySet<string>,
+  removedExternalNames?: ReadonlySet<string>,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(entry).sort(codeUnitCompare)) {
@@ -164,11 +228,12 @@ function normalizeWorkspaceMeta(
     ) {
       const deps: Record<string, unknown> = {};
       for (const depName of Object.keys(val).sort(codeUnitCompare)) {
-        // Internal workspace link pins (e.g. `"@falsum/core": "0.1.2"`) may bump alongside version;
-        // every external dependency name and range must remain byte-for-byte identical.
+        if (removedExternalNames?.has(depName)) continue;
+        // Internal workspace link pins (e.g. `"@falsum/core": "0.1.3"`) may bump alongside version;
+        // every remaining external dependency name and range must remain byte-for-byte identical.
         deps[depName] = internalLinkNames.has(depName) ? '<workspace-link>' : val[depName];
       }
-      out[key] = deps;
+      if (Object.keys(deps).length > 0) out[key] = deps;
     } else {
       out[key] = val;
     }
@@ -176,7 +241,11 @@ function normalizeWorkspaceMeta(
   return out;
 }
 
-function isPureNpmWorkspaceVersionBump(
+// Allow reusing HEAD node_modules ONLY when package-lock.json is a strictly trusted subset
+// of merge-base: zero added external packages, zero modified external package entries, zero
+// version fallback to another hoisted copy of a removed package, and workspace metadata differs
+// only in version/engines, internal workspace-link pins, or removal of completely deleted packages.
+function isTrustedNpmLockfileSubset(
   dir: string,
   ancestor: string,
   tip: string,
@@ -187,8 +256,8 @@ function isPureNpmWorkspaceVersionBump(
     const oldRaw = blobs(dir, ancestor, [lockfilePath]).get(lockfilePath);
     const newRaw = blobs(dir, tip, [lockfilePath]).get(lockfilePath);
     if (!oldRaw || !newRaw) return false;
-    const oldDoc = JSON.parse(oldRaw) as Record<string, unknown>;
-    const newDoc = JSON.parse(newRaw) as Record<string, unknown>;
+    const oldDoc = JSON.parse(stripBom(oldRaw)) as Record<string, unknown>;
+    const newDoc = JSON.parse(stripBom(newRaw)) as Record<string, unknown>;
     if (!isPlainRecord(oldDoc) || !isPlainRecord(newDoc)) return false;
 
     // 1. All top-level keys except `version` and `packages` (including lockfileVersion and
@@ -211,21 +280,40 @@ function isPureNpmWorkspaceVersionBump(
     const oldPkgs = oldDoc.packages;
     const newPkgs = newDoc.packages;
 
-    // 2. Exact same set of keys in `packages` (no added/removed workspace or node_modules entries)
     const oldKeys = Object.keys(oldPkgs).sort(codeUnitCompare);
     const newKeys = Object.keys(newPkgs).sort(codeUnitCompare);
-    if (oldKeys.length !== newKeys.length) return false;
+    const oldKeySet = new Set(oldKeys);
+    const newKeySet = new Set(newKeys);
 
+    // 2. No added packages or workspaces: newKeys must be a subset of oldKeys.
+    for (const k of newKeys) {
+      if (!oldKeySet.has(k)) return false;
+    }
+
+    // 3. Removed keys may only be non-link external node_modules packages.
+    const removedPkgNames = new Set<string>();
+    for (const k of oldKeys) {
+      if (newKeySet.has(k)) continue;
+      if (!isNodeModulesEntry(k)) return false;
+      const ov = oldPkgs[k];
+      if (!isPlainRecord(ov) || ov.link === true) return false;
+      const pkgName = nodeModulesPackageName(k);
+      if (!pkgName) return false;
+      removedPkgNames.add(pkgName);
+    }
+
+    // 4. Every remaining node_modules entry must be byte-for-byte identical and must not share
+    //    a package name with a removed nested copy (prevents fallback to a different hoisted version).
     const internalLinks = new Set<string>();
     let externalCount = 0;
-    for (let i = 0; i < oldKeys.length; i += 1) {
-      const k = oldKeys[i]!;
-      if (k !== newKeys[i]) return false;
+    for (const k of newKeys) {
       const ov = oldPkgs[k];
       const nv = newPkgs[k];
       if (!isPlainRecord(ov) || !isPlainRecord(nv)) return false;
-      if (k.startsWith('node_modules/') || k.includes('/node_modules/')) {
+      if (isNodeModulesEntry(k)) {
         if (JSON.stringify(ov) !== JSON.stringify(nv)) return false;
+        const pkgName = nodeModulesPackageName(k);
+        if (removedPkgNames.has(pkgName)) return false;
         if (ov.link === true && k.startsWith('node_modules/')) {
           internalLinks.add(k.slice('node_modules/'.length));
         } else {
@@ -235,11 +323,15 @@ function isPureNpmWorkspaceVersionBump(
     }
     if (externalCount === 0) return false;
 
-    // 3. Every non-node_modules workspace entry (`""`, `"packages/*"`, ...) may differ ONLY in
-    //    `version`, `engines`, or internal workspace-link dependency pins.
-    for (const k of oldKeys) {
-      if (k.startsWith('node_modules/') || k.includes('/node_modules/')) continue;
-      const oldNorm = normalizeWorkspaceMeta(oldPkgs[k] as Record<string, unknown>, internalLinks);
+    // 5. Every workspace entry (`""`, `"packages/*"`, ...) may differ ONLY in `version`,
+    //    `engines`, internal workspace-link pins, or deletion of completely removed packages.
+    for (const k of newKeys) {
+      if (isNodeModulesEntry(k)) continue;
+      const oldNorm = normalizeWorkspaceMeta(
+        oldPkgs[k] as Record<string, unknown>,
+        internalLinks,
+        removedPkgNames,
+      );
       const newNorm = normalizeWorkspaceMeta(newPkgs[k] as Record<string, unknown>, internalLinks);
       if (JSON.stringify(oldNorm) !== JSON.stringify(newNorm)) return false;
     }
@@ -251,6 +343,7 @@ function isPureNpmWorkspaceVersionBump(
 
 export interface RestoreInfo {
   lockfileChanged?: string;
+  mountedCount: number;
 }
 
 export async function restore(
@@ -261,6 +354,7 @@ export async function restore(
   tests: string[],
   dependencyRoot: string,
   links: string[],
+  isIgnored: (p: string) => boolean = () => false,
 ): Promise<RestoreInfo> {
   const base = new Set(basePaths);
   const head = paths(dir, tip);
@@ -272,7 +366,7 @@ export async function restore(
       (f) => testAsset(f) || (basename(f).toLowerCase() === 'package.json' && !head.includes(f)),
     ),
   );
-  for (const helper of await localHelpers(dir, ancestor, tests, touched, base)) restore.add(helper);
+  for (const helper of await localHelpers(dir, ancestor, tests, touched, base, isIgnored)) restore.add(helper);
   if (restore.size)
     git(
       dir,
@@ -303,11 +397,12 @@ export async function restore(
   const changedLockfile = touched.find(
     (p) =>
       lockfiles.has(basename(p).toLowerCase()) &&
-      !isPureNpmWorkspaceVersionBump(dir, ancestor, tip, p),
+      !isTrustedNpmLockfileSubset(dir, ancestor, tip, p),
   );
-  if (changedLockfile) return { lockfileChanged: changedLockfile };
+  if (changedLockfile) return { lockfileChanged: changedLockfile, mountedCount: 0 };
   const root = realpathSync(dependencyRoot);
+  const beforeLinks = links.length;
   for (const path of new Set(['package.json', ...manifests, ...restoredManifests]))
     mount(dir, root, path, links);
-  return {};
+  return { mountedCount: links.length - beforeLinks };
 }

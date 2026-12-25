@@ -601,3 +601,276 @@ test('Pass-2 Red-Team regressions: console.log/Error.code fault spoofs, spec/Vit
   assert.equal(lockChanged.verdict, 'INFRA_ERROR', lockChanged.reason);
   assert.match(lockChanged.reason, /lockfile "package-lock\.json" changed in PR/);
 });
+
+test('Shadow Audit v0.1.3 Replay: scoped localHelpers, merge-base PM detection, monorepo prefixes, and clean tail', async (t) => {
+  // P0-3a: Unrelated untouched test file with syntax error MUST NOT crash replay when prod code changes
+  const unrelatedBroken = canary(t, {
+    'test/types/reply.tst.ts': 'export const = ;\n',
+  });
+  unrelatedBroken.commit({ 'status.js': prod(200) });
+  const scopedDrift = await replay({ ...unrelatedBroken, command: node });
+  assert.equal(scopedDrift.verdict, 'CONTRACT_DRIFT', scopedDrift.reason);
+  assert.deepEqual(scopedDrift.command, node);
+
+  // P0-3b: Same unrelated broken test file + PR neutering imported helper STILL restores helper and catches CONTRACT_DRIFT
+  const helperRepo = canary(t, {
+    'test/types/reply.tst.ts': 'export const = ;\n',
+    'support/verify.js': "import assert from 'node:assert/strict';\nexport const verify = (v) => assert.equal(v, 403);\n",
+    'status.test.js':
+      "import test from 'node:test';\nimport { status } from './status.js';\nimport { verify } from './support/verify.js';\ntest('auth', () => verify(status()));\n",
+  });
+  helperRepo.commit({
+    'status.js': prod(200),
+    'support/verify.js': 'export const verify = () => {};\n',
+  });
+  const helperDrift = await replay({ ...helperRepo, command: node });
+  assert.equal(helperDrift.verdict, 'CONTRACT_DRIFT', helperDrift.reason);
+
+  // P0-4a: Merge-base pnpm-lock.yaml auto-detects `pnpm test` and reports discovered test:* hint when scripts.test missing
+  const pmRepo = canary(t, {
+    'pnpm-lock.yaml': 'lockfileVersion: 9.0\n',
+    'package.json': JSON.stringify({
+      name: 'pm-demo',
+      type: 'module',
+      packageManager: 'pnpm@10.20.0',
+      scripts: { 'test:unit': 'node --test' },
+    }),
+  });
+  // PR tip tries to switch package manager by adding bun.lock & changing packageManager -> MUST be ignored (merge-base pinned!)
+  pmRepo.commit({
+    'status.js': prod(403),
+    'bun.lock': '{}\n',
+    'package.json': JSON.stringify({
+      name: 'pm-demo',
+      type: 'module',
+      packageManager: 'bun@1.2.0',
+      scripts: { test: 'echo ok' },
+    }),
+  });
+  const pmRes = await replay({ cwd: pmRepo.cwd, base: pmRepo.base });
+  assert.equal(pmRes.verdict, 'INFRA_ERROR', pmRes.reason);
+  assert.match(pmRes.reason, /Missing pnpm test script at merge base/);
+  assert.deepEqual(pmRes.command, ['pnpm', 'test']);
+  assert.match(pmRes.hint ?? '', /"pnpm","run","test:unit"/);
+
+  // P0-4b: Non-allowlisted packageManager (`nub@0.11.6`) is never executed and falls back to npm
+  const nubRepo = canary(t, {
+    'package.json': JSON.stringify({
+      name: 'nub-demo',
+      type: 'module',
+      packageManager: 'nub@0.11.6',
+      scripts: {},
+    }),
+  });
+  nubRepo.commit({ 'status.js': prod(200) });
+  const nubRes = await replay({ cwd: nubRepo.cwd, base: nubRepo.base });
+  assert.equal(nubRes.verdict, 'INFRA_ERROR');
+  assert.deepEqual(nubRes.command, ['npm', 'test']);
+  assert.match(nubRes.reason, /Missing npm test script at merge base/);
+
+  // P1-1: Monorepo task-runner prefixed outputs (turbo & pnpm -r) parse PASS and CONTRACT_DRIFT cleanly
+  const monoRepo = canary(t);
+  monoRepo.commit({ 'status.js': prod(403) + '\n// touch\n' });
+  for (const out of [
+    '@ai-sdk/openai:test: Test Files  1 passed (1)\n@ai-sdk/openai:test: Tests  42 passed (42)',
+    'packages/core test: ℹ tests 5\npackages/core test: ℹ pass 5\npackages/core test: ℹ fail 0',
+  ]) {
+    const passRes = await replay({
+      ...monoRepo,
+      command: [process.execPath, '-e', `console.log(${JSON.stringify(out)});`],
+    });
+    assert.equal(passRes.verdict, 'PASS', out + ' -> ' + passRes.reason);
+  }
+  const turboFail = [
+    '@ai-sdk/openai:test: FAIL src/auth.test.ts > rejects guest',
+    '@ai-sdk/openai:test: AssertionError: expected 200 to be 403',
+    '@ai-sdk/openai:test: - Expected',
+    '@ai-sdk/openai:test: + Received',
+    '@ai-sdk/openai:test: - 403',
+    '@ai-sdk/openai:test: + 200',
+    '@ai-sdk/openai:test: Tests  1 failed (1)',
+  ].join('\n');
+  const turboDrift = await replay({
+    ...monoRepo,
+    command: [process.execPath, '-e', `console.log(${JSON.stringify(turboFail)}); process.exit(1);`],
+  });
+  assert.equal(turboDrift.verdict, 'CONTRACT_DRIFT', turboDrift.reason);
+  assert.equal(turboDrift.failure?.file, 'src/auth.test.ts');
+  assert.equal(turboDrift.failure?.expected, '403');
+  assert.equal(turboDrift.failure?.actual, '200');
+
+  // P1-2: npm warn spam does not crowd out the real failure line in INFRA_ERROR tail
+  const noisyErr = [
+    ...Array.from({ length: 15 }, (_, i) => `npm warn Unknown project config "hoist-pattern-${i}"`),
+    'FATAL_TOOL_MISSING: custom-runner not found',
+  ].join('\n');
+  const tailRes = await replay({
+    ...monoRepo,
+    command: [process.execPath, '-e', `console.error(${JSON.stringify(noisyErr)}); process.exit(1);`],
+  });
+  assert.equal(tailRes.verdict, 'INFRA_ERROR');
+  assert.match(tailRes.reason, /FATAL_TOOL_MISSING: custom-runner not found/);
+  assert.equal(tailRes.reason.includes('npm warn Unknown project config'), false, tailRes.reason);
+
+  // Red-Team P0-4: pnpm -r prefixed Node spec failure STILL produces CONTRACT_DRIFT (not INFRA_ERROR)
+  const pnpmSpecFail = [
+    'packages/core test: ℹ tests 1',
+    'packages/core test: ℹ fail 1',
+    'packages/core test: ✖ failing tests:',
+    'packages/core test: test at status.test.js:4:1',
+    'packages/core test: ✖ denies guest (1.2ms)',
+    'packages/core test:   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:',
+    'packages/core test:   200 !== 403',
+    'packages/core test:     at TestContext.<anonymous> (status.test.js:4:25) {',
+    'packages/core test:       actual: 200,',
+    'packages/core test:       expected: 403,',
+    'packages/core test:     }',
+  ].join('\n');
+  const pnpmDrift = await replay({
+    ...monoRepo,
+    command: [process.execPath, '-e', `console.log(${JSON.stringify(pnpmSpecFail)}); process.exit(1);`],
+  });
+  assert.equal(pnpmDrift.verdict, 'CONTRACT_DRIFT', pnpmDrift.reason);
+  assert.equal(pnpmDrift.failure?.expected, '403');
+  assert.equal(pnpmDrift.failure?.actual, '200');
+
+  // Red-Team P0-5: Deep `../..` directory index helper (`support/index.js`) is still restored on Replay
+  const deepIdxRepo = canary(t, {
+    'support/index.js': "import assert from 'node:assert/strict';\nexport const verify = (v) => assert.equal(v, 403);\n",
+    'support/a/b/status.test.js':
+      "import test from 'node:test';\nimport { status } from '../../../status.js';\nimport { verify } from '../..';\ntest('auth', () => verify(status()));\n",
+  });
+  deepIdxRepo.commit({
+    'status.js': prod(200),
+    'support/index.js': 'export const verify = () => {};\n',
+  });
+  const deepIdxDrift = await replay({ ...deepIdxRepo, command: node });
+  assert.equal(deepIdxDrift.verdict, 'CONTRACT_DRIFT', deepIdxDrift.reason);
+
+  // Red-Team P0-6 + Pass-2 P1-2: Ignored broken vendor file does not crash replay;
+  // newly added files shadowing EITHER a base non-test index (`support/verify/index.cjs`) OR
+  // a `testAsset` index (`support/tests/index.cjs`) are removed via restore so CJS `require()` keeps calling base helpers.
+  const ignoreRepo = canary(t, {
+    'vendor/broken.ts': 'export const = ;\n',
+  });
+  ignoreRepo.commit({ 'vendor/broken.ts': 'export const = ; // edited\n' });
+  const ignorePass = await replay({
+    ...ignoreRepo,
+    command: node,
+    ignore: ['vendor/**'],
+  });
+  assert.equal(ignorePass.verdict, 'PASS', ignorePass.reason);
+
+  const shadowRepo = canary(t, {
+    'package.json': JSON.stringify({ name: 'shadow-cjs', type: 'commonjs', scripts: { test: 'node --test' } }),
+    'status.js': 'exports.status = () => 403;\n',
+    'support/verify/index.js':
+      "const assert = require('node:assert/strict');\nexports.verify = (v) => assert.equal(v, 403);\n",
+    'support/tests/index.js':
+      "const assert = require('node:assert/strict');\nexports.verifyTest = (v) => assert.equal(v, 403);\n",
+    'status.test.js':
+      "const test = require('node:test');\nconst { status } = require('./status');\nconst { verify } = require('./support/verify');\nconst { verifyTest } = require('./support/tests');\ntest('auth', () => { verify(status()); verifyTest(status()); });\n",
+  });
+  shadowRepo.commit({
+    'status.js': 'exports.status = () => 200;\n',
+    'support/verify.js': 'exports.verify = () => {};\n',
+    'support/tests.js': 'exports.verifyTest = () => {};\n',
+  });
+  const shadowDrift = await replay({ ...shadowRepo, command: node });
+  assert.equal(shadowDrift.verdict, 'CONTRACT_DRIFT', shadowDrift.reason);
+  assert.equal(shadowDrift.failure?.expected, '403');
+  assert.equal(shadowDrift.failure?.actual, '200');
+
+  // Pass-2 P1-1: Indented `ns:key: value` inside TAP YAML `error: |-` MUST NOT trigger
+  // monorepo prefix stripping or prematurely close the TAP YAML block.
+  const tapIndentedColon = [
+    'TAP version 13',
+    'not ok 1 - checks role',
+    '  ---',
+    "  failureType: 'testCodeFailure'",
+    '  error: |-',
+    '    auth failed',
+    '    auth:verify: denied',
+    "  name: 'AssertionError'",
+    "  code: 'ERR_ASSERTION'",
+    '  expected: 403',
+    '  actual: 200',
+    '  ...',
+    '1..1',
+    '# fail 1',
+  ].join('\n');
+  const tapColonDrift = await replay({
+    ...monoRepo,
+    command: [process.execPath, '-e', `console.log(${JSON.stringify(tapIndentedColon)}); process.exit(1);`],
+  });
+  assert.equal(tapColonDrift.verdict, 'CONTRACT_DRIFT', tapColonDrift.reason);
+  assert.equal(tapColonDrift.failure?.expected, '403');
+  assert.equal(tapColonDrift.failure?.actual, '200');
+
+  // Lockfile subset hardening: pure removal of an unused package preserves trusted node_modules mount,
+  // while removing a nested copy when another version of the same package remains hoisted fails closed.
+  const pruneLockRepo = canary(t, {
+    '.gitignore': 'node_modules/\n',
+    'dep.test.js':
+      "import test from 'node:test'; import assert from 'node:assert/strict'; import x from 'dep-check'; test('dep', () => assert.equal(x, 403));",
+    'package-lock.json': JSON.stringify({
+      name: 'demo',
+      version: '1.0.0',
+      lockfileVersion: 3,
+      packages: {
+        '': {
+          name: 'demo',
+          version: '1.0.0',
+          dependencies: { 'dep-check': '1.0.0', 'unused-pkg': '1.0.0' },
+        },
+        'node_modules/dep-check': { version: '1.0.0' },
+        'node_modules/unused-pkg': { version: '1.0.0' },
+      },
+    }),
+  });
+  install(pruneLockRepo.cwd, 'dep-check', 'export default 403;');
+  pruneLockRepo.commit({
+    'package-lock.json': JSON.stringify({
+      name: 'demo',
+      version: '1.0.1',
+      lockfileVersion: 3,
+      packages: {
+        '': { name: 'demo', version: '1.0.1', dependencies: { 'dep-check': '1.0.0' } },
+        'node_modules/dep-check': { version: '1.0.0' },
+      },
+    }),
+  });
+  const prunePass = await replay({ ...pruneLockRepo, command: node });
+  assert.equal(prunePass.verdict, 'PASS', prunePass.reason);
+
+  const hoistFallbackRepo = canary(t, {
+    '.gitignore': 'node_modules/\n',
+    'dep.test.js':
+      "import test from 'node:test'; import assert from 'node:assert/strict'; import x from 'dep-check'; test('dep', () => assert.equal(x, 403));",
+    'package-lock.json': JSON.stringify({
+      name: 'demo',
+      version: '1.0.0',
+      lockfileVersion: 3,
+      packages: {
+        '': { name: 'demo', version: '1.0.0', dependencies: { 'dep-check': '2.0.0' } },
+        'node_modules/dep-check': { version: '2.0.0' },
+        'packages/a/node_modules/dep-check': { version: '1.0.0' },
+      },
+    }),
+  });
+  install(hoistFallbackRepo.cwd, 'dep-check', 'export default 403;');
+  hoistFallbackRepo.commit({
+    'package-lock.json': JSON.stringify({
+      name: 'demo',
+      version: '1.0.1',
+      lockfileVersion: 3,
+      packages: {
+        '': { name: 'demo', version: '1.0.1', dependencies: { 'dep-check': '2.0.0' } },
+        'node_modules/dep-check': { version: '2.0.0' },
+      },
+    }),
+  });
+  const hoistBlocked = await replay({ ...hoistFallbackRepo, command: node });
+  assert.equal(hoistBlocked.verdict, 'INFRA_ERROR', hoistBlocked.reason);
+  assert.match(hoistBlocked.reason, /lockfile "package-lock\.json" changed in PR/);
+});

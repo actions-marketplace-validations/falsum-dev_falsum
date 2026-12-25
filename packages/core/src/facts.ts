@@ -26,12 +26,13 @@ import {
   tryContainsAssertion,
   type Assertion,
 } from './assertions.ts';
-import { classify, isSource } from './diff.ts';
+import { classify, isSource, type Side } from './diff.ts';
 import { severityFor, type Finding, type RuleId } from './receipt.ts';
 
 export interface Case {
   u: Unit;
   title: string;
+  suitePath: string;
   node: Node;
   callback?: Node;
   rows: number;
@@ -146,6 +147,17 @@ function runtimeImports(root: Node) {
     if (!addedAny && !bindings.length && !imports.has(spec)) {
       imports.set(spec, new Map());
     }
+  }
+  // Also record runtime re-exports (`export { x } from './harness'`, `export * from './harness'`)
+  // so barrel test-harness modules propagate transitive SUT imports cleanly.
+  for (const n of descendants(root, 'export_statement')) {
+    if (n.children.some((c) => c?.type === 'type')) continue;
+    const spec = literal(field(n, 'source'));
+    if (!spec) continue;
+    const specs = descendants(n, 'export_specifier');
+    const hasRuntimeSpec = specs.some((s) => !s.children.some((c) => c?.type === 'type'));
+    if (specs.length > 0 && !hasRuntimeSpec) continue;
+    if (!imports.has(spec)) imports.set(spec, new Map());
   }
   for (const c of descendants(root, 'call_expression')) {
     if (!['require', 'import'].includes(field(c, 'function')?.text ?? '')) continue;
@@ -266,6 +278,161 @@ function isBuildArtifactPath(raw: string): boolean {
   return ['.js', '.mjs', '.cjs', '.css', '.d.ts', '.d.mts', '.d.cts'].some((ext) =>
     norm.endsWith(ext),
   );
+}
+
+function isDynamicBuiltArtifactPath(raw: string): boolean {
+  const norm = raw.replaceAll('\\', '/').toLowerCase();
+  if (
+    !norm ||
+    norm.startsWith('http://') ||
+    norm.startsWith('https://') ||
+    norm.startsWith('node_modules/') ||
+    norm.includes('/node_modules/')
+  ) {
+    return false;
+  }
+  const buildDirs = [
+    'dist/',
+    'build/',
+    '.netlify/',
+    '.vercel/',
+    '.output/',
+    '.next/',
+    '.svelte-kit/',
+  ];
+  const isLocal =
+    norm.startsWith('./') ||
+    norm.startsWith('../') ||
+    buildDirs.some((d) => norm.startsWith(d));
+  if (!isLocal) return false;
+  const inDir = buildDirs.some(
+    (d) =>
+      norm.startsWith(d) ||
+      norm.startsWith('./' + d) ||
+      norm.startsWith('../' + d) ||
+      norm.includes('/' + d),
+  );
+  if (!inDir) return false;
+  return ['.js', '.mjs', '.cjs'].some((ext) => norm.endsWith(ext));
+}
+
+interface BuiltArtifactResolvers {
+  pathJoinFns: Set<string>;
+  pathNs: Set<string>;
+  urlConvertFns: Set<string>;
+  urlNs: Set<string>;
+}
+
+function builtArtifactResolvers(imports: ReturnType<typeof runtimeImports>): BuiltArtifactResolvers {
+  const pathJoinFns = new Set<string>();
+  const pathNs = new Set<string>();
+  const urlConvertFns = new Set<string>();
+  const urlNs = new Set<string>();
+  for (const spec of ['path', 'node:path', 'path/posix', 'node:path/posix', 'path/win32', 'node:path/win32']) {
+    const bindings = imports.get(spec);
+    if (!bindings) continue;
+    for (const [localName, orig] of bindings) {
+      if (orig === 'join' || orig === 'resolve') pathJoinFns.add(localName);
+      if (orig === '*' || orig === 'default') pathNs.add(localName);
+    }
+  }
+  for (const spec of ['url', 'node:url']) {
+    const bindings = imports.get(spec);
+    if (!bindings) continue;
+    for (const [localName, orig] of bindings) {
+      if (orig === 'fileURLToPath' || orig === 'pathToFileURL') urlConvertFns.add(localName);
+      if (orig === '*' || orig === 'default') urlNs.add(localName);
+    }
+  }
+  return { pathJoinFns, pathNs, urlConvertFns, urlNs };
+}
+
+function resolveBuiltArtifactExpr(
+  root: Node,
+  expr: Node,
+  resolvers: BuiltArtifactResolvers,
+  depth = 0,
+): string | undefined {
+  if (depth > 3) return undefined;
+  const cur = unwrap(expr);
+  if (!cur) return undefined;
+  if (cur.type === 'string') return literal(cur);
+  if (cur.type === 'member_expression') {
+    const prop = literal(field(cur, 'property'));
+    const obj = field(cur, 'object');
+    if ((prop === 'href' || prop === 'pathname') && obj) {
+      return resolveBuiltArtifactExpr(root, obj, resolvers, depth + 1);
+    }
+    return undefined;
+  }
+  if (cur.type === 'identifier') {
+    const decl = descendants(root, 'variable_declarator').findLast(
+      (n) => n.startIndex < cur.startIndex && field(n, 'name')?.text === cur.text,
+    );
+    const val = decl && field(decl, 'value');
+    return val ? resolveBuiltArtifactExpr(root, val, resolvers, depth + 1) : undefined;
+  }
+  if (cur.type === 'new_expression') {
+    const ctor = chain(field(cur, 'constructor')).join('.');
+    const a = args(cur);
+    if (ctor === 'URL' && a.length === 2 && a[0] && a[1]?.text === 'import.meta.url') {
+      return resolveBuiltArtifactExpr(root, a[0], resolvers, depth + 1);
+    }
+    return undefined;
+  }
+  if (cur.type === 'call_expression') {
+    const fnChain = chain(field(cur, 'function'));
+    const a = args(cur);
+    const isUrlConvert =
+      (fnChain.length === 1 && resolvers.urlConvertFns.has(fnChain[0]!)) ||
+      (fnChain.length === 2 &&
+        resolvers.urlNs.has(fnChain[0]!) &&
+        (fnChain[1] === 'fileURLToPath' || fnChain[1] === 'pathToFileURL'));
+    if (isUrlConvert && a.length === 1 && a[0]) {
+      return resolveBuiltArtifactExpr(root, a[0], resolvers, depth + 1);
+    }
+    const isPathJoin =
+      (fnChain.length === 1 && resolvers.pathJoinFns.has(fnChain[0]!)) ||
+      (fnChain.length === 2 &&
+        resolvers.pathNs.has(fnChain[0]!) &&
+        (fnChain[1] === 'join' || fnChain[1] === 'resolve'));
+    if (isPathJoin && a.length) {
+      const parts: string[] = [];
+      for (let i = 0; i < a.length; i += 1) {
+        const part = resolveBuiltArtifactExpr(root, a[i]!, resolvers, depth + 1);
+        if (!part) {
+          // Only tolerate an unresolved leading base directory (e.g. `__dirname` / `rootDir`)
+          if (i === 0) continue;
+          return undefined;
+        }
+        parts.push(part);
+      }
+      if (!parts.length) return undefined;
+      const joined = parts.join('/').replaceAll('\\', '/');
+      if (joined.split('/').includes('..') && !joined.startsWith('../')) return undefined;
+      return joined;
+    }
+  }
+  return undefined;
+}
+
+function dynamicImportsBuiltArtifact(
+  root: Node,
+  calls: Node[],
+  imports: ReturnType<typeof runtimeImports>,
+  hasStrictCheck: boolean,
+): boolean {
+  if (!hasStrictCheck) return false;
+  const resolvers = builtArtifactResolvers(imports);
+  for (const c of calls) {
+    const fn = field(c, 'function');
+    if (fn?.type !== 'import') continue;
+    const arg = args(c)[0];
+    if (!arg) continue;
+    const resolved = resolveBuiltArtifactExpr(root, arg, resolvers);
+    if (resolved && isDynamicBuiltArtifactPath(resolved)) return true;
+  }
+  return false;
 }
 
 function resolveStaticStringsInNode(root: Node, expr: Node): string[] {
@@ -1380,9 +1547,14 @@ function testDeclarations(
       .filter((b) => b.kind === 'suite')
       .reduce((acc, b) => acc * b.rows, 1);
     const suiteFromTable = enclosingBlocks.some((b) => b.kind === 'suite' && b.fromTable);
+    const suitePath = enclosingBlocks
+      .filter((b) => b.kind === 'suite' && b.title)
+      .map((b) => b.title)
+      .join(' > ');
     cases.push({
       u,
       title: titleText,
+      suitePath,
       node: c,
       ...(callback ? { callback } : {}),
       rows: ownRows * suiteRows,
@@ -1404,6 +1576,9 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
   const prod = new Set<string>();
   const assertMapsByFile = new Map<string, Map<string, string>>();
   const importsByFile = new Map<string, Map<string, Map<string, string>>>();
+  const importsByModule = new Map<string, Map<string, Map<string, string>>>();
+  const pathByModule = new Map<string, string>();
+  const runtimeIdsByModule = new Map<string, Set<string> | undefined>();
   const wrappersByFile = new Map<string, Map<string, string[]>>();
   const mockedByFile = new Map<string, Set<string>>();
 
@@ -1429,6 +1604,31 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
       if (!existing) {
         existing = new Map<string, string>();
         mergedImp.set(spec, existing);
+      }
+      for (const [localName, orig] of bindings) existing.set(localName, orig);
+    }
+
+    const mkeyForImp = moduleKey(u.path);
+    const sideModKey = u.side + ':' + mkeyForImp;
+    pathByModule.set(sideModKey, u.path);
+    if (!runtimeIdsByModule.has(sideModKey)) {
+      runtimeIdsByModule.set(sideModKey, u.complete ? runtimeValueIdentifiers(root) : undefined);
+    } else if (u.complete) {
+      const prevIds = runtimeIdsByModule.get(sideModKey);
+      if (prevIds) {
+        for (const id of runtimeValueIdentifiers(root)) prevIds.add(id);
+      }
+    }
+    let mergedModImp = importsByModule.get(sideModKey);
+    if (!mergedModImp) {
+      mergedModImp = new Map<string, Map<string, string>>();
+      importsByModule.set(sideModKey, mergedModImp);
+    }
+    for (const [spec, bindings] of imp) {
+      let existing = mergedModImp.get(spec);
+      if (!existing) {
+        existing = new Map<string, string>();
+        mergedModImp.set(spec, existing);
       }
       for (const [localName, orig] of bindings) existing.set(localName, orig);
     }
@@ -1474,6 +1674,90 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
       }
     }
   }
+
+  const mockedByModule = new Map<string, Set<string>>();
+  for (const [u, root] of roots) {
+    if (classify(u.path) === 'test') {
+      const sk = u.side + ':' + moduleKey(u.path);
+      const fk = u.side + ':' + fileKeyOf(u);
+      const fileMocks = mockedByFile.get(fk);
+      if (fileMocks?.size) {
+        let modMocks = mockedByModule.get(sk);
+        if (!modMocks) {
+          modMocks = new Set<string>();
+          mockedByModule.set(sk, modMocks);
+        }
+        for (const m of fileMocks) modMocks.add(m);
+      }
+    }
+  }
+
+  const sutModuleMemo = new Map<string, boolean>();
+  const moduleHasRuntimeSutInner = (
+    side: Side,
+    mkey: string,
+    activeMocks: ReadonlySet<string>,
+    visiting: Set<string>,
+  ): { found: boolean; hitCycle: boolean } => {
+    const sk = side + ':' + mkey;
+    if (visiting.has(sk)) return { found: false, hitCycle: true };
+    const ownMocks = mockedByModule.get(sk);
+    const combinedMocks = ownMocks?.size ? new Set([...activeMocks, ...ownMocks]) : activeMocks;
+    const memoKey = combinedMocks.size ? sk + '\0' + [...combinedMocks].sort().join('\0') : sk;
+    const cached = sutModuleMemo.get(memoKey);
+    if (cached !== undefined) return { found: cached, hitCycle: false };
+
+    const modImports = importsByModule.get(sk);
+    const modPath = pathByModule.get(sk);
+    if (!modImports || !modPath) {
+      sutModuleMemo.set(memoKey, false);
+      return { found: false, hitCycle: false };
+    }
+
+    visiting.add(sk);
+    const modRuntimeIds = runtimeIdsByModule.get(sk);
+    let found = false;
+    let hitCycle = false;
+    for (const [spec, bindings] of modImports) {
+      const hasUse =
+        !modRuntimeIds ||
+        bindings.size === 0 ||
+        [...bindings.keys()].some((localName) => modRuntimeIds.has(localName));
+      if (!hasUse) continue;
+      const targetKey = resolveLocal(modPath, spec);
+      if (targetKey) {
+        if (hasMatchingKey(combinedMocks, targetKey)) continue;
+        const targetSideKey = side + ':' + targetKey;
+        const targetExported = helpers.get(targetSideKey);
+        const targetAllHelpers =
+          helperEligible.has(targetSideKey) &&
+          bindings.size > 0 &&
+          [...bindings].every(([, orig]) => targetExported?.has(orig));
+        if (targetAllHelpers) continue;
+        if (classify(targetKey + '.ts') === 'prod') {
+          found = true;
+          break;
+        }
+        const sub = moduleHasRuntimeSutInner(side, targetKey, combinedMocks, visiting);
+        if (sub.hitCycle) hitCycle = true;
+        if (sub.found) {
+          found = true;
+          break;
+        }
+      } else if (!isTestFrameworkOrStdlib(spec)) {
+        found = true;
+        break;
+      }
+    }
+    visiting.delete(sk);
+    if (found || !hitCycle) sutModuleMemo.set(memoKey, found);
+    return { found, hitCycle };
+  };
+  const moduleHasRuntimeSut = (
+    side: Side,
+    mkey: string,
+    activeMocks: ReadonlySet<string>,
+  ): boolean => moduleHasRuntimeSutInner(side, mkey, activeMocks, new Set()).found;
 
   const history: SkipHistory = {
     oldSkippedTitles: new Map(),
@@ -1533,10 +1817,15 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
           [...bindings].every(([, orig]) => exported?.has(orig));
         const keyStem = key.split('/').at(-1)?.toLowerCase() ?? '';
         const isCollabModule = COLLABORATOR_MODULES.has(keyStem);
-        if (hasRuntimeUse && classify(key + '.ts') === 'prod' && !allBindingsAreHelpers) {
-          sut = true;
-          if (bindings.size > 0 && !isCollabModule) {
-            importedLocalProdKeys.add(key);
+        if (hasRuntimeUse && !allBindingsAreHelpers) {
+          if (classify(key + '.ts') === 'prod') {
+            sut = true;
+            if (bindings.size > 0 && !isCollabModule) {
+              importedLocalProdKeys.add(key);
+            }
+          } else if (!hasMatchingKey(mockedKeys, key) && moduleHasRuntimeSut(u.side, key, mockedKeys)) {
+            // Local test harness (e.g. `../test-utils.ts`) that transitively imports an unmocked runtime SUT
+            sut = true;
           }
         }
         if (isEligibleHelper || classify(key + '.ts') === 'test') {
@@ -1556,6 +1845,7 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
     const outer: Case = {
       u,
       title: '',
+      suitePath: '',
       node: root,
       rows: 1,
       fromTable: false,
@@ -1824,7 +2114,8 @@ export function collect(roots: Map<Unit, Node>, findings: Finding[]): Case[] {
         !onlyTodoStubs &&
         (testFile || cases.length || outer.checks.length) &&
         !executesLocalModule(root, u.path, calls, imports) &&
-        !readsBuildArtifact(root, calls, imports, hasStrictCheck)
+        !readsBuildArtifact(root, calls, imports, hasStrictCheck) &&
+        !dynamicImportsBuiltArtifact(root, calls, imports, hasStrictCheck)
       ) {
         findings.push(
           finding(u, root, 'FALSUM_ZERO_SUT_IMPORT', 'New test imports no project implementation'),

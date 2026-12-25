@@ -1,6 +1,6 @@
 {
   "name": "@falsum/replay",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Isolated Git worktree Base-Test Replay adapter for Falsum",
   "homepage": "https://falsum.dev",
   "repository": {
@@ -23,11 +23,12 @@
   },
   "files": [
     "dist",
+    "wasm",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "prepublishOnly": "node -e \"import('node:fs').then(f=>{if(!f.existsSync('dist/index.js')||!f.existsSync('dist/index.d.ts')){console.error('Run npm run build from repo root before publishing');process.exit(1)}})\""
+    "prepublishOnly": "node -e \"import('node:fs').then(f=>{for(const p of ['dist/index.js','dist/index.d.ts','wasm/tree-sitter-typescript.wasm','wasm/tree-sitter-tsx.wasm','wasm/LICENSE']){if(!f.existsSync(p)){console.error('Missing required artifact: '+p);process.exit(1)}}})\""
   },
   "publishConfig": {
     "access": "public",
@@ -37,8 +38,7 @@
     "node": ">=22.12.0"
   },
   "dependencies": {
-    "@falsum/core": "0.1.2",
-    "@vscode/tree-sitter-wasm": "^0.3.1",
+    "@falsum/core": "0.1.3",
     "web-tree-sitter": "~0.25.10"
   }
 }

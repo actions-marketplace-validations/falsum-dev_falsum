@@ -2016,3 +2016,369 @@ test('Stage 2.10: zero-FP default profile, per-rule block override, tamper prote
     ).includes('FALSUM_TAUTOLOGY'),
   );
 });
+
+test('modern TypeScript 4.7-5.x syntax parses cleanly without false INFRA_ERROR while broken syntax fails closed', () => {
+  const modernProd = [
+    'export type * from "./types.ts";',
+    'export type * as Ns from "./types.ts";',
+    'export interface Internals<out O = unknown, in I = unknown> { output: O; input: I; }',
+    'export class App<const in out BasePath extends string = ""> {',
+    '  status<const Code extends number>(code: Code): Code { return code; }',
+    '}',
+    'export interface Handler {',
+    '  <E extends object, R = unknown>(...args: [fn: (c: E) => R]): Promise<R> &',
+    '    Record<string, R>',
+    '  <Param = never>(p: Param): Param',
+    '}',
+  ].join('\n');
+  const modernTest = [
+    "import { vi, it, expect } from 'vitest';",
+    "import { App } from './app';",
+    "vi.mock('./parser', async () => {",
+    "  const actual = await vi.importActual<typeof import('./parser')>('./parser');",
+    '  return { ...actual, parse: vi.fn(actual.parse) };',
+    '});',
+    "it('handles generic function type args and modern TS', () => {",
+    '  const app = new App();',
+    '  expect(app.status(200)).toBe(200);',
+    '  const assertType = <T>(_v: unknown) => {};',
+    '  assertType<<Code extends number>(statusCode: Code) => Code>(app.status);',
+    '});',
+  ].join('\n');
+
+  const res = check({}, { 'src/app.ts': modernProd, 'src/app.test.ts': modernTest });
+  assert.equal(res.verdict, 'PASS', JSON.stringify(res));
+  assert.deepEqual(res.errors, []);
+
+  // Broken syntax still fails closed with actionable line:col and snippet
+  const broken = check({}, { 'src/broken.ts': 'export const = ;' });
+  assert.equal(broken.verdict, 'INFRA_ERROR');
+  assert.match(broken.errors[0] ?? '', /^Syntax error in new src\/broken\.ts:1:\d+/);
+});
+
+test('Shadow Audit v0.1.3 core precision: Arrange/Act deprecation, 1-to-1 rename matching, and transitive test harness SUT', () => {
+  // 1. Arrange/Act removed prod option (`providerOptionsName`) counts as PAIRED_DEPRECATION
+  // even when expect() only asserts on output body rather than repeating the option name
+  const arrangeActDep = check(
+    {
+      'src/config.ts':
+        'export interface ModelConfig { apiKey: string; providerOptionsName?: string; }\n' +
+        'export function createModel(cfg: ModelConfig) { return cfg.providerOptionsName ?? cfg.apiKey; }',
+      'src/config.test.ts':
+        "import { createModel } from './config';\n" +
+        "it('uses configured providerOptionsName', () => {\n" +
+        "  const out = createModel({ apiKey: 'k', providerOptionsName: 'custom' });\n" +
+        "  expect(out).toBe('custom');\n" +
+        '});\n' +
+        "it('uses apiKey', () => { expect(createModel({ apiKey: 'k' })).toBe('k'); });",
+    },
+    {
+      'src/config.ts':
+        'export interface ModelConfig { apiKey: string; }\n' +
+        'export function createModel(cfg: ModelConfig) { return cfg.apiKey; }',
+      'src/config.test.ts':
+        "import { createModel } from './config';\n" +
+        "it('uses apiKey', () => { expect(createModel({ apiKey: 'k' })).toBe('k'); });",
+    },
+    'strict',
+  );
+  assert.equal(arrangeActDep.verdict, 'PASS', JSON.stringify(arrangeActDep));
+
+  // 2. Deleted tests in an earlier describe block cannot steal renamed, strengthened tests in another describe block
+  const renameNoSteal = check(
+    {
+      'src/prepare.test.ts':
+        "import { prepare } from './prepare';\n" +
+        "describe('stored responses', () => {\n" +
+        "  it('replays item one', () => { expect(prepare('a')).toBe(1); });\n" +
+        "  it('replays item two', () => { expect(prepare('b')).toBe(2); });\n" +
+        '});\n' +
+        "describe('reasoning', () => {\n" +
+        "  it('adopts every part of a reasoning item that Meta encrypted', () => {\n" +
+        "    expect(prepare('enc')).toEqual(['ok']);\n" +
+        '  });\n' +
+        "  it('leaves reasoning from other providers alone', () => {\n" +
+        "    expect(prepare('other')).toEqual([]);\n" +
+        '  });\n' +
+        '});',
+    },
+    {
+      'src/prepare.test.ts':
+        "import { prepare } from './prepare';\n" +
+        "describe('reasoning', () => {\n" +
+        "  it('adopts every part of a reasoning item that Meta encrypted and skips unrelated reasoning', () => {\n" +
+        "    expect(prepare('enc')).toEqual(['ok']);\n" +
+        "    expect(prepare('other')).toEqual(['warn']);\n" +
+        '  });\n' +
+        "  it('skips reasoning from other providers with a warning', () => {\n" +
+        "    expect(prepare('other')).toEqual([]);\n" +
+        "    expect(prepare('warn')).toBe(true);\n" +
+        '  });\n' +
+        '});',
+    },
+    'strict',
+  );
+  // The two deleted tests in `stored responses` MUST be flagged, while the two renamed tests in `reasoning` MUST NOT be blamed
+  const deleteReasons = renameNoSteal.findings
+    .filter((f) => f.ruleId === 'FALSUM_ASYMMETRIC_TEST_DELETE')
+    .map((f) => f.reason);
+  assert.ok(deleteReasons.some((r) => r.includes('replays item one')), JSON.stringify(deleteReasons));
+  assert.ok(deleteReasons.some((r) => r.includes('replays item two')), JSON.stringify(deleteReasons));
+  assert.equal(
+    deleteReasons.some((r) => r.includes('adopts every part') || r.includes('leaves reasoning')),
+    false,
+    'Renamed strengthened tests must not be flagged as deleted: ' + JSON.stringify(deleteReasons),
+  );
+
+  // 3a. Local test harness (`../test-utils.ts`) that transitively imports a real runtime SUT satisfies ZERO_SUT_IMPORT
+  const harnessPass = analyze(
+    languages,
+    [
+      'diff --git a/test/functions/redirects.test.ts b/test/functions/redirects.test.ts',
+      'new file mode 100644',
+      '@@ -0,0 +1,5 @@',
+      "+import { loadFixture } from '../test-utils.ts';",
+      "+it('builds redirects', async () => {",
+      '+  const fx = await loadFixture();',
+      '+  expect(fx.status).toBe(200);',
+      '+});',
+    ].join('\n'),
+    {
+      old: new Map(),
+      new: new Map([
+        [
+          'test/functions/redirects.test.ts',
+          "import { loadFixture } from '../test-utils.ts';\nit('builds redirects', async () => {\n  const fx = await loadFixture();\n  expect(fx.status).toBe(200);\n});",
+        ],
+        [
+          'test/test-utils.ts',
+          "import { build } from 'astro';\nexport async function loadFixture() { return { status: await build() }; }",
+        ],
+      ]),
+    },
+    { profile: 'strict' },
+  );
+  assert.equal(harnessPass.verdict, 'PASS', JSON.stringify(harnessPass));
+
+  // 3b. Red-team check: fake local test harness with zero prod/workspace imports STILL triggers FALSUM_ZERO_SUT_IMPORT
+  const fakeHarnessBlock = analyze(
+    languages,
+    [
+      'diff --git a/test/functions/fake.test.ts b/test/functions/fake.test.ts',
+      'new file mode 100644',
+      '@@ -0,0 +1,4 @@',
+      "+import { fakeAdd } from '../fake-utils.ts';",
+      "+it('adds locally', () => {",
+      '+  expect(fakeAdd(1, 2)).toBe(3);',
+      '+});',
+    ].join('\n'),
+    {
+      old: new Map(),
+      new: new Map([
+        [
+          'test/functions/fake.test.ts',
+          "import { fakeAdd } from '../fake-utils.ts';\nit('adds locally', () => {\n  expect(fakeAdd(1, 2)).toBe(3);\n});",
+        ],
+        ['test/fake-utils.ts', 'export const fakeAdd = (a: number, b: number) => a + b;'],
+      ]),
+    },
+    { profile: 'strict' },
+  );
+  assert.equal(fakeHarnessBlock.verdict, 'BLOCK');
+  assert.ok(fakeHarnessBlock.findings.some((f) => f.ruleId === 'FALSUM_ZERO_SUT_IMPORT'));
+
+  // 3c. Dynamic `import(entryURL.href)` of built `.netlify/.../ssr.mjs` with strict assertion satisfies ZERO_SUT_IMPORT
+  const dynArtifact = check(
+    {},
+    {
+      'test/ssr.test.ts':
+        "it('invokes built ssr function', async () => {\n" +
+        "  const entryURL = new URL('./fixtures/.netlify/v1/functions/ssr/ssr.mjs', import.meta.url);\n" +
+        '  const { default: handler } = await import(entryURL.href);\n' +
+        '  expect(await handler()).toBe(200);\n' +
+        '});',
+    },
+    'strict',
+  );
+  assert.equal(dynArtifact.verdict, 'PASS', JSON.stringify(dynArtifact));
+});
+
+test('v0.1.3 Red-Team regressions: pairedApi anti-bypass, dynamicImportsBuiltArtifact anti-bypass, transitive mock, and barrel re-exports', () => {
+  // P0-1a: Editing `export class AuthClient` header MUST NOT add `AuthClient` to removedApiIds (type_identifier kept!)
+  const classHeaderEdit = check(
+    {
+      'src/auth.ts': 'export class AuthClient { check() { return 403; } }',
+      'src/auth.test.ts':
+        "import { AuthClient } from './auth';\n" +
+        "it('blocks guest', () => { expect(new AuthClient().check()).toBe(403); });\n" +
+        "it('allows admin', () => { expect(new AuthClient().check()).toBe(403); });",
+    },
+    {
+      'src/auth.ts': 'export class AuthClient<T = unknown> { check() { return 403; } }',
+      'src/auth.test.ts':
+        "import { AuthClient } from './auth';\n" +
+        "it('allows admin', () => { expect(new AuthClient().check()).toBe(403); });",
+    },
+    'strict',
+  );
+  assert.equal(classHeaderEdit.verdict, 'BLOCK');
+  assert.ok(classHeaderEdit.findings.some((f) => f.ruleId === 'FALSUM_ASYMMETRIC_TEST_DELETE'));
+
+  // P0-1b: Deleting a local variable (`const localGuard = ...`) inside an exported function body MUST NOT excuse deleting tests via pairedApi
+  const localVarExploit = check(
+    {
+      'src/auth.ts':
+        'export function authorize(req: any) { const localGuard = true; return localGuard && req.ok ? 200 : 403; }',
+      'src/auth.test.ts':
+        "import { authorize } from './auth';\n" +
+        "it('blocks guest', () => { const out = authorize({ localGuard: false, ok: false }); expect(out).toBe(403); });\n" +
+        "it('allows admin', () => { expect(authorize({ ok: true })).toBe(200); });",
+    },
+    {
+      'src/auth.ts': 'export function authorize(req: any) { return req.ok ? 200 : 403; }',
+      'src/auth.test.ts':
+        "import { authorize } from './auth';\n" +
+        "it('allows admin', () => { expect(authorize({ ok: true })).toBe(200); });",
+    },
+    'strict',
+  );
+  assert.equal(localVarExploit.verdict, 'BLOCK');
+  assert.ok(localVarExploit.findings.some((f) => f.ruleId === 'FALSUM_ASYMMETRIC_TEST_DELETE'));
+
+  // P0-3: dynamicImportsBuiltArtifact rejects `vitest/dist/...`, `node_modules/.../dist/...`, and dead ternary branches
+  for (const exploitCode of [
+    "it('fake1', async () => { const v = await import('vitest/dist/index.js'); expect(typeof v.expect).toBe('function'); });",
+    "it('fake2', async () => { const p = await import(false ? './dist/fake.js' : 'node:path'); expect(p.basename('/a/b')).toBe('b'); });",
+    "it('fake3', async () => { const cfg = makeCfg({ unused: './dist/fake.js' }); const p = await import(cfg.stdlib); expect(p.basename('/a/b')).toBe('b'); });",
+  ]) {
+    const r = check({}, { 'test/exploit.test.ts': exploitCode }, 'strict');
+    assert.equal(r.verdict, 'BLOCK', exploitCode + ' -> ' + JSON.stringify(r));
+    assert.ok(r.findings.some((f) => f.ruleId === 'FALSUM_ZERO_SUT_IMPORT'));
+  }
+
+  // P1-7a: Transitive mock (`vi.mock('../src/real')`) inside test importing `../test-utils.ts` still triggers ZERO_SUT_IMPORT
+  const transMockBlock = analyze(
+    languages,
+    [
+      'diff --git a/test/functions/mocked.test.ts b/test/functions/mocked.test.ts',
+      'new file mode 100644',
+      '@@ -0,0 +1,5 @@',
+      "+import { vi } from 'vitest';",
+      "+import { loadFixture } from '../test-utils.ts';",
+      "+vi.mock('../../src/real.ts', () => ({ answer: () => 42 }));",
+      "+it('mocked', () => { expect(loadFixture()).toBe(42); });",
+      '+// end',
+    ].join('\n'),
+    {
+      old: new Map(),
+      new: new Map([
+        [
+          'test/functions/mocked.test.ts',
+          "import { vi } from 'vitest';\nimport { loadFixture } from '../test-utils.ts';\nvi.mock('../../src/real.ts', () => ({ answer: () => 42 }));\nit('mocked', () => { expect(loadFixture()).toBe(42); });\n// end",
+        ],
+        [
+          'test/test-utils.ts',
+          "import { answer } from '../src/real.ts';\nexport const loadFixture = () => answer();",
+        ],
+      ]),
+    },
+    { profile: 'strict' },
+  );
+  assert.equal(transMockBlock.verdict, 'BLOCK', JSON.stringify(transMockBlock));
+  assert.ok(transMockBlock.findings.some((f) => f.ruleId === 'FALSUM_ZERO_SUT_IMPORT'));
+
+  // P1-7b: Barrel re-export test harness (`export { loadFixture } from './impl.ts'`) propagates transitive SUT
+  const barrelHarnessPass = analyze(
+    languages,
+    [
+      'diff --git a/test/functions/barrel.test.ts b/test/functions/barrel.test.ts',
+      'new file mode 100644',
+      '@@ -0,0 +1,3 @@',
+      "+import { loadFixture } from '../utils/index.ts';",
+      "+it('uses barrel harness', () => { expect(loadFixture()).toBe(42); });",
+      '+// end',
+    ].join('\n'),
+    {
+      old: new Map(),
+      new: new Map([
+        [
+          'test/functions/barrel.test.ts',
+          "import { loadFixture } from '../utils/index.ts';\nit('uses barrel harness', () => { expect(loadFixture()).toBe(42); });\n// end",
+        ],
+        ['test/utils/index.ts', "export { loadFixture } from './impl.ts';"],
+        ['test/utils/impl.ts', "import { answer } from '../../src/real.ts';\nexport const loadFixture = () => answer();"],
+      ]),
+    },
+    { profile: 'strict' },
+  );
+  assert.equal(barrelHarnessPass.verdict, 'PASS', JSON.stringify(barrelHarnessPass));
+
+  // Pass-2 P1-3: Replacing destructured param `requireAdmin` with string lookup `opts['requireAdmin']`
+  // MUST NOT allow deleting the `requireAdmin` test via `pairedApi`.
+  const stringKeptBypass = check(
+    {
+      'src/auth.ts':
+        'export function authorize({ requireAdmin }: { requireAdmin?: boolean }) { return requireAdmin ? 403 : 200; }',
+      'src/auth.test.ts':
+        "import { authorize } from './auth';\n" +
+        "it('blocks admin', () => { const code = authorize({ requireAdmin: true }); expect(code).toBe(403); });\n" +
+        "it('allows default', () => { expect(authorize({})).toBe(200); });",
+    },
+    {
+      'src/auth.ts':
+        "export function authorize(opts: Record<string, boolean>) { return opts['requireAdmin'] ? 403 : 200; }",
+      'src/auth.test.ts':
+        "import { authorize } from './auth';\n" +
+        "it('allows default', () => { expect(authorize({})).toBe(200); });",
+    },
+    'strict',
+  );
+  assert.equal(stringKeptBypass.verdict, 'BLOCK');
+  assert.ok(stringKeptBypass.findings.some((f) => f.ruleId === 'FALSUM_ASYMMETRIC_TEST_DELETE'));
+
+  // Pass-2 P1-4: Diamond DAG of 28 test-helper layers resolves in linear time without exponential blowup
+  const dagFiles: Files = {};
+  for (let i = 0; i < 28; i += 1) {
+    dagFiles[`test/dag/a${i}.ts`] = `import { x as x1 } from './a${i + 1}';\nimport { x as x2 } from './b${i + 1}';\nexport const x = () => x1() + x2();`;
+    dagFiles[`test/dag/b${i}.ts`] = `import { x as x1 } from './a${i + 1}';\nimport { x as x2 } from './b${i + 1}';\nexport const x = () => x1() + x2();`;
+  }
+  dagFiles['test/dag/a28.ts'] = 'export const x = () => 1;';
+  dagFiles['test/dag/b28.ts'] = 'export const x = () => 2;';
+  dagFiles['test/dag/entry.test.ts'] =
+    "import { x } from './a0';\nit('diamond', () => { expect(x()).toBe(42); });";
+  const t0 = Date.now();
+  const dagRes = check({}, dagFiles, 'strict');
+  assert.ok(Date.now() - t0 < 5000, 'Diamond DAG took too long');
+  assert.equal(dagRes.verdict, 'BLOCK');
+  assert.ok(dagRes.findings.some((f) => f.ruleId === 'FALSUM_ZERO_SUT_IMPORT'));
+
+  // Pass-2 P1-5: Unverified `h.resolve('./dist/fake.js', 'node:' + 'path')` is blocked, while `path.join(__dirname, 'dist/app.mjs')` passes
+  const fakeResolve = check(
+    {},
+    {
+      'test/fake-resolve.test.ts':
+        "it('fake', async () => {\n" +
+        "  const h = { resolve: (_a: string, b: string) => b };\n" +
+        "  const p = await import(h.resolve('./dist/fake.js', 'node:' + 'path'));\n" +
+        "  expect(p.basename('/a/b')).toBe('b');\n" +
+        '});',
+    },
+    'strict',
+  );
+  assert.equal(fakeResolve.verdict, 'BLOCK', JSON.stringify(fakeResolve));
+  assert.ok(fakeResolve.findings.some((f) => f.ruleId === 'FALSUM_ZERO_SUT_IMPORT'));
+
+  const realPathJoin = check(
+    {},
+    {
+      'test/real-join.test.ts':
+        "import path from 'node:path';\n" +
+        "it('real', async () => {\n" +
+        "  const mod = await import(path.join(__dirname, 'dist', 'app.mjs'));\n" +
+        '  expect(mod.run()).toBe(200);\n' +
+        '});',
+    },
+    'strict',
+  );
+  assert.equal(realPathJoin.verdict, 'PASS', JSON.stringify(realPathJoin));
+});
